@@ -23,6 +23,20 @@ pub struct Settings {
     /// Defaulted explicitly so a settings.json written by an older build still loads.
     #[serde(default = "default_model")]
     pub model: String,
+    /// Chat provider: "gemini" (free, default) or "anthropic".
+    #[serde(default = "default_provider")]
+    pub chat_provider: String,
+    /// Gemini model used when the provider is "gemini".
+    #[serde(default = "default_gemini_model")]
+    pub gemini_model: String,
+}
+
+fn default_provider() -> String {
+    "gemini".into()
+}
+
+fn default_gemini_model() -> String {
+    crate::gemini::DEFAULT_MODEL.to_string()
 }
 
 fn default_true() -> bool {
@@ -51,6 +65,8 @@ impl Default for Settings {
             autostart: false,
             hooks_installed: false,
             model: default_model(),
+            chat_provider: default_provider(),
+            gemini_model: default_gemini_model(),
         }
     }
 }

@@ -171,7 +171,7 @@ function claudeSection(status: HookStatus): HTMLElement {
   return section;
 }
 
-// ── Claude API section ────────────────────────────────────────────────────────
+// ── AI chat section ───────────────────────────────────────────────────────────
 
 const MODELS: [string, string][] = [
   ["claude-opus-5", "Claude Opus 5"],
@@ -179,29 +179,24 @@ const MODELS: [string, string][] = [
   ["claude-haiku-4-5", "Claude Haiku 4.5"],
 ];
 
-function apiSection(hasKey: boolean): HTMLElement {
-  const dot = statusDot(hasKey);
-  const state = h("span", { class: "hint", text: hasKey ? "Key saved in the Windows Credential Manager." : "No key yet — the chat needs one." });
-
+/** One API key row: field, Save, Remove, status dot. */
+function keyRow(opts: { key: string; label: string; placeholder: string; hasKey: boolean }) {
+  const dot = statusDot(opts.hasKey);
   const field = h("input", {
     type: "password",
-    placeholder: hasKey ? "••••••••••••  (stored)" : "sk-ant-...",
+    placeholder: opts.hasKey ? "••••••••••••  (stored)" : opts.placeholder,
     style: "flex:1 1 auto;min-width:0",
     autocomplete: "off",
     spellcheck: "false",
   }) as HTMLInputElement;
-
   const saveBtn = h("button", { class: "primary", text: "Save key" });
   const clearBtn = h("button", { class: "danger", text: "Remove" });
   const feedback = h("div", {});
 
   async function refresh() {
-    const present = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
+    const present = (await Bridge.secretPresent(opts.key)) ?? false;
     dot.style.background = present ? "#22c55e" : "#f4505e";
-    state.textContent = present
-      ? "Key saved in the Windows Credential Manager."
-      : "No key yet — the chat needs one.";
-    field.placeholder = present ? "••••••••••••  (stored)" : "sk-ant-...";
+    field.placeholder = present ? "••••••••••••  (stored)" : opts.placeholder;
     clearBtn.style.display = present ? "" : "none";
   }
 
@@ -210,26 +205,64 @@ function apiSection(hasKey: boolean): HTMLElement {
     if (!value) return;
     clear(feedback);
     try {
-      await Bridge.secretSet("anthropic-api-key", value);
+      await Bridge.secretSet(opts.key, value);
       field.value = "";
-      feedback.append(h("div", { class: "notice ok", text: "Saved. It never touches disk." }));
+      feedback.append(h("div", { class: "notice ok", text: "Saved in the Windows Credential Manager. It never touches disk." }));
       await refresh();
     } catch (err) {
       feedback.append(h("div", { class: "notice err", text: `Could not save: ${String(err)}` }));
     }
   });
-
   clearBtn.addEventListener("click", async () => {
     clear(feedback);
     try {
-      await Bridge.secretClear("anthropic-api-key");
+      await Bridge.secretClear(opts.key);
       feedback.append(h("div", { class: "notice ok", text: "Key removed." }));
       await refresh();
     } catch (err) {
       feedback.append(h("div", { class: "notice err", text: `Could not remove: ${String(err)}` }));
     }
   });
+  clearBtn.style.display = opts.hasKey ? "" : "none";
 
+  return {
+    row: h("div", { class: "row" }, dot, h("label", { text: opts.label }), field, saveBtn, clearBtn),
+    feedback,
+  };
+}
+
+function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
+  const provider = h("select", {}) as HTMLSelectElement;
+  provider.append(
+    h("option", { value: "gemini", text: "Google Gemini (free)" }),
+    h("option", { value: "anthropic", text: "Anthropic Claude (paid key)" }),
+  );
+  provider.value = settings.chatProvider ?? "gemini";
+
+  const gemini = keyRow({ key: "gemini-api-key", label: "Gemini key", placeholder: "AIza...", hasKey: hasGemini });
+  const geminiModel = h("input", {
+    type: "text",
+    value: settings.geminiModel ?? "gemini-flash-latest",
+    style: "flex:1 1 auto;min-width:0",
+    spellcheck: "false",
+  }) as HTMLInputElement;
+  geminiModel.addEventListener("change", () => {
+    settings.geminiModel = geminiModel.value.trim() || "gemini-flash-latest";
+    void save();
+  });
+  const geminiBox = h(
+    "div",
+    {},
+    h("div", {
+      class: "hint",
+      text: "Get a free key at aistudio.google.com/apikey (sign in with your Google account, click Create API key), then paste it here.",
+    }),
+    gemini.row,
+    h("div", { class: "row" }, h("label", { text: "Gemini model" }), geminiModel),
+    gemini.feedback,
+  );
+
+  const claude = keyRow({ key: "anthropic-api-key", label: "Claude key", placeholder: "sk-ant-...", hasKey: hasClaude });
   const model = h("select", {}) as HTMLSelectElement;
   for (const [id, label] of MODELS) model.append(h("option", { value: id, text: label }));
   if (!MODELS.some(([id]) => id === settings.model)) {
@@ -240,17 +273,32 @@ function apiSection(hasKey: boolean): HTMLElement {
     settings.model = model.value;
     void save();
   });
+  const claudeBox = h(
+    "div",
+    {},
+    claude.row,
+    h("div", { class: "row" }, h("label", { text: "Claude model" }), model),
+    claude.feedback,
+  );
 
-  clearBtn.style.display = hasKey ? "" : "none";
+  const show = () => {
+    geminiBox.style.display = provider.value === "gemini" ? "" : "none";
+    claudeBox.style.display = provider.value === "anthropic" ? "" : "none";
+  };
+  provider.addEventListener("change", () => {
+    settings.chatProvider = provider.value as Settings["chatProvider"];
+    show();
+    void save();
+  });
+  show();
 
   return h(
     "section",
     {},
-    h("h2", {}, dot, h("span", { text: "Claude" })),
-    state,
-    h("div", { class: "row" }, h("label", { text: "API key" }), field, saveBtn, clearBtn),
-    h("div", { class: "row" }, h("label", { text: "Model" }), model),
-    feedback,
+    h("h2", {}, h("span", { text: "AI chat" })),
+    h("div", { class: "row" }, h("label", { text: "Chat with" }), provider),
+    geminiBox,
+    claudeBox,
   );
 }
 
@@ -434,7 +482,8 @@ async function main() {
     installed: false, settingsPath: "", hookPath: "", hookReady: false,
   };
 
-  const hasKey = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
+  const hasClaude = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
+  const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
 
   const keys = [
     "stripe-api-key", "github-token", "vercel-token",
@@ -447,7 +496,7 @@ async function main() {
   root.append(
     h("h1", {}, h("span", { text: "Emery" }), h("span", { class: "version", text: version })),
     claudeSection(status),
-    apiSection(hasKey),
+    apiSection(hasGemini, hasClaude),
     integrationsSection(present),
     generalSection(),
     h("div", {

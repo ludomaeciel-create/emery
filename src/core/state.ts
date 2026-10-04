@@ -94,6 +94,10 @@ export interface Settings {
   hooksInstalled: boolean;
   /** Claude model used by the chat. */
   model: string;
+  /** Chat provider: "gemini" (free, default) or "anthropic". */
+  chatProvider: "gemini" | "anthropic";
+  /** Gemini model used by the chat. */
+  geminiModel: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -109,6 +113,8 @@ export const DEFAULT_SETTINGS: Settings = {
   autostart: false,
   hooksInstalled: false,
   model: "claude-opus-5",
+  chatProvider: "gemini",
+  geminiModel: "gemini-flash-latest",
 };
 
 type Listener = () => void;

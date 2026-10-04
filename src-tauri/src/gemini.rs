@@ -1,0 +1,197 @@
+// Gemini API client — Emery's free default chat.
+//
+// Uses Google's Gemini API with a key from Google AI Studio (free tier). Same
+// rules as the Claude client: the key stays in the Credential Manager and file
+// bytes never cross the IPC boundary.
+
+use std::sync::Mutex;
+
+use serde_json::{json, Value};
+
+use crate::claude::{base64_for, ChatContext, ChatReply};
+use crate::secrets;
+
+const ENDPOINT: &str = "https://generativelanguage.googleapis.com/v1beta/models";
+const MAX_INLINE_TEXT: u64 = 200_000;
+
+/// An alias Google keeps pointed at its current Flash model.
+pub const DEFAULT_MODEL: &str = "gemini-flash-latest";
+
+const SYSTEM_PROMPT: &str = "You are Emery, a friendly octopus assistant living at the top of the user's screen. \
+You help with coding, research, explanations and everyday tasks. When someone shares an error, explain in plain words what went wrong and how to fix it. \
+Respond in the user's language. Be clear and complete. \
+No markdown formatting (no **, no ##, no bullet dashes). Use plain text with line breaks.";
+
+#[derive(Default)]
+pub struct GeminiChat {
+    contents: Mutex<Vec<Value>>,
+}
+
+impl GeminiChat {
+    pub fn reset(&self) {
+        self.contents.lock().unwrap().clear();
+    }
+}
+
+pub async fn send(
+    chat: &GeminiChat,
+    model: &str,
+    query: String,
+    context: Option<ChatContext>,
+) -> Result<ChatReply, String> {
+    let key = secrets::get("gemini-api-key")
+        .ok_or_else(|| "Gemini key missing. Open Settings → AI chat to add your free key.".to_string())?;
+
+    let first = chat.contents.lock().unwrap().is_empty();
+    let mut parts: Vec<Value> = Vec::new();
+    if first {
+        match &context {
+            Some(ChatContext::File { name, path }) => {
+                if let Some(part) = file_part(path) {
+                    parts.push(part);
+                }
+                parts.push(json!({ "text": format!("File: {name}") }));
+            }
+            Some(ChatContext::Window { app_name, title, url }) => {
+                let mut text = format!("Context — App: {app_name}, Window: {title}");
+                if let Some(url) = url {
+                    text.push_str(&format!(", URL: {url}"));
+                }
+                parts.push(json!({ "text": text }));
+            }
+            None => {}
+        }
+    }
+    parts.push(json!({ "text": query }));
+    chat.contents.lock().unwrap().push(json!({ "role": "user", "parts": parts }));
+
+    let model = if model.trim().is_empty() { DEFAULT_MODEL } else { model.trim() };
+    let contents = chat.contents.lock().unwrap().clone();
+
+    // Try with Google Search grounding first; if the model or the free tier
+    // refuses the tool, ask again without it rather than failing.
+    let with_search = json!({
+        "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
+        "contents": contents,
+        "tools": [{ "google_search": {} }],
+    });
+    let response = match call(&key, model, &with_search).await {
+        Ok(v) => v,
+        Err(err) if !err.contains("401") && !err.contains("403") && !err.contains("API key") => {
+            let plain = json!({
+                "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
+                "contents": contents,
+            });
+            match call(&key, model, &plain).await {
+                Ok(v) => v,
+                Err(err2) => {
+                    chat.contents.lock().unwrap().pop();
+                    return Err(err2);
+                }
+            }
+        }
+        Err(err) => {
+            chat.contents.lock().unwrap().pop();
+            return Err(err);
+        }
+    };
+
+    let candidate = response
+        .get("candidates")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .cloned();
+    let Some(candidate) = candidate else {
+        chat.contents.lock().unwrap().pop();
+        let why = response
+            .get("promptFeedback")
+            .and_then(|f| f.get("blockReason"))
+            .and_then(Value::as_str)
+            .map(|r| format!("Gemini declined this one ({r})."))
+            .unwrap_or_else(|| "Unexpected Gemini response.".into());
+        return Err(why);
+    };
+
+    let text = candidate
+        .get("content")
+        .and_then(|c| c.get("parts"))
+        .and_then(Value::as_array)
+        .map(|parts| {
+            parts
+                .iter()
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+
+    if text.is_empty() {
+        chat.contents.lock().unwrap().pop();
+        return Err("No response text.".into());
+    }
+    chat.contents
+        .lock()
+        .unwrap()
+        .push(json!({ "role": "model", "parts": [{ "text": text.clone() }] }));
+    Ok(ChatReply { text })
+}
+
+async fn call(key: &str, model: &str, body: &Value) -> Result<Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(90))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let url = format!("{ENDPOINT}/{model}:generateContent");
+    let response = client
+        .post(url)
+        .header("x-goog-api-key", key)
+        .header("content-type", "application/json")
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| format!("Network error: {e}"))?;
+    let status = response.status();
+    let text = response.text().await.map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        let detail = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .and_then(|e| e.get("message"))
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| text.chars().take(200).collect());
+        return Err(format!("Gemini API {status}: {detail}"));
+    }
+    serde_json::from_str(&text).map_err(|e| format!("Bad Gemini response: {e}"))
+}
+
+/// PDF and images → inline data, text/code → inline text.
+fn file_part(path: &str) -> Option<Value> {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let mime = match ext.as_str() {
+        "pdf" => Some("application/pdf"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    };
+    if let Some(mime) = mime {
+        let bytes = std::fs::read(path).ok()?;
+        return Some(json!({ "inline_data": { "mime_type": mime, "data": base64_for(&bytes) } }));
+    }
+    let len = std::fs::metadata(path).ok()?.len();
+    if len > MAX_INLINE_TEXT {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    Some(json!({ "text": format!("File contents:\n{text}") }))
+}

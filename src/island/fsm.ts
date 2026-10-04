@@ -18,6 +18,11 @@ export class IslandStateMachine {
   greetHoverCollapseDelay = 10;
   /** An alert waiting for an answer stays open, even when the mouse leaves. */
   pinned = false;
+  /**
+   * Emery stays visible as a small pill at the top of the screen instead of
+   * retracting completely when nothing happens. Pausing still hides it.
+   */
+  alwaysVisible = true;
 
   private petitHide: number | null = null;
   private homeCollapse: number | null = null;
@@ -106,6 +111,7 @@ export class IslandStateMachine {
 
   private schedulePetitHide() {
     this.clear("petitHide");
+    if (this.alwaysVisible) return;
     this.petitHide = window.setTimeout(() => {
       this.petitHide = null;
       if (this.state === "petit") this.transition("hidden");
