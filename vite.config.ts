@@ -44,7 +44,14 @@ function sharedSounds(): Plugin {
 export default defineConfig({
   plugins: [sharedSounds()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true, host: "127.0.0.1" },
+  server: {
+    port: 1420,
+    strictPort: true,
+    host: "127.0.0.1",
+    // Never watch Rust build output: Cargo rewrites (and Windows locks) files in
+    // target/ while it compiles, which crashes the watcher with EBUSY.
+    watch: { ignored: ["**/target/**", "**/src-tauri/**", "**/hook/**", "**/release/**", "**/sounds/**"] },
+  },
   envPrefix: ["VITE_", "TAURI_ENV_"],
   build: {
     target: "chrome110",
