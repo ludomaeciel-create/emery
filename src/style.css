@@ -249,6 +249,23 @@ body {
   color: var(--ink);
 }
 
+/* "Look at my screen": the one labelled action in the header, so it is found. */
+.header-actions button.look {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 141, 146, 0.16);
+  color: #ffb3b6;
+  font: 600 11.5px var(--font);
+}
+
+.header-actions button.look:hover {
+  background: rgba(255, 141, 146, 0.26);
+  color: #ffd0c4;
+}
+
 #views {
   position: relative;
   flex: 1 1 auto;

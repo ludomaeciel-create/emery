@@ -799,7 +799,9 @@ export class Island {
     if (!ctx) return;
 
     const focus = State.focusTask;
-    this.engine.bodyColor = focus?.isIntegration ? hexToRGB(focus.color) : null;
+    // Service pills tint the octopus; the main workspace pill keeps Emery's coral.
+    this.engine.bodyColor =
+      focus?.isIntegration && focus.id !== "integration_claude" ? hexToRGB(focus.color) : null;
     this.engine.particleOverhang = BOT_OVERHANG;
     this.engine.lookX = this.lookX();
     this.engine.lookY = this.lookY();
