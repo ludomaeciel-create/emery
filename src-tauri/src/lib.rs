@@ -8,6 +8,7 @@ mod integrations;
 mod island;
 mod log;
 mod pipe;
+mod screen;
 mod platform;
 mod secrets;
 mod settings;
@@ -260,6 +261,14 @@ fn chat_reset(chat: State<Chat>, gemini_chat: State<gemini::GeminiChat>) {
     gemini_chat.reset();
 }
 
+/// "Look at my screen": captures the active window into the inbox.
+#[tauri::command]
+async fn look_at_screen() -> Result<DroppedFile, String> {
+    tauri::async_runtime::spawn_blocking(screen::look)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Copies a dropped file into the inbox and reports its name back.
 #[tauri::command]
 fn ingest_file(path: String) -> Result<DroppedFile, String> {
@@ -405,6 +414,7 @@ pub fn run() {
             chat_send,
             chat_reset,
             ingest_file,
+            look_at_screen,
             secret_present,
             secret_set,
             secret_clear,

@@ -898,6 +898,11 @@ input[type="range"]::-webkit-slider-thumb {
   transform: scale(0.94);
 }
 
+.send-btn.look-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+}
+
 /* ── Drop zone ──────────────────────────────────────────────────────────── */
 
 .drop-card {

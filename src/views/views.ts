@@ -25,6 +25,8 @@ export interface ViewActions {
   setVolume(v: number): void;
   setAutoClose(seconds: number): void;
   openSettingsWindow(): void;
+  /** Screenshot of the active window, explained by Emery. */
+  lookAtScreen(): void;
   blip(): void;
 }
 
@@ -278,9 +280,10 @@ function buildEmpty(actions: ViewActions): ViewHost {
       "div",
       { style: "display:flex;flex-direction:column;gap:5px" },
       h("div", { class: "title", text: "Nothing running right now." }),
-      h("div", { class: "sub", text: "Drop a file or window, or ask me anything." }),
+      h("div", { class: "sub", text: "Stuck on an error? I can look at your screen." }),
     ),
     h("div", { class: "grow" }),
+    btn("Look at my screen", "secondary", () => actions.lookAtScreen()),
     btn("Ask Emery", "primary", () => actions.setView("prompt")),
   );
   return { el: h("div", { class: "view" }, card(null, body)), sync() {} };

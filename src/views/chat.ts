@@ -10,6 +10,46 @@ import type { ViewHost } from "./views";
 
 let nextId = 1;
 
+/** Set by the prompt view so other views can start a question in it. */
+let askInPrompt: ((query: string, shown: string) => void) | null = null;
+/** Set by the island: runs lookAtScreen with its own collapse/open. */
+let lookHooks: (() => void) | null = null;
+export function setLookHandler(fn: () => void) {
+  lookHooks = fn;
+}
+
+/** The question sent along with a screenshot. */
+function screenQuestion(): string {
+  return (
+    "This is a screenshot of what I am working on. If you see an error or a problem (in code, a terminal, " +
+    "a browser or an app), explain in plain words what went wrong and exactly how to fix it, step by step. " +
+    "If there is no error, say briefly what you see and how you could help. " +
+    `Answer in this language: ${navigator.language || "en"}.`
+  );
+}
+
+/**
+ * "Look at my screen": hides the island for a moment, captures the window you
+ * are working in, starts a fresh chat about it and asks Emery to explain it.
+ */
+export async function lookAtScreen(hooks: { collapse: () => void; open: (view: "prompt" | "note") => void }) {
+  hooks.collapse();
+  await new Promise((r) => setTimeout(r, 380));
+  try {
+    const shot = await Bridge.lookAtScreen();
+    Sound.play("attach");
+    State.chatHistory = [];
+    await Bridge.chatReset();
+    State.droppedFile = { name: shot.name, path: shot.path };
+    hooks.open("prompt");
+    askInPrompt?.(screenQuestion(), "Look at my screen");
+  } catch (err) {
+    State.noteMessage = String(err).replace(/^Error:\s*/, "");
+    Sound.play("error");
+    hooks.open("note");
+  }
+}
+
 function bubble(message: ChatMessage): HTMLElement {
   if (message.role === "user") {
     return h(
@@ -46,7 +86,12 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     spellcheck: "false",
   }) as HTMLInputElement;
   const send = h("button", { class: "send-btn", title: "Send" }, svg(ICONS.arrowUp, 11));
-  const bar = h("div", { class: "chat-bar" }, input, send);
+  const look = h(
+    "button",
+    { class: "send-btn look-btn", title: "Look at my screen" },
+    svg(ICONS.eye, 13),
+  );
+  const bar = h("div", { class: "chat-bar" }, input, look, send);
 
   const el = h(
     "div",
@@ -58,14 +103,14 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   let sending = false;
   let renderedCount = -1;
 
-  async function submit() {
-    const query = input.value.trim();
+  async function submit(override?: { query: string; shown: string }) {
+    const query = override?.query ?? input.value.trim();
     if (!query || sending) return;
-    input.value = "";
+    if (!override) input.value = "";
     sending = true;
     Sound.play("send");
 
-    State.chatHistory.push({ id: nextId++, role: "user", content: query });
+    State.chatHistory.push({ id: nextId++, role: "user", content: override?.shown ?? query });
     State.stateOverride = "thinking";
     State.notify();
     onHeightChange();
@@ -93,6 +138,11 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   }
 
   send.addEventListener("click", () => void submit());
+  askInPrompt = (query, shown) => void submit({ query, shown });
+  look.addEventListener("click", () => {
+    if (sending) return;
+    lookHooks?.();
+  });
   input.addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Enter") {
       e.preventDefault();

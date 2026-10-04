@@ -11,6 +11,7 @@ import {
 } from "../core/layout";
 import { Sound } from "../core/sound";
 import { Lofi } from "../core/lofi";
+import { lookAtScreen, setLookHandler } from "../views/chat";
 import { State } from "../core/state";
 import { BotEngine, hexToRGB } from "../pal/engine";
 import { Greeting } from "../pal/greeting";
@@ -105,6 +106,7 @@ export class Island {
   // ── DOM ─────────────────────────────────────────────────────────────────────
 
   private build() {
+    setLookHandler(() => this.lookAtScreen());
     const actions: ViewActions = {
       setView: (v) => this.setView(v),
       collapse: () => this.collapse(),
@@ -169,6 +171,7 @@ export class Island {
         State.notify();
       },
       openSettingsWindow: () => void Bridge.openSettingsWindow(),
+      lookAtScreen: () => this.lookAtScreen(),
       blip: () => Sound.play("blip"),
     };
 
@@ -315,6 +318,11 @@ export class Island {
     State.lastActivity = performance.now();
     this.animateGeometry(!grew);
     State.notify();
+  }
+
+  /** "Look at my screen" from any view, or from the chat's eye button. */
+  lookAtScreen() {
+    void lookAtScreen({ collapse: () => this.collapse(), open: (v) => this.setView(v) });
   }
 
   collapse() {
