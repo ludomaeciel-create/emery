@@ -38,9 +38,19 @@ fn read_settings() -> Result<Value, String> {
     }
 }
 
+/// Gemini CLI runs hook commands through PowerShell on Windows, where a quoted
+/// path followed by arguments is a parse error ("Unexpected token 'agent'").
+/// A path without spaces is left bare (works in every shell); a path with
+/// spaces gets PowerShell's call operator.
 fn hook_command(event: &str) -> String {
     let exe = settings::hook_exe_path().to_string_lossy().to_string();
-    format!("\"{exe}\" --agent gemini {event}")
+    if !exe.contains(' ') {
+        format!("{exe} --agent gemini {event}")
+    } else if cfg!(windows) {
+        format!("& '{}' --agent gemini {event}", exe.replace('\'', "''"))
+    } else {
+        format!("\"{exe}\" --agent gemini {event}")
+    }
 }
 
 fn group_is_ours(group: &Value) -> bool {
