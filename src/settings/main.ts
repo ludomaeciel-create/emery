@@ -6,6 +6,7 @@ import "./settings.css";
 import { Bridge, onEvent, type HookPreview, type HookStatus } from "../core/bridge";
 import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { h, clear } from "../views/dom";
+import { t, setLanguage, lang, LANGS, LANG_NAMES } from "../core/i18n";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -88,15 +89,15 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
       h("div", {
         class: "hint",
         text: status.installed
-          ? `Emery is hooked into your ${agent.name} sessions, in VS Code, Cursor or any terminal. What it runs shows up in the island, and when a command fails Emery explains why.`
-          : `Install the hooks to see your ${agent.name} sessions in the island, in VS Code, Cursor or any terminal, and get failed commands explained.`,
+          ? t("s.installed", { agent: agent.name })
+          : t("s.notInstalled", { agent: agent.name }),
       }),
       h("div", { class: "row" },
         h("label", { text: "settings.json" }),
         h("span", { class: "path", text: status.settingsPath }),
       ),
       h("div", { class: "row" },
-        h("label", { text: "Relay" }),
+        h("label", { text: t("s.relay") }),
         h("span", { class: "path", text: status.hookPath }),
         statusDot(status.hookReady),
       ),
@@ -105,27 +106,27 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
     if (!status.hookReady) {
       body.append(h("div", {
         class: "notice warn",
-        text: "emery-hook.exe is not in place yet. Restart Emery; if it still fails, build it with `cargo build -p emery-hook`.",
+        text: t("s.relayMissing"),
       }));
     }
 
     const actions = h("div", { class: "row" });
     const install = h("button", {
       class: "primary",
-      text: status.installed ? "Reinstall hooks…" : "Install hooks…",
+      text: status.installed ? t("s.reinstall") : t("s.install"),
       onclick: () => showPreview(true),
     });
     // Writing hook commands that point at a relay which isn't there would give
     // every Claude Code session a broken hook and nothing to show for it.
     if (!status.hookReady) {
       install.disabled = true;
-      install.title = "The relay isn't installed yet.";
+      install.title = t("s.relayNotReady");
     }
     actions.append(install);
     if (status.installed) {
       actions.append(h("button", {
         class: "danger",
-        text: "Uninstall hooks…",
+        text: t("s.uninstall"),
         onclick: () => showPreview(false),
       }));
     }
@@ -143,7 +144,7 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
       body.append(
         h("div", { class: "notice err", text: String(err).replace(/^Error:\s*/, "") }),
         h("div", { class: "row" }, h("button", {
-          text: "Back",
+          text: t("s.back"),
           onclick: () => { clear(body); draw(); },
         })),
       );
@@ -154,18 +155,16 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
     body.append(
       h("div", {
         class: "hint",
-        text: install
-          ? "This is exactly what will change in your settings.json. Your own hooks are left untouched."
-          : "This removes Emery's entries only. Your own hooks are left untouched.",
+        text: install ? t("s.diffInstall") : t("s.diffRemove"),
       }),
       renderDiff(preview.diff),
       h("div", { class: "row" },
-        h("span", { class: "path", text: `Backup → ${preview.backup}` }),
+        h("span", { class: "path", text: t("s.backup", { path: preview.backup }) }),
       ),
     );
     const confirm = h("button", {
       class: install ? "primary" : "danger",
-      text: install ? "Back up and write" : "Back up and remove",
+      text: install ? t("s.write") : t("s.remove"),
     });
     confirm.addEventListener("click", async () => {
       confirm.disabled = true;
@@ -174,16 +173,16 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
         clear(body);
         body.append(h("div", {
           class: "notice ok",
-          text: `Done. Previous settings saved as ${backup}. Open a new ${agent.name} session to pick the hooks up.`,
+          text: t("s.done", { path: backup, agent: agent.name }),
         }));
         window.setTimeout(() => void rebuild(), 2600);
       } catch (err) {
         confirm.disabled = false;
-        body.append(h("div", { class: "notice err", text: `Could not write: ${String(err)}` }));
+        body.append(h("div", { class: "notice err", text: t("s.writeFailed", { err: String(err) }) }));
       }
     });
     body.append(h("div", { class: "row" }, confirm, h("button", {
-      text: "Cancel",
+      text: t("btn.cancel"),
       onclick: () => { clear(body); draw(); },
     })));
   }
@@ -205,19 +204,19 @@ function keyRow(opts: { key: string; label: string; placeholder: string; hasKey:
   const dot = statusDot(opts.hasKey);
   const field = h("input", {
     type: "password",
-    placeholder: opts.hasKey ? "••••••••••••  (stored)" : opts.placeholder,
+    placeholder: opts.hasKey ? t("s.stored") : opts.placeholder,
     style: "flex:1 1 auto;min-width:0",
     autocomplete: "off",
     spellcheck: "false",
   }) as HTMLInputElement;
-  const saveBtn = h("button", { class: "primary", text: "Save key" });
-  const clearBtn = h("button", { class: "danger", text: "Remove" });
+  const saveBtn = h("button", { class: "primary", text: t("s.saveKey") });
+  const clearBtn = h("button", { class: "danger", text: t("s.removeKey") });
   const feedback = h("div", {});
 
   async function refresh() {
     const present = (await Bridge.secretPresent(opts.key)) ?? false;
     dot.style.background = present ? "#22c55e" : "#f4505e";
-    field.placeholder = present ? "••••••••••••  (stored)" : opts.placeholder;
+    field.placeholder = present ? t("s.stored") : opts.placeholder;
     clearBtn.style.display = present ? "" : "none";
   }
 
@@ -228,20 +227,20 @@ function keyRow(opts: { key: string; label: string; placeholder: string; hasKey:
     try {
       await Bridge.secretSet(opts.key, value);
       field.value = "";
-      feedback.append(h("div", { class: "notice ok", text: "Saved in the Windows Credential Manager. It never touches disk." }));
+      feedback.append(h("div", { class: "notice ok", text: t("s.keySaved") }));
       await refresh();
     } catch (err) {
-      feedback.append(h("div", { class: "notice err", text: `Could not save: ${String(err)}` }));
+      feedback.append(h("div", { class: "notice err", text: t("s.saveFailed", { err: String(err) }) }));
     }
   });
   clearBtn.addEventListener("click", async () => {
     clear(feedback);
     try {
       await Bridge.secretClear(opts.key);
-      feedback.append(h("div", { class: "notice ok", text: "Key removed." }));
+      feedback.append(h("div", { class: "notice ok", text: t("s.keyRemoved") }));
       await refresh();
     } catch (err) {
-      feedback.append(h("div", { class: "notice err", text: `Could not remove: ${String(err)}` }));
+      feedback.append(h("div", { class: "notice err", text: t("s.removeFailed", { err: String(err) }) }));
     }
   });
   clearBtn.style.display = opts.hasKey ? "" : "none";
@@ -255,12 +254,12 @@ function keyRow(opts: { key: string; label: string; placeholder: string; hasKey:
 function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
   const provider = h("select", {}) as HTMLSelectElement;
   provider.append(
-    h("option", { value: "gemini", text: "Google Gemini (free)" }),
-    h("option", { value: "anthropic", text: "Anthropic Claude (paid key)" }),
+    h("option", { value: "gemini", text: t("s.geminiFree") }),
+    h("option", { value: "anthropic", text: t("s.claudePaid") }),
   );
   provider.value = settings.chatProvider ?? "gemini";
 
-  const gemini = keyRow({ key: "gemini-api-key", label: "Gemini key", placeholder: "AIza...", hasKey: hasGemini });
+  const gemini = keyRow({ key: "gemini-api-key", label: t("s.geminiKey"), placeholder: "AIza...", hasKey: hasGemini });
   const geminiModel = h("input", {
     type: "text",
     value: settings.geminiModel ?? "gemini-flash-latest",
@@ -276,14 +275,14 @@ function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
     {},
     h("div", {
       class: "hint",
-      text: "Get a free key at aistudio.google.com/apikey (sign in with your Google account, click Create API key), then paste it here.",
+      text: t("s.geminiHint"),
     }),
     gemini.row,
-    h("div", { class: "row" }, h("label", { text: "Gemini model" }), geminiModel),
+    h("div", { class: "row" }, h("label", { text: t("s.geminiModel") }), geminiModel),
     gemini.feedback,
   );
 
-  const claude = keyRow({ key: "anthropic-api-key", label: "Claude key", placeholder: "sk-ant-...", hasKey: hasClaude });
+  const claude = keyRow({ key: "anthropic-api-key", label: t("s.claudeKey"), placeholder: "sk-ant-...", hasKey: hasClaude });
   const model = h("select", {}) as HTMLSelectElement;
   for (const [id, label] of MODELS) model.append(h("option", { value: id, text: label }));
   if (!MODELS.some(([id]) => id === settings.model)) {
@@ -298,7 +297,7 @@ function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
     "div",
     {},
     claude.row,
-    h("div", { class: "row" }, h("label", { text: "Claude model" }), model),
+    h("div", { class: "row" }, h("label", { text: t("s.claudeModel") }), model),
     claude.feedback,
   );
 
@@ -316,8 +315,8 @@ function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
   return h(
     "section",
     {},
-    h("h2", {}, h("span", { text: "AI chat" })),
-    h("div", { class: "row" }, h("label", { text: "Chat with" }), provider),
+    h("h2", {}, h("span", { text: t("s.aiChat") })),
+    h("div", { class: "row" }, h("label", { text: t("s.chatWith") }), provider),
     geminiBox,
     claudeBox,
   );
@@ -361,7 +360,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
 
   function updateNote() {
     const used = settings.activeIntegrations.length;
-    note.textContent = `Pick up to ${MAX_ACTIVE} pills to show next to Emery — ${used}/${MAX_ACTIVE} in use. Keys are stored in the Windows Credential Manager, never on disk.`;
+    note.textContent = t("s.integrationsNote", { max: MAX_ACTIVE, used });
   }
 
   for (const def of INTEGRATIONS) {
@@ -384,12 +383,12 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
     for (const field of def.fields) {
       const input = h("input", {
         type: field.secret ? "password" : "text",
-        placeholder: present[field.key] ? "••••••••  (stored)" : field.placeholder,
+        placeholder: present[field.key] ? t("s.stored") : field.placeholder,
         autocomplete: "off",
         spellcheck: "false",
         style: "flex:1 1 auto;min-width:0",
       }) as HTMLInputElement;
-      const saveBtn = h("button", { text: "Save" });
+      const saveBtn = h("button", { text: t("s.save") });
       const dotEl = statusDot(present[field.key] ?? false);
       saveBtn.addEventListener("click", async () => {
         const value = input.value.trim();
@@ -397,7 +396,7 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
           await Bridge.secretSet(field.key, value);
           present[field.key] = value.length > 0;
           input.value = "";
-          input.placeholder = value ? "••••••••  (stored)" : field.placeholder;
+          input.placeholder = value ? t("s.stored") : field.placeholder;
           dotEl.style.background = value ? "#22c55e" : "#f4505e";
         } catch {
           dotEl.style.background = "#f5a524";
@@ -424,7 +423,156 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
   }
 
   updateNote();
-  return h("section", {}, h("h2", {}, h("span", { text: "Integrations" })), note, list);
+  return h("section", {}, h("h2", {}, h("span", { text: t("s.integrations") })), note, list);
+}
+
+// ── Language and shortcut ─────────────────────────────────────────────────────
+
+function languageRow(): HTMLElement {
+  const select = h("select", {}) as HTMLSelectElement;
+  select.append(h("option", { value: "auto", text: t("s.languageAuto") }));
+  for (const code of LANGS) select.append(h("option", { value: code, text: LANG_NAMES[code] }));
+  select.value = settings.language || "auto";
+  select.addEventListener("change", async () => {
+    settings.language = select.value;
+    await save();
+    // Every word on the page changes: build it again in the new language.
+    window.location.reload();
+  });
+  return h("div", { class: "row" }, h("label", { text: t("s.language") }), select);
+}
+
+/** Turns a key press into "Ctrl+Alt+Space" style text, or null for a lone modifier. */
+function accelFrom(e: KeyboardEvent): string | null {
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push("Ctrl");
+  if (e.altKey) mods.push("Alt");
+  if (e.shiftKey) mods.push("Shift");
+  if (e.metaKey) mods.push("Super");
+  const code = e.code;
+  if (/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code)) return null;
+  let key = code;
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit\d$/.test(code)) key = code.slice(5);
+  // A shortcut without Ctrl, Alt or Super would fire while you type.
+  if (!mods.some((m) => m !== "Shift")) return null;
+  return [...mods, key].join("+");
+}
+
+function shortcutRow(): HTMLElement {
+  const box = h("input", {
+    type: "text",
+    readonly: "true",
+    value: settings.shortcut || t("s.shortcutOff"),
+    style: "width:170px;cursor:pointer;text-align:center",
+  }) as HTMLInputElement;
+  const feedback = h("span", { class: "hint" });
+  const apply = async (accel: string) => {
+    try {
+      await Bridge.setShortcut(accel);
+      settings.shortcut = accel;
+      await save();
+      box.value = accel || t("s.shortcutOff");
+      feedback.textContent = t("s.shortcutSaved");
+    } catch (err) {
+      box.value = settings.shortcut || t("s.shortcutOff");
+      feedback.textContent = String(err).replace(/^Error:\s*/, "");
+    }
+  };
+  box.addEventListener("focus", () => {
+    box.value = t("s.shortcutPress");
+    feedback.textContent = "";
+  });
+  box.addEventListener("blur", () => {
+    if (box.value === t("s.shortcutPress")) box.value = settings.shortcut || t("s.shortcutOff");
+  });
+  box.addEventListener("keydown", (e) => {
+    e.preventDefault();
+    if (e.key === "Escape") {
+      box.blur();
+      return;
+    }
+    const accel = accelFrom(e);
+    if (!accel) return;
+    box.value = accel;
+    box.blur();
+    void apply(accel);
+  });
+  const reset = h("button", { text: t("s.shortcutReset"), onclick: () => void apply("Ctrl+Alt+Space") });
+  const off = h("button", { text: t("s.shortcutOff"), onclick: () => void apply("") });
+  return h("div", { style: "display:flex;flex-direction:column;gap:4px" },
+    h("div", { class: "row" }, h("label", { text: t("s.shortcut") }), box, reset, off),
+    h("div", { class: "row" }, h("span", { class: "hint", text: t("s.shortcutHint") }), feedback),
+  );
+}
+
+// ── Telegram ──────────────────────────────────────────────────────────────────
+
+function telegramSection(hasToken: boolean): HTMLElement {
+  const token = keyRow({ key: "telegram-token", label: t("tg.token"), placeholder: "123456:ABC…", hasKey: hasToken });
+  const feedback = h("div", {});
+  const note = (cls: "ok" | "err", text: string) => {
+    clear(feedback);
+    feedback.append(h("div", { class: `notice ${cls}`, text }));
+  };
+
+  const chatField = h("input", {
+    type: "text",
+    value: settings.telegramChatId ?? "",
+    placeholder: "123456789",
+    style: "width:150px",
+    spellcheck: "false",
+  }) as HTMLInputElement;
+  chatField.addEventListener("change", () => {
+    settings.telegramChatId = chatField.value.trim();
+    void save();
+  });
+  const find = h("button", { text: t("tg.find") });
+  find.addEventListener("click", async () => {
+    try {
+      const chat = await Bridge.telegramFindChat();
+      settings.telegramChatId = chat.id;
+      chatField.value = chat.id;
+      await save();
+      note("ok", t("tg.found", { name: chat.name }));
+    } catch (err) {
+      const msg = String(err).replace(/^Error:\s*/, "");
+      note("err", msg === "NOT_FOUND" ? t("tg.notFound") : t("tg.error", { err: msg }));
+    }
+  });
+  const test = h("button", { text: t("tg.test") });
+  test.addEventListener("click", async () => {
+    try {
+      await Bridge.telegramTest(`🐙 Emery: ${t("tg.testSent")}`);
+      note("ok", t("tg.testSent"));
+    } catch (err) {
+      note("err", t("tg.error", { err: String(err).replace(/^Error:\s*/, "") }));
+    }
+  });
+
+  return h(
+    "section",
+    {},
+    h("h2", {}, h("span", { text: t("tg.title") })),
+    h("div", { class: "hint", text: t("tg.hint") }),
+    token.row,
+    token.feedback,
+    h("div", { class: "row" }, h("label", { text: t("tg.chat") }), chatField, find, test),
+    h("div", { class: "row" },
+      h("label", { text: t("tg.enabled") }),
+      toggle(settings.telegramEnabled, (v) => { settings.telegramEnabled = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("tg.approve") }),
+      toggle(settings.telegramApprovals, (v) => { settings.telegramApprovals = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("tg.onlyAway") }),
+      toggle(settings.telegramOnlyAway, (v) => { settings.telegramOnlyAway = v; void save(); }),
+    ),
+    feedback,
+    h("div", { class: "hint", text: t("tg.privacy") }),
+  );
 }
 
 // ── General section ───────────────────────────────────────────────────────────
@@ -452,8 +600,8 @@ function generalSection(): HTMLElement {
 
   const screen = h("select", {}) as HTMLSelectElement;
   screen.append(
-    h("option", { value: "primary", text: "Main display" }),
-    h("option", { value: "cursor", text: "Display under the cursor" }),
+    h("option", { value: "primary", text: t("s.mainDisplay") }),
+    h("option", { value: "cursor", text: t("s.cursorDisplay") }),
   );
   screen.value = settings.screen;
   screen.addEventListener("change", () => {
@@ -464,28 +612,30 @@ function generalSection(): HTMLElement {
   return h(
     "section",
     {},
-    h("h2", {}, h("span", { text: "General" })),
+    h("h2", {}, h("span", { text: t("s.general") })),
+    languageRow(),
+    shortcutRow(),
     h("div", { class: "row" },
-      h("label", { text: "Sound" }),
+      h("label", { text: t("s.sound") }),
       toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }),
       volume,
     ),
     h("div", { class: "row" },
-      h("label", { text: "Lofi music" }),
+      h("label", { text: t("s.lofi") }),
       toggle(settings.lofiEnabled, (v) => { settings.lofiEnabled = v; void save(); }),
-      h("span", { class: "hint", text: "plays while an agent works" }),
+      h("span", { class: "hint", text: t("s.lofiHint") }),
     ),
     h("div", { class: "row" },
-      h("label", { text: "Auto-close" }),
+      h("label", { text: t("s.autoClose") }),
       autoClose,
-      h("span", { class: "hint", text: "seconds after you leave the island" }),
+      h("span", { class: "hint", text: t("s.autoCloseHint") }),
     ),
     h("div", { class: "row" },
-      h("label", { text: "Island lives on" }),
+      h("label", { text: t("s.screen") }),
       screen,
     ),
     h("div", { class: "row" },
-      h("label", { text: "Launch at startup" }),
+      h("label", { text: t("s.autostart") }),
       toggle(settings.autostart, (v) => { settings.autostart = v; void save(); }),
     ),
   );
@@ -499,6 +649,9 @@ async function main() {
     settings = { ...settings, ...boot.settings };
     version = boot.version;
   }
+  setLanguage(settings.language);
+  document.documentElement.dir = lang() === "ar" ? "rtl" : "ltr";
+  document.title = `${t("settings")} — Emery`;
   const status = (await Bridge.hooksStatus()) ?? {
     installed: false, settingsPath: "", hookPath: "", hookReady: false,
   };
@@ -508,6 +661,7 @@ async function main() {
   };
   const hasClaude = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
+  const hasTelegram = (await Bridge.secretPresent("telegram-token")) ?? false;
 
   const keys = [
     "stripe-api-key", "github-token", "vercel-token",
@@ -521,12 +675,13 @@ async function main() {
     h("h1", {}, h("span", { text: "Emery" }), h("span", { class: "version", text: version })),
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
-    apiSection(hasGemini, hasClaude),
-    integrationsSection(present),
     generalSection(),
+    apiSection(hasGemini, hasClaude),
+    telegramSection(hasTelegram),
+    integrationsSection(present),
     h("div", {
       class: "hint",
-      text: "No telemetry. Network requests only go to the services you configure yourself.",
+      text: t("s.privacy"),
     }),
   );
 

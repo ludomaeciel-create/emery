@@ -7,7 +7,8 @@ import { Bridge, onEvent } from "../core/bridge";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
 import type { Island } from "./island";
-import { askFresh } from "../views/chat";
+import { askFresh, hasFixOffer } from "../views/chat";
+import { t, tMaybe, promptLanguage } from "../core/i18n";
 
 const CLAUDE_ID = "integration_claude";
 
@@ -63,10 +64,13 @@ function explainFailure(island: Island, agent: string, payload: HookPayload) {
     `Error output:\n${error.slice(0, 1800)}\n\n` +
     "Explain for a beginner, in 2 to 5 short sentences: what went wrong, and the exact fix " +
     "(a command to run or what to change). If the agent will probably fix it by itself, say so. " +
-    `Answer in this language: ${navigator.language || "en"}.`;
-  const shown = `⚠ ${tool} failed: ${what.slice(0, 60)}`;
+    `Answer in ${promptLanguage()}.`;
+  const shown = t("failed.shown", { tool, what: what.slice(0, 60) });
   Sound.play("error");
-  void askFresh(query, shown, () => island.alert("prompt"));
+  const target = payload.session_id
+    ? { session: payload.session_id, agent, step: what, error }
+    : undefined;
+  void askFresh(query, shown, () => island.alert("prompt"), target);
 }
 
 /** Same rule as HookServer.validateAgent on macOS. "claude" is reserved. */
@@ -102,26 +106,9 @@ function lastPathComponent(p: string): string {
   return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
 }
 
-/** frenchStep() — same labels as the macOS app. */
-const TOOL_LABELS: Record<string, string> = {
-  Bash: "Exécute",
-  Read: "Lit",
-  Write: "Écrit",
-  Edit: "Modifie",
-  Glob: "Cherche",
-  Grep: "Recherche",
-  WebSearch: "Recherche web",
-  WebFetch: "Récupère",
-  TodoWrite: "Tâches",
-  Task: "Agent",
-  LS: "Liste",
-  MultiEdit: "Modifie",
-  NotebookEdit: "Notebook",
-  PowerShell: "Exécute",
-};
-
+/** What the agent is doing, in the user's language (i18n "tool.<name>"). */
 function stepLabel(tool: string, input: Record<string, unknown>): string {
-  const label = TOOL_LABELS[tool] ?? tool;
+  const label = tMaybe(`tool.${tool}`) ?? tool;
   const str = (k: string) => (typeof input[k] === "string" ? (input[k] as string) : null);
   const cmd = str("command");
   if (cmd) return `${label} · ${cmd.slice(0, 40)}`;
@@ -180,6 +167,16 @@ function clearSession() {
 
 export function registerHookHandlers(island: Island) {
   void onEvent<HookPayload>("hook", (payload) => handleHook(island, payload));
+  // Allow / Deny pressed on the phone (Telegram).
+  void onEvent<{ requestId: string; decision: string }>("approval-decided", (e) =>
+    island.decidedElsewhere(e.requestId, e.decision),
+  );
+}
+
+/** Agent name for alerts. */
+function agentLabel(validAgent: string | null): string {
+  if (!validAgent) return "Claude Code";
+  return validAgent === "gemini" ? "Gemini CLI" : validAgent;
 }
 
 function handleHook(island: Island, payload: HookPayload) {
@@ -256,8 +253,8 @@ function handleHook(island: Island, payload: HookPayload) {
 
     case "PostToolUseFailure":
       State.updateTask(agentId, "working");
-      State.appendStep(agentId, "⚠ failed");
-      explainFailure(island, validAgent === "gemini" ? "Gemini CLI" : validAgent ?? "Claude Code", payload);
+      State.appendStep(agentId, t("step.failed"));
+      explainFailure(island, agentLabel(validAgent), payload);
       break;
 
     case "Notification": {
@@ -267,17 +264,25 @@ function handleHook(island: Island, payload: HookPayload) {
         State.updateTask(agentId, "ratelimit");
         Sound.play("rate");
       } else if (message.endsWith("?")) {
+        void Bridge.telegramNotify(`🐙 ${t("question.who", { agent: agentLabel(validAgent) })}\n${message}`);
         State.updateTask(agentId, "question");
         State.appendStep(agentId, message);
       }
       break;
     }
 
-    case "Stop":
+    case "Stop": {
       State.updateTask(agentId, "finished");
       if (payload.message) State.appendStep(agentId, payload.message.slice(0, 60));
+      const last = State.tasks.find((x) => x.id === agentId)?.steps.at(-1);
+      void Bridge.telegramNotify(
+        `🐙 ${t("finished.who", { agent: agentLabel(validAgent) })} · ${projectName}${last ? `\n${last}` : ""}`,
+      );
       Sound.play("finish");
-      if (focused) surface("finished", true);
+      // Emery is offering a fix for this session: keep the chat on screen —
+      // the relay is holding this stop for the Fix it button.
+      if (hasFixOffer(payload.session_id) && State.view === "prompt") State.setPillBadge(agentId, "finished");
+      else if (focused) surface("finished", true);
       else State.setPillBadge(agentId, "finished");
       window.setTimeout(() => {
         if (isExternalAgent) {
@@ -288,8 +293,10 @@ function handleHook(island: Island, payload: HookPayload) {
         }
       }, 5200);
       break;
+    }
 
     case "StopFailure":
+      void Bridge.telegramNotify(`🐙 ${agentLabel(validAgent)} · ${projectName}\n⛔ ${t("error.session")}`);
       State.updateTask(agentId, "error");
       Sound.play("error");
       if (focused) surface("error", true);
@@ -306,11 +313,11 @@ function handleHook(island: Island, payload: HookPayload) {
       break;
 
     case "SubagentStart":
-      State.appendStep(agentId, "+ subagent");
+      State.appendStep(agentId, t("step.subagent"));
       break;
 
     case "SubagentStop":
-      State.appendStep(agentId, "• subagent done");
+      State.appendStep(agentId, t("step.subagentDone"));
       break;
 
     case "PermissionRequest": {
@@ -343,6 +350,12 @@ function handleHook(island: Island, payload: HookPayload) {
       // The relay's short ack window closes in 800 ms; everything below this
       // line is synchronous, so the card really is up by the time it lands.
       if (requestId) void Bridge.approvalAck(requestId);
+      if (requestId) {
+        void Bridge.telegramApproval(
+          requestId,
+          `🐙 Claude Code ${t("approval.who")} · ${projectName}\n${State.pendingApproval.command}`,
+        );
+      }
       State.updateTask(CLAUDE_ID, "approval");
       State.isPinned = true;
       Sound.play("approval");

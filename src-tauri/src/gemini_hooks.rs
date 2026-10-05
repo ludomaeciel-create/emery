@@ -20,7 +20,7 @@ const EVENTS: &[(&str, &str, u64)] = &[
     ("BeforeTool", "PreToolUse", 5_000),
     ("AfterTool", "PostToolUse", 5_000),
     ("BeforeAgent", "UserPromptSubmit", 5_000),
-    ("AfterAgent", "Stop", 5_000),
+    ("AfterAgent", "Stop", 60_000), // may be held for a fix (fix.rs)
 ];
 
 const MARKER: &str = "emery-hook";

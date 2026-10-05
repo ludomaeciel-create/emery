@@ -98,6 +98,15 @@ export interface Settings {
   chatProvider: "gemini" | "anthropic";
   /** Gemini model used by the chat. */
   geminiModel: string;
+  /** Global shortcut that opens Emery ("" = off). */
+  shortcut: string;
+  /** "auto" follows Windows; otherwise en, fr, es, pt or ar. */
+  language: string;
+  /** Telegram alerts on the phone. */
+  telegramEnabled: boolean;
+  telegramChatId: string;
+  telegramApprovals: boolean;
+  telegramOnlyAway: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -115,6 +124,12 @@ export const DEFAULT_SETTINGS: Settings = {
   model: "claude-opus-5",
   chatProvider: "gemini",
   geminiModel: "gemini-flash-latest",
+  shortcut: "Ctrl+Alt+Space",
+  language: "auto",
+  telegramEnabled: false,
+  telegramChatId: "",
+  telegramApprovals: true,
+  telegramOnlyAway: true,
 };
 
 type Listener = () => void;

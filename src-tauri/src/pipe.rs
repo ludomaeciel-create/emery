@@ -195,6 +195,26 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         .unwrap_or_default()
         .to_string();
 
+    // A stop or a new prompt is where a "Fix it" reaches the agent (see fix.rs).
+    if event == "Stop" || event == "UserPromptSubmit" {
+        log::line(format!("hook {event}"));
+        let session = payload
+            .get("session_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
+        let fixes = app.state::<crate::fix::Fixes>();
+        if let Some(text) = fixes.answer(&session, event == "Stop").await {
+            // One line: the word, then the text as a JSON string.
+            let line = format!("fix {}\n", Value::String(text));
+            let _ = pipe.write_all(line.as_bytes()).await;
+            let _ = pipe.flush().await;
+        }
+        pipe.finish();
+        return;
+    }
+
     if event != "PermissionRequest" {
         log::line(format!("hook {event}"));
         let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
@@ -294,4 +314,6 @@ pub fn answer(app: &AppHandle, request_id: &str, decision: &str) {
     };
     log::line(format!("decision id={request_id} {word}"));
     send(app, request_id, Reply::Decision(word.to_string()), false);
+    // Take the Allow / Deny buttons off the phone, wherever the answer came from.
+    crate::telegram::resolved(app, request_id, word);
 }

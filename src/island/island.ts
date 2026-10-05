@@ -345,6 +345,20 @@ export class Island {
     this.fsm.reveal();
   }
 
+  /** The request was answered on the phone: close the card as a click would. */
+  decidedElsewhere(requestId: string, decision: string) {
+    const req = State.pendingApproval;
+    if (!req || req.requestId !== requestId) return;
+    Sound.play(decision === "deny" ? "blip" : "approve");
+    State.pendingApproval = null;
+    State.isPinned = false;
+    this.fsm.pinned = false;
+    State.updateTask("integration_claude", "working");
+    State.setPillBadge("integration_claude", null);
+    if (State.view === "approval") this.setView(State.defaultView());
+    State.notify();
+  }
+
   /** An alert stopped waiting for an answer: let the island auto-close again. */
   dropPin() {
     this.fsm.pinned = false;

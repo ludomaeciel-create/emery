@@ -29,6 +29,32 @@ pub struct Settings {
     /// Gemini model used when the provider is "gemini".
     #[serde(default = "default_gemini_model")]
     pub gemini_model: String,
+    /// Global shortcut that opens Emery ("" = off).
+    #[serde(default = "default_shortcut")]
+    pub shortcut: String,
+    /// "auto" follows Windows; otherwise en, fr, es, pt or ar.
+    #[serde(default = "default_language")]
+    pub language: String,
+    /// Telegram alerts on the phone (the bot token is in the Credential Manager).
+    #[serde(default)]
+    pub telegram_enabled: bool,
+    /// The one chat Emery writes to and listens to.
+    #[serde(default)]
+    pub telegram_chat_id: String,
+    /// Allow / Deny buttons on the phone for permission requests.
+    #[serde(default = "default_true")]
+    pub telegram_approvals: bool,
+    /// Only send while nobody is using the PC.
+    #[serde(default = "default_true")]
+    pub telegram_only_away: bool,
+}
+
+fn default_shortcut() -> String {
+    crate::shortcut::DEFAULT.into()
+}
+
+fn default_language() -> String {
+    "auto".into()
 }
 
 fn default_provider() -> String {
@@ -67,6 +93,12 @@ impl Default for Settings {
             model: default_model(),
             chat_provider: default_provider(),
             gemini_model: default_gemini_model(),
+            shortcut: default_shortcut(),
+            language: default_language(),
+            telegram_enabled: false,
+            telegram_chat_id: String::new(),
+            telegram_approvals: true,
+            telegram_only_away: true,
         }
     }
 }

@@ -7,6 +7,7 @@ import { State, type Settings } from "./core/state";
 import { Island } from "./island/island";
 import { registerHookHandlers } from "./island/hooks";
 import { registerIntegrationHandlers, refreshConfigured } from "./island/integrations";
+import { setLanguage } from "./core/i18n";
 
 async function main() {
   const root = document.getElementById("root");
@@ -14,12 +15,14 @@ async function main() {
 
   void Sound.preload();
 
-  const island = new Island(root);
-
+  // Settings first: the language decides every word the views are built with.
   const boot = await Bridge.boot();
   if (boot) {
     State.settings = { ...State.settings, ...boot.settings };
   }
+  setLanguage(State.settings.language);
+
+  const island = new Island(root);
   island.applySettings();
   State.loadIntegrationTasks();
   if (boot && !boot.cursorPoll) island.followPageCursor();
@@ -43,6 +46,16 @@ async function main() {
         setPaused(false);
         island.alert(State.defaultView());
         break;
+      case "toggle":
+        // The global shortcut: open on the chat, ready to type; again to close.
+        // An approval card stays put — it is waiting for an answer.
+        if (State.mode === "expanded") {
+          if (State.view !== "approval") island.collapse();
+        } else {
+          setPaused(false);
+          island.alert(State.pendingApproval ? "approval" : "prompt");
+        }
+        break;
       case "pause":
         setPaused(!State.paused);
         if (State.paused) island.fsm.forceHidden();
@@ -55,6 +68,11 @@ async function main() {
 
   // The settings window writes preferences; apply them here without a restart.
   await onEvent<Settings>("settings-changed", (s) => {
+    // A new language rebuilds the island with the new words.
+    if (s.language !== undefined && s.language !== State.settings.language) {
+      window.location.reload();
+      return;
+    }
     State.settings = { ...State.settings, ...s };
     island.applySettings();
     State.loadIntegrationTasks();

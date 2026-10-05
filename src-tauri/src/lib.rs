@@ -2,6 +2,7 @@
 
 mod claude;
 mod files;
+mod fix;
 mod gemini;
 mod gemini_hooks;
 mod hooks;
@@ -13,6 +14,8 @@ mod screen;
 mod platform;
 mod secrets;
 mod settings;
+mod shortcut;
+mod telegram;
 mod tray;
 
 use std::process::Command;
@@ -230,6 +233,54 @@ fn hooks_apply(
     Ok(backup)
 }
 
+// ── Fix it ────────────────────────────────────────────────────────────────────
+
+/// Emery's explanation of a failure in `session` is on screen (open) or gone.
+#[tauri::command]
+fn fix_offer(fixes: State<fix::Fixes>, session: String, open: bool) {
+    fixes.set_offer(&session, open);
+}
+
+/// Fix it was clicked: "sent" if a held stop took it, "queued" otherwise.
+#[tauri::command]
+fn fix_send(fixes: State<fix::Fixes>, session: String, text: String) -> String {
+    fixes.send(&session, &text).to_string()
+}
+
+// ── Telegram ──────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+async fn telegram_find_chat(app: AppHandle) -> Result<telegram::FoundChat, String> {
+    telegram::find_chat(&app).await
+}
+
+#[tauri::command]
+async fn telegram_test(app: AppHandle, text: String) -> Result<(), String> {
+    telegram::test(&app, text).await
+}
+
+/// An alert from the island, already in the user's language.
+#[tauri::command]
+fn telegram_notify(app: AppHandle, text: String) {
+    telegram::notify(&app, text);
+}
+
+/// The approval card is up: offer Allow / Deny on the phone too.
+#[tauri::command]
+fn telegram_approval(app: AppHandle, request_id: String, text: String) {
+    telegram::approval(&app, request_id, text);
+}
+
+// ── Shortcut ──────────────────────────────────────────────────────────────────
+
+/// Called by the settings window before it saves a new shortcut, so a shortcut
+/// that cannot be registered is reported instead of silently doing nothing.
+#[tauri::command]
+fn set_shortcut(app: AppHandle, shared: State<Shared>, accel: String) -> Result<(), String> {
+    let previous = shared.settings.lock().unwrap().shortcut.clone();
+    shortcut::apply(&app, &accel, &previous)
+}
+
 #[tauri::command]
 fn approval_decision(app: AppHandle, request_id: String, decision: String) {
     pipe::answer(&app, &request_id, &decision);
@@ -404,6 +455,7 @@ pub fn run() {
             let _ = app.emit_to(island::WINDOW_LABEL, "tray", "open".to_string());
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
+        .plugin(shortcut::plugin())
         .manage(Shared {
             settings: Mutex::new(loaded.clone()),
             gate: gate.clone(),
@@ -411,6 +463,7 @@ pub fn run() {
         .manage(Pending::default())
         .manage(Chat::default())
         .manage(gemini::GeminiChat::default())
+        .manage(fix::Fixes::default())
         .invoke_handler(tauri::generate_handler![
             boot,
             save_settings,
@@ -432,6 +485,13 @@ pub fn run() {
             chat_reset,
             ingest_file,
             look_at_screen,
+            fix_offer,
+            fix_send,
+            set_shortcut,
+            telegram_find_chat,
+            telegram_test,
+            telegram_notify,
+            telegram_approval,
             gemini_hooks_status,
             gemini_hooks_preview,
             gemini_hooks_apply,
@@ -467,6 +527,10 @@ pub fn run() {
             hooks::ensure_hook_exe(&handle);
             pipe::start(handle.clone());
             integrations::start(handle.clone());
+            telegram::start(handle.clone());
+            if let Err(err) = shortcut::apply(&handle, &loaded.shortcut, "") {
+                log::line(format!("shortcut at launch: {err}"));
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

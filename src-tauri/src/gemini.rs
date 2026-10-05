@@ -14,6 +14,10 @@ use crate::secrets;
 const ENDPOINT: &str = "https://generativelanguage.googleapis.com/v1beta/models";
 const MAX_INLINE_TEXT: u64 = 200_000;
 
+/// Shown when the free tier is used up (HTTP 429). The front end recognises it
+/// by its start and shows it in the user's language.
+pub const LIMIT_MESSAGE: &str = "Free Gemini limit reached.";
+
 /// An alias Google keeps pointed at its current Flash model.
 pub const DEFAULT_MODEL: &str = "gemini-flash-latest";
 
@@ -79,7 +83,12 @@ pub async fn send(
     });
     let response = match call(&key, model, &with_search).await {
         Ok(v) => v,
-        Err(err) if !err.contains("401") && !err.contains("403") && !err.contains("API key") => {
+        Err(err)
+            if !err.contains("401")
+                && !err.contains("403")
+                && !err.contains("API key")
+                && !err.starts_with(LIMIT_MESSAGE) =>
+        {
             let plain = json!({
                 "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
                 "contents": contents,
@@ -156,6 +165,9 @@ async fn call(key: &str, model: &str, body: &Value) -> Result<Value, String> {
         .map_err(|e| format!("Network error: {e}"))?;
     let status = response.status();
     let text = response.text().await.map_err(|e| e.to_string())?;
+    if status.as_u16() == 429 || text.contains("RESOURCE_EXHAUSTED") {
+        return Err(LIMIT_MESSAGE.into());
+    }
     if !status.is_success() {
         let detail = serde_json::from_str::<Value>(&text)
             .ok()

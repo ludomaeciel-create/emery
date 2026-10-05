@@ -100,6 +100,25 @@ export const Bridge = {
   secretSet: (key: string, value: string) => callOrThrow<void>("secret_set", { key, value }),
   secretClear: (key: string) => callOrThrow<void>("secret_clear", { key }),
 
+  // ── Fix it ────────────────────────────────────────────────────────────────
+  /** Emery's explanation of a failure in this session is on screen / gone. */
+  fixOffer: (session: string, open: boolean) => call<void>("fix_offer", { session, open }),
+  /** "sent" when the agent took it right away, "queued" for its next stop or prompt. */
+  fixSend: (session: string, text: string) => callOrThrow<"sent" | "queued">("fix_send", { session, text }),
+
+  // ── Shortcut ──────────────────────────────────────────────────────────────
+  /** Registers the global shortcut; throws with a readable reason if it can't. */
+  setShortcut: (accel: string) => callOrThrow<void>("set_shortcut", { accel }),
+
+  // ── Telegram ──────────────────────────────────────────────────────────────
+  telegramFindChat: () => callOrThrow<{ id: string; name: string }>("telegram_find_chat"),
+  telegramTest: (text: string) => callOrThrow<void>("telegram_test", { text }),
+  /** An alert for the phone; Rust decides whether it goes (on, away, configured). */
+  telegramNotify: (text: string) => call<void>("telegram_notify", { text }),
+  /** Allow / Deny buttons on the phone for this request. */
+  telegramApproval: (requestId: string, text: string) =>
+    call<void>("telegram_approval", { requestId, text }),
+
   // ── Integrations ──────────────────────────────────────────────────────────
   refreshIntegration: (id: string) => call<void>("refresh_integration", { id }),
   /** Opens the configured n8n instance in the browser. */

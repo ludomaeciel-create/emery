@@ -10,9 +10,12 @@
 //! * Every step runs under a deadline enforced by the main thread, so a pipe that
 //!   accepts the connection and then stops reading cannot wedge the session
 //!   either: we abandon the worker and exit.
-//! * Only `PermissionRequest` waits for an answer, because approving from the
+//! * Only `PermissionRequest` waits for a human, because approving from the
 //!   island is the whole point. No answer means empty stdout, and Claude Code
 //!   asks in the terminal exactly as if Emery were not installed.
+//! * `Stop` and `UserPromptSubmit` take an optional answer too: a fix the user
+//!   sent from Emery ("Fix it"), handed to the agent as its next instruction.
+//!   The app answers at once unless Emery's fix offer is on screen.
 //!
 //! Usage: `emery-hook <EventName>` (the name is also read from the JSON).
 
@@ -26,6 +29,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 const FIRE_AND_FORGET_BUDGET: Duration = Duration::from_secs(2);
 /// How long a permission prompt may stay on screen before the terminal takes over.
 const DECISION_BUDGET: Duration = Duration::from_secs(110);
+/// A stop may be held while Emery's fix for a failure is on screen (fix.rs in
+/// the app waits 45 s). The hook entries allow 60 s.
+const STOP_BUDGET: Duration = Duration::from_secs(55);
+/// A new prompt only picks up a fix that is already queued: a quick look.
+const PROMPT_BUDGET: Duration = Duration::from_secs(2);
 
 /// Fields that are pointless to forward and can be enormous (a whole file read,
 /// a full command output). The island never shows them.
@@ -45,10 +53,15 @@ mod unix;
 use unix::connect;
 
 fn main() {
-    let Some((payload, event)) = read_event() else { std::process::exit(0) };
+    let Some((payload, event, agent)) = read_event() else { std::process::exit(0) };
 
-    let waits_for_answer = event == "PermissionRequest";
-    let budget = if waits_for_answer { DECISION_BUDGET } else { FIRE_AND_FORGET_BUDGET };
+    let budget = match event.as_str() {
+        "PermissionRequest" => DECISION_BUDGET,
+        "Stop" => STOP_BUDGET,
+        "UserPromptSubmit" => PROMPT_BUDGET,
+        _ => FIRE_AND_FORGET_BUDGET,
+    };
+    let waits_for_answer = matches!(event.as_str(), "PermissionRequest" | "Stop" | "UserPromptSubmit");
 
     // The worker owns every blocking call. If it overruns the budget we simply
     // stop listening and exit: the process dying takes the pipe handle with it.
@@ -59,8 +72,13 @@ fn main() {
         let _ = tx.send(talk(&payload, waits_for_answer));
     });
 
-    if let Ok(Some(decision)) = rx.recv_timeout(budget) {
-        if let Some(json) = decision_json(&decision) {
+    if let Ok(Some(answer)) = rx.recv_timeout(budget) {
+        let json = if event == "PermissionRequest" {
+            decision_json(&answer)
+        } else {
+            fix_json(&event, &agent, &answer)
+        };
+        if let Some(json) = json {
             let mut out = std::io::stdout();
             let _ = writeln!(out, "{json}");
             let _ = out.flush();
@@ -86,8 +104,35 @@ fn decision_json(decision: &str) -> Option<String> {
     ))
 }
 
-/// Reads stdin and returns the payload to forward plus the event name.
-fn read_event() -> Option<(String, String)> {
+/// A fix from Emery, as the agent's next instruction. The app sends
+/// `fix "<json string>"`; anything else prints nothing.
+///   Claude Code Stop        → {"decision":"block","reason":…}
+///   Claude Code prompt      → hookSpecificOutput.additionalContext
+///   Gemini CLI AfterAgent   → {"decision":"deny","reason":…} (retry with reason)
+///   Gemini CLI BeforeAgent  → hookSpecificOutput.additionalContext
+fn fix_json(event: &str, agent: &str, answer: &str) -> Option<String> {
+    let raw = answer.trim().strip_prefix("fix ")?;
+    let text: String = serde_json::from_str(raw).ok()?;
+    if text.trim().is_empty() {
+        return None;
+    }
+    let gemini = agent == "gemini";
+    let value = match (event, gemini) {
+        ("Stop", false) => serde_json::json!({ "decision": "block", "reason": text }),
+        ("Stop", true) => serde_json::json!({ "decision": "deny", "reason": text }),
+        ("UserPromptSubmit", false) => serde_json::json!({
+            "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": text }
+        }),
+        ("UserPromptSubmit", true) => serde_json::json!({
+            "hookSpecificOutput": { "hookEventName": "BeforeAgent", "additionalContext": text }
+        }),
+        _ => return None,
+    };
+    Some(value.to_string())
+}
+
+/// Reads stdin and returns the payload to forward, the event name and the agent.
+fn read_event() -> Option<(String, String, String)> {
     let mut raw = Vec::new();
     if std::io::stdin().read_to_end(&mut raw).is_err() || raw.is_empty() {
         return None;
@@ -118,7 +163,7 @@ fn read_event() -> Option<(String, String)> {
     // Which agent this hook was installed for. Absent means Claude Code,
     // so existing hook commands keep working unchanged.
     if !agent.is_empty() {
-        map.insert("emery_agent".into(), serde_json::Value::String(agent));
+        map.insert("emery_agent".into(), serde_json::Value::String(agent.clone()));
     }
     let raw_event = map
         .get("hook_event_name")
@@ -190,7 +235,7 @@ fn read_event() -> Option<(String, String)> {
 
     let mut line = payload.to_string();
     line.push('\n');
-    Some((line, event))
+    Some((line, event, agent))
 }
 
 /// Gemini CLI event names → the Claude Code names the island understands.
@@ -279,6 +324,18 @@ mod tests {
         assert!(decision_json("maybe").is_none());
         // The shape the app used to send must not be mistaken for a decision.
         assert!(decision_json(r#"{"permissionDecision":"allow"}"#).is_none());
+    }
+
+    #[test]
+    fn fixes_become_the_agents_next_instruction() {
+        let claude = fix_json("Stop", "", r#"fix "run npm install""#).unwrap();
+        assert_eq!(claude, r#"{"decision":"block","reason":"run npm install"}"#);
+        let gemini = fix_json("Stop", "gemini", r#"fix "x""#).unwrap();
+        assert!(gemini.contains(r#""decision":"deny""#));
+        let prompt = fix_json("UserPromptSubmit", "", r#"fix "x""#).unwrap();
+        assert!(prompt.contains("additionalContext"));
+        assert!(fix_json("Stop", "", "allow").is_none());
+        assert!(fix_json("Stop", "", r#"fix """#).is_none());
     }
 
     #[test]

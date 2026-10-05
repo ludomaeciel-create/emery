@@ -1,0 +1,317 @@
+// Telegram: Emery's alerts on your phone, and Allow / Deny from there.
+//
+// You make your own bot with @BotFather; its token lives in the Windows
+// Credential Manager (key "telegram-token"), never in settings.json and never in
+// the log. Emery talks to api.telegram.org only while Telegram is switched on.
+//
+// Safety rules:
+//   * only the one chat saved in Settings is listened to: a button pressed or a
+//     message sent from any other chat is ignored;
+//   * a phone answer goes through exactly the same path as a click on the
+//     island (pipe::answer), so the relay's timeouts still hold and Claude Code
+//     is never left waiting on a phone;
+//   * by default nothing is sent while you are at the PC (input in the last two
+//     minutes): the island is the faster place to answer.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::island::WINDOW_LABEL;
+use crate::{log, secrets, Shared};
+
+pub const TOKEN_KEY: &str = "telegram-token";
+/// No keyboard or mouse for this long = "away from the PC".
+const AWAY_AFTER_SECS: u64 = 120;
+
+/// Approval messages on the phone, so they can be marked when answered.
+static APPROVALS: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
+/// The last private chat that wrote to the bot, for "Find my chat".
+static LAST_CHAT: Mutex<Option<(i64, String)>> = Mutex::new(None);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundChat {
+    id: String,
+    name: String,
+}
+
+struct Config {
+    token: String,
+    chat: i64,
+    approvals: bool,
+    only_away: bool,
+}
+
+fn token() -> Option<String> {
+    secrets::get(TOKEN_KEY).map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+fn config(app: &AppHandle) -> Option<Config> {
+    let s = app.state::<Shared>().settings.lock().unwrap().clone();
+    if !s.telegram_enabled {
+        return None;
+    }
+    Some(Config {
+        token: token()?,
+        chat: s.telegram_chat_id.trim().parse().ok()?,
+        approvals: s.telegram_approvals,
+        only_away: s.telegram_only_away,
+    })
+}
+
+/// Seconds since the last keyboard or mouse input on this PC.
+fn idle_secs() -> u64 {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::GetTickCount;
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+        let mut info = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        unsafe {
+            if GetLastInputInfo(&mut info).as_bool() {
+                return (GetTickCount().wrapping_sub(info.dwTime) / 1000) as u64;
+            }
+        }
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+fn should_send(cfg: &Config) -> bool {
+    !cfg.only_away || idle_secs() >= AWAY_AFTER_SECS
+}
+
+/// One Bot API call. Errors never carry the URL: it contains the token.
+async fn api(token: &str, method: &str, body: &Value, timeout_secs: u64) -> Result<Value, String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| e.without_url().to_string())?;
+    let response = client
+        .post(format!("https://api.telegram.org/bot{token}/{method}"))
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| format!("network error: {}", e.without_url()))?;
+    let value: Value = response.json().await.map_err(|e| e.without_url().to_string())?;
+    if value.get("ok").and_then(Value::as_bool) == Some(true) {
+        Ok(value.get("result").cloned().unwrap_or(Value::Null))
+    } else {
+        Err(value
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error")
+            .to_string())
+    }
+}
+
+/// A plain alert ("finished", "stopped on an error", …).
+pub fn notify(app: &AppHandle, text: String) {
+    let Some(cfg) = config(app) else { return };
+    if !should_send(&cfg) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let body = json!({ "chat_id": cfg.chat, "text": text });
+        if let Err(err) = api(&cfg.token, "sendMessage", &body, 15).await {
+            log::line(format!("telegram notify failed: {err}"));
+        }
+    });
+}
+
+/// A permission request with Allow / Deny buttons.
+pub fn approval(app: &AppHandle, request_id: String, text: String) {
+    let Some(cfg) = config(app) else { return };
+    if !cfg.approvals || !should_send(&cfg) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        let body = json!({
+            "chat_id": cfg.chat,
+            "text": text,
+            "reply_markup": { "inline_keyboard": [[
+                { "text": "⛔ Deny", "callback_data": format!("d:{request_id}") },
+                { "text": "✅ Allow", "callback_data": format!("a:{request_id}") },
+            ]]},
+        });
+        match api(&cfg.token, "sendMessage", &body, 15).await {
+            Ok(msg) => {
+                if let Some(id) = msg.get("message_id").and_then(Value::as_i64) {
+                    let mut list = APPROVALS.lock().unwrap();
+                    list.push((request_id, id));
+                    // Only the recent ones matter; old ones have long timed out.
+                    let excess = list.len().saturating_sub(20);
+                    list.drain(..excess);
+                }
+            }
+            Err(err) => log::line(format!("telegram approval failed: {err}")),
+        }
+    });
+}
+
+/// The request was answered (on the island or the phone): take the buttons off.
+pub fn resolved(app: &AppHandle, request_id: &str, word: &str) {
+    let message = {
+        let mut list = APPROVALS.lock().unwrap();
+        let pos = list.iter().position(|(id, _)| id == request_id);
+        pos.map(|i| list.remove(i).1)
+    };
+    let Some(message_id) = message else { return };
+    let Some(cfg) = config(app) else { return };
+    let label = if word == "allow" { "✅ Allowed" } else { "⛔ Denied" };
+    tauri::async_runtime::spawn(async move {
+        let body = json!({
+            "chat_id": cfg.chat,
+            "message_id": message_id,
+            "reply_markup": { "inline_keyboard": [[{ "text": label, "callback_data": "done" }]] },
+        });
+        let _ = api(&cfg.token, "editMessageReplyMarkup", &body, 15).await;
+    });
+}
+
+/// Settings → "Find my chat": the last private chat that wrote to the bot.
+pub async fn find_chat(app: &AppHandle) -> Result<FoundChat, String> {
+    let token = token().ok_or("Save the bot token first.")?;
+    let polling = app.state::<Shared>().settings.lock().unwrap().telegram_enabled;
+    // While the listener runs it owns getUpdates (Telegram allows one reader),
+    // so read what it saw instead.
+    if !polling {
+        let updates = api(&token, "getUpdates", &json!({ "timeout": 0 }), 15).await?;
+        for update in updates.as_array().into_iter().flatten() {
+            remember_chat(update.get("message"));
+        }
+    }
+    let found = LAST_CHAT.lock().unwrap().clone();
+    match found {
+        Some((id, name)) => Ok(FoundChat { id: id.to_string(), name }),
+        None => Err("NOT_FOUND".into()),
+    }
+}
+
+/// Settings → "Send a test". Ignores the away rule: you are at the PC.
+pub async fn test(app: &AppHandle, text: String) -> Result<(), String> {
+    let token = token().ok_or("Save the bot token first.")?;
+    let chat: i64 = app
+        .state::<Shared>()
+        .settings
+        .lock()
+        .unwrap()
+        .telegram_chat_id
+        .trim()
+        .parse()
+        .map_err(|_| "Find your chat first.".to_string())?;
+    api(&token, "sendMessage", &json!({ "chat_id": chat, "text": text }), 15).await.map(|_| ())
+}
+
+fn remember_chat(message: Option<&Value>) {
+    let Some(chat) = message.and_then(|m| m.get("chat")) else { return };
+    if chat.get("type").and_then(Value::as_str) != Some("private") {
+        return;
+    }
+    let Some(id) = chat.get("id").and_then(Value::as_i64) else { return };
+    let name = chat
+        .get("first_name")
+        .or_else(|| chat.get("username"))
+        .and_then(Value::as_str)
+        .unwrap_or("you")
+        .to_string();
+    *LAST_CHAT.lock().unwrap() = Some((id, name));
+}
+
+/// Listens for button presses while Telegram is on. Long polling: one open
+/// request at a time, nothing at all while Telegram is off.
+pub fn start(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let mut offset: i64 = 0;
+        loop {
+            let (enabled, chat) = {
+                let s = app.state::<Shared>().settings.lock().unwrap().clone();
+                (s.telegram_enabled, s.telegram_chat_id.trim().parse::<i64>().ok())
+            };
+            let token = token();
+            let (Some(token), true) = (token, enabled) else {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            };
+            let body = json!({
+                "offset": offset,
+                "timeout": 25,
+                "allowed_updates": ["message", "callback_query"],
+            });
+            match api(&token, "getUpdates", &body, 35).await {
+                Ok(updates) => {
+                    for update in updates.as_array().into_iter().flatten() {
+                        if let Some(id) = update.get("update_id").and_then(Value::as_i64) {
+                            offset = offset.max(id + 1);
+                        }
+                        remember_chat(update.get("message"));
+                        if let (Some(cq), Some(chat)) = (update.get("callback_query"), chat) {
+                            on_button(&app, &token, chat, cq).await;
+                        }
+                    }
+                }
+                Err(err) => {
+                    log::line(format!("telegram listener: {err}"));
+                    tokio::time::sleep(Duration::from_secs(10)).await;
+                }
+            }
+        }
+    });
+}
+
+async fn on_button(app: &AppHandle, token: &str, chat: i64, cq: &Value) {
+    let cq_id = cq.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let from_chat = cq
+        .get("message")
+        .and_then(|m| m.get("chat"))
+        .and_then(|c| c.get("id"))
+        .and_then(Value::as_i64);
+    // Somebody else's chat: not a word, not an answer.
+    if from_chat != Some(chat) {
+        log::line("telegram: ignored a button from another chat");
+        return;
+    }
+    let data = cq.get("data").and_then(Value::as_str).unwrap_or_default();
+    let (word, request_id) = match data.split_once(':') {
+        Some(("a", id)) => ("allow", id),
+        Some(("d", id)) => ("deny", id),
+        _ => {
+            let _ = api(token, "answerCallbackQuery", &json!({ "callback_query_id": cq_id }), 10).await;
+            return;
+        }
+    };
+    let still_waiting = app
+        .state::<crate::pipe::Pending>()
+        .0
+        .lock()
+        .unwrap()
+        .contains_key(request_id);
+    let reply = if still_waiting {
+        log::line(format!("telegram answered {word} id={request_id}"));
+        crate::pipe::answer(app, request_id, word);
+        let _ = app.emit_to(
+            WINDOW_LABEL,
+            "approval-decided",
+            json!({ "requestId": request_id, "decision": word }),
+        );
+        if word == "allow" { "✅" } else { "⛔" }
+    } else {
+        "⌛ Too late: answered in the terminal."
+    };
+    let _ = api(
+        token,
+        "answerCallbackQuery",
+        &json!({ "callback_query_id": cq_id, "text": reply }),
+        10,
+    )
+    .await;
+}

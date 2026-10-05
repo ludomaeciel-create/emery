@@ -27,7 +27,7 @@ pub const HOOK_EVENTS: &[(&str, u64)] = &[
     ("PostToolUseFailure", 10),
     ("PermissionRequest", 120),
     ("Notification", 10),
-    ("Stop", 10),
+    ("Stop", 60), // may be held while Emery's fix is on screen (fix.rs)
     ("StopFailure", 10),
     ("SubagentStart", 10),
     ("SubagentStop", 10),
