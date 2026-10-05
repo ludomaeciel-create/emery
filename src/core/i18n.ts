@@ -88,6 +88,22 @@ const T: Record<string, Row> = {
     "انتهى حدّك المجاني في Gemini حاليًا. سيتجدد تلقائيًا، عادةً خلال يوم. يمكنك أيضًا اختيار نموذج أخف أو إضافة مفتاح مجاني ثانٍ من الإعدادات ← دردشة الذكاء الاصطناعي.",
   ],
 
+  // ── Voice ─────────────────────────────────────────────────────────────────
+  "voice.speak": ["Speak to Emery", "Parler à Emery", "Hablar con Emery", "Falar com o Emery", "تحدث إلى Emery"],
+  "voice.listening": ["Listening… click the mic again when you're done", "J'écoute… reclique sur le micro quand tu as fini", "Escuchando… pulsa el micro otra vez al terminar", "Ouvindo… clique no microfone de novo quando terminar", "أستمع… انقر الميكروفون مرة أخرى عند الانتهاء"],
+  "voice.micBlocked": [
+    "Emery can't use the microphone. Check Windows Settings → Privacy & security → Microphone, and allow desktop apps.",
+    "Emery ne peut pas utiliser le micro. Vérifie Paramètres Windows → Confidentialité et sécurité → Microphone, et autorise les applications de bureau.",
+    "Emery no puede usar el micrófono. Revisa Configuración de Windows → Privacidad y seguridad → Micrófono y permite las aplicaciones de escritorio.",
+    "O Emery não consegue usar o microfone. Veja Configurações do Windows → Privacidade e segurança → Microfone e permita aplicativos da área de trabalho.",
+    "لا يستطيع Emery استخدام الميكروفون. افتح إعدادات Windows ← الخصوصية والأمان ← الميكروفون واسمح لتطبيقات سطح المكتب.",
+  ],
+  "voice.nothing": ["I didn't hear anything. Try again a little closer to the mic.", "Je n'ai rien entendu. Réessaie un peu plus près du micro.", "No oí nada. Inténtalo otra vez más cerca del micrófono.", "Não ouvi nada. Tente de novo mais perto do microfone.", "لم أسمع شيئًا. حاول مرة أخرى بالقرب من الميكروفون."],
+  "voice.noted": ["Saved in {path}", "Enregistré dans {path}", "Guardado en {path}", "Salvo em {path}", "حُفظ في {path}"],
+  "voice.noFiles": ["No file found with that name in Desktop, Documents, Downloads, Pictures, Videos or Music.", "Aucun fichier trouvé avec ce nom dans Bureau, Documents, Téléchargements, Images, Vidéos ou Musique.", "No se encontró ningún archivo con ese nombre en Escritorio, Documentos, Descargas, Imágenes, Vídeos o Música.", "Nenhum arquivo encontrado com esse nome em Área de Trabalho, Documentos, Downloads, Imagens, Vídeos ou Músicas.", "لم يُعثر على ملف بهذا الاسم في سطح المكتب أو المستندات أو التنزيلات أو الصور أو الفيديو أو الموسيقى."],
+  "voice.showFolder": ["Show in folder", "Afficher dans le dossier", "Mostrar en la carpeta", "Mostrar na pasta", "إظهار في المجلد"],
+  "voice.draftNote": ["Nothing is sent for you: check it and press Send yourself.", "Rien n'est envoyé à ta place : vérifie et appuie toi-même sur Envoyer.", "No se envía nada por ti: revísalo y pulsa Enviar tú mismo.", "Nada é enviado por você: confira e aperte Enviar.", "لا يُرسل شيء نيابةً عنك: راجعه واضغط إرسال بنفسك."],
+
   // ── Agent steps ─────────────────────────────────────────────────────────────
   "step.failed": ["⚠ failed", "⚠ échec", "⚠ falló", "⚠ falhou", "⚠ فشل"],
   "step.subagent": ["+ helper agent", "+ agent assistant", "+ agente ayudante", "+ agente ajudante", "+ وكيل مساعد"],
@@ -210,6 +226,8 @@ const T: Record<string, Row> = {
   "s.language": ["Language", "Langue", "Idioma", "Idioma", "اللغة"],
   "s.languageAuto": ["Same as Windows", "Comme Windows", "Igual que Windows", "Igual ao Windows", "مثل Windows"],
   "s.shortcut": ["Shortcut", "Raccourci", "Atajo", "Atalho", "اختصار"],
+  "s.voiceShortcut": ["Voice shortcut", "Raccourci vocal", "Atajo de voz", "Atalho de voz", "اختصار الصوت"],
+  "s.voiceShortcutHint": ["opens Emery listening: say what to do.", "ouvre Emery en écoute : dis ce qu'il faut faire.", "abre Emery escuchando: di qué hacer.", "abre o Emery ouvindo: diga o que fazer.", "يفتح Emery وهو يستمع: قل ما تريد."],
   "s.shortcutHint": ["opens Emery from anywhere. Click the box, then press your keys.", "ouvre Emery de partout. Clique dans la case, puis appuie sur tes touches.", "abre Emery desde cualquier lugar. Haz clic en el cuadro y pulsa tus teclas.", "abre o Emery de qualquer lugar. Clique na caixa e pressione suas teclas.", "يفتح Emery من أي مكان. انقر المربع ثم اضغط مفاتيحك."],
   "s.shortcutPress": ["Press keys…", "Appuie sur les touches…", "Pulsa las teclas…", "Pressione as teclas…", "اضغط المفاتيح…"],
   "s.shortcutOff": ["Off", "Désactivé", "Desactivado", "Desligado", "متوقف"],

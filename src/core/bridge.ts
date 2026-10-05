@@ -108,7 +108,7 @@ export const Bridge = {
 
   // ── Shortcut ──────────────────────────────────────────────────────────────
   /** Registers the global shortcut; throws with a readable reason if it can't. */
-  setShortcut: (accel: string) => callOrThrow<void>("set_shortcut", { accel }),
+  setShortcut: (main: string, voice: string) => callOrThrow<void>("set_shortcut", { main, voice }),
 
   // ── Telegram ──────────────────────────────────────────────────────────────
   telegramFindChat: () => callOrThrow<{ id: string; name: string }>("telegram_find_chat"),
@@ -119,6 +119,13 @@ export const Bridge = {
   telegramApproval: (requestId: string, text: string) =>
     call<void>("telegram_approval", { requestId, text }),
 
+  // ── Voice to action ───────────────────────────────────────────────────────
+  voiceParse: (audio: string, now: string, language: string) =>
+    callOrThrow<VoiceParsed>("voice_parse", { audio, now, language }),
+  voiceRun: (action: string, args: Record<string, unknown>, date: string, time: string) =>
+    callOrThrow<VoiceResult>("voice_run", { action, args, date, time }),
+  voiceOpenFile: (path: string, reveal: boolean) => callOrThrow<void>("voice_open_file", { path, reveal }),
+
   // ── Integrations ──────────────────────────────────────────────────────────
   refreshIntegration: (id: string) => call<void>("refresh_integration", { id }),
   /** Opens the configured n8n instance in the browser. */
@@ -127,6 +134,18 @@ export const Bridge = {
   /** Tray → Pause. Stops the integration pollers, not just the island. */
   setPaused: (paused: boolean) => call<void>("set_paused", { paused }),
 };
+
+export interface VoiceParsed {
+  transcript: string;
+  action: string;
+  args: Record<string, unknown>;
+  say: string;
+}
+
+export interface VoiceResult {
+  files: { name: string; path: string; folder: string }[];
+  notePath: string | null;
+}
 
 export interface IntegrationUpdate {
   id: string;

@@ -100,6 +100,8 @@ export interface Settings {
   geminiModel: string;
   /** Global shortcut that opens Emery ("" = off). */
   shortcut: string;
+  /** Global shortcut that opens Emery listening ("" = off). */
+  voiceShortcut: string;
   /** "auto" follows Windows; otherwise en, fr, es, pt or ar. */
   language: string;
   /** Telegram alerts on the phone. */
@@ -125,6 +127,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatProvider: "gemini",
   geminiModel: "gemini-flash-latest",
   shortcut: "Ctrl+Alt+Space",
+  voiceShortcut: "Ctrl+Alt+V",
   language: "auto",
   telegramEnabled: false,
   telegramChatId: "",

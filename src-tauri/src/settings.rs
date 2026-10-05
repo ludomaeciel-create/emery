@@ -32,6 +32,9 @@ pub struct Settings {
     /// Global shortcut that opens Emery ("" = off).
     #[serde(default = "default_shortcut")]
     pub shortcut: String,
+    /// Global shortcut that opens Emery listening ("" = off).
+    #[serde(default = "default_voice_shortcut")]
+    pub voice_shortcut: String,
     /// "auto" follows Windows; otherwise en, fr, es, pt or ar.
     #[serde(default = "default_language")]
     pub language: String,
@@ -51,6 +54,10 @@ pub struct Settings {
 
 fn default_shortcut() -> String {
     crate::shortcut::DEFAULT.into()
+}
+
+fn default_voice_shortcut() -> String {
+    crate::shortcut::DEFAULT_VOICE.into()
 }
 
 fn default_language() -> String {
@@ -94,6 +101,7 @@ impl Default for Settings {
             chat_provider: default_provider(),
             gemini_model: default_gemini_model(),
             shortcut: default_shortcut(),
+            voice_shortcut: default_voice_shortcut(),
             language: default_language(),
             telegram_enabled: false,
             telegram_chat_id: String::new(),

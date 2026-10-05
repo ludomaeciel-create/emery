@@ -1,5 +1,8 @@
-// The global shortcut (Ctrl+Alt+Space by default) that opens or closes Emery
-// from anywhere. Changeable in Settings; an empty string turns it off.
+// Global shortcuts, changeable in Settings ("" turns one off):
+//   * Ctrl+Alt+Space opens or closes Emery on the chat;
+//   * Ctrl+Alt+V opens Emery and starts listening (voice to action).
+
+use std::sync::Mutex;
 
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -8,45 +11,67 @@ use crate::island::WINDOW_LABEL;
 use crate::log;
 
 pub const DEFAULT: &str = "Ctrl+Alt+Space";
+pub const DEFAULT_VOICE: &str = "Ctrl+Alt+V";
+
+/// Which registered shortcut means "listen".
+static VOICE: Mutex<Option<Shortcut>> = Mutex::new(None);
 
 /// The plugin, with the one handler every registered shortcut shares.
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
-                let _ = app.emit_to(WINDOW_LABEL, "tray", "toggle".to_string());
+        .with_handler(|app, shortcut, event| {
+            if event.state() != ShortcutState::Pressed {
+                return;
             }
+            let is_voice = VOICE.lock().unwrap().as_ref() == Some(shortcut);
+            let what = if is_voice { "voice" } else { "toggle" };
+            let _ = app.emit_to(WINDOW_LABEL, "tray", what.to_string());
         })
         .build()
 }
 
-/// Replaces whatever shortcut Emery holds with `accel`. Fails when the text is
-/// not a shortcut or another app already owns it; the old one is then restored.
-pub fn apply(app: &AppHandle, accel: &str, previous: &str) -> Result<(), String> {
-    let gs = app.global_shortcut();
-    let _ = gs.unregister_all();
+fn parse(accel: &str) -> Result<Option<Shortcut>, String> {
     let accel = accel.trim();
     if accel.is_empty() {
-        log::line("shortcut off");
-        return Ok(());
+        return Ok(None);
     }
-    let result = accel
+    accel
         .parse::<Shortcut>()
+        .map(Some)
         .map_err(|e| format!("\"{accel}\" is not a shortcut Emery understands ({e})."))
-        .and_then(|s| {
-            gs.register(s)
-                .map_err(|_| format!("{accel} is already used by another app. Try another one."))
-        });
+}
+
+/// Registers both shortcuts, replacing whatever Emery held. Fails when one is
+/// not a shortcut or another app owns it; the previous pair is then restored.
+pub fn apply(app: &AppHandle, main: &str, voice: &str, previous: (&str, &str)) -> Result<(), String> {
+    let result = register(app, main, voice);
     match &result {
-        Ok(()) => log::line(format!("shortcut {accel}")),
+        Ok(()) => log::line(format!("shortcuts {main:?} / {voice:?}")),
         Err(err) => {
             log::line(format!("shortcut failed: {err}"));
-            if !previous.trim().is_empty() && previous.trim() != accel {
-                if let Ok(s) = previous.trim().parse::<Shortcut>() {
-                    let _ = gs.register(s);
-                }
-            }
+            let _ = register(app, previous.0, previous.1);
         }
     }
     result
+}
+
+fn register(app: &AppHandle, main: &str, voice: &str) -> Result<(), String> {
+    let gs = app.global_shortcut();
+    let _ = gs.unregister_all();
+    *VOICE.lock().unwrap() = None;
+    let main_sc = parse(main)?;
+    let voice_sc = parse(voice)?;
+    if main_sc.is_some() && main_sc == voice_sc {
+        return Err("The two shortcuts must be different.".into());
+    }
+    if let Some(s) = main_sc {
+        gs.register(s)
+            .map_err(|_| format!("{} is already used by another app. Try another one.", main.trim()))?;
+    }
+    if let Some(s) = voice_sc {
+        gs.register(s.clone())
+            .map_err(|_| format!("{} is already used by another app. Try another one.", voice.trim()))?;
+        *VOICE.lock().unwrap() = Some(s);
+    }
+    Ok(())
 }

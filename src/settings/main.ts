@@ -459,23 +459,28 @@ function accelFrom(e: KeyboardEvent): string | null {
   return [...mods, key].join("+");
 }
 
-function shortcutRow(): HTMLElement {
+function shortcutRow(kind: "main" | "voice"): HTMLElement {
+  const current = () => (kind === "main" ? settings.shortcut : settings.voiceShortcut) ?? "";
+  const fallback = kind === "main" ? "Ctrl+Alt+Space" : "Ctrl+Alt+V";
   const box = h("input", {
     type: "text",
     readonly: "true",
-    value: settings.shortcut || t("s.shortcutOff"),
+    value: current() || t("s.shortcutOff"),
     style: "width:170px;cursor:pointer;text-align:center",
   }) as HTMLInputElement;
   const feedback = h("span", { class: "hint" });
   const apply = async (accel: string) => {
+    const main = kind === "main" ? accel : settings.shortcut ?? "";
+    const voice = kind === "voice" ? accel : settings.voiceShortcut ?? "";
     try {
-      await Bridge.setShortcut(accel);
-      settings.shortcut = accel;
+      await Bridge.setShortcut(main, voice);
+      settings.shortcut = main;
+      settings.voiceShortcut = voice;
       await save();
       box.value = accel || t("s.shortcutOff");
       feedback.textContent = t("s.shortcutSaved");
     } catch (err) {
-      box.value = settings.shortcut || t("s.shortcutOff");
+      box.value = current() || t("s.shortcutOff");
       feedback.textContent = String(err).replace(/^Error:\s*/, "");
     }
   };
@@ -484,7 +489,7 @@ function shortcutRow(): HTMLElement {
     feedback.textContent = "";
   });
   box.addEventListener("blur", () => {
-    if (box.value === t("s.shortcutPress")) box.value = settings.shortcut || t("s.shortcutOff");
+    if (box.value === t("s.shortcutPress")) box.value = current() || t("s.shortcutOff");
   });
   box.addEventListener("keydown", (e) => {
     e.preventDefault();
@@ -498,11 +503,13 @@ function shortcutRow(): HTMLElement {
     box.blur();
     void apply(accel);
   });
-  const reset = h("button", { text: t("s.shortcutReset"), onclick: () => void apply("Ctrl+Alt+Space") });
+  const reset = h("button", { text: t("s.shortcutReset"), onclick: () => void apply(fallback) });
   const off = h("button", { text: t("s.shortcutOff"), onclick: () => void apply("") });
   return h("div", { style: "display:flex;flex-direction:column;gap:4px" },
-    h("div", { class: "row" }, h("label", { text: t("s.shortcut") }), box, reset, off),
-    h("div", { class: "row" }, h("span", { class: "hint", text: t("s.shortcutHint") }), feedback),
+    h("div", { class: "row" },
+      h("label", { text: t(kind === "main" ? "s.shortcut" : "s.voiceShortcut") }), box, reset, off),
+    h("div", { class: "row" },
+      h("span", { class: "hint", text: t(kind === "main" ? "s.shortcutHint" : "s.voiceShortcutHint") }), feedback),
   );
 }
 
@@ -614,7 +621,8 @@ function generalSection(): HTMLElement {
     {},
     h("h2", {}, h("span", { text: t("s.general") })),
     languageRow(),
-    shortcutRow(),
+    shortcutRow("main"),
+    shortcutRow("voice"),
     h("div", { class: "row" },
       h("label", { text: t("s.sound") }),
       toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }),

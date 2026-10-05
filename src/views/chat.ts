@@ -8,8 +8,23 @@ import { Sound } from "../core/sound";
 import { State, type ChatMessage } from "../core/state";
 import type { ViewHost } from "./views";
 import { t, promptLanguage } from "../core/i18n";
+import { startRecording, stopRecording, cancelRecording } from "../core/recorder";
 
 let nextId = 1;
+
+/** Set by the prompt view: start listening, or drop a recording in progress. */
+let startVoice: (() => void) | null = null;
+let stopVoiceIfListening: (() => void) | null = null;
+
+/** Starts listening, or stops and sends when already listening (the voice shortcut). */
+export function listenNow() {
+  startVoice?.();
+}
+
+/** The island closed: never keep the microphone open behind it. */
+export function stopListening() {
+  stopVoiceIfListening?.();
+}
 
 /** Set by the prompt view so other views can start a question in it. */
 let askInPrompt: ((query: string, shown: string) => void) | null = null;
@@ -154,7 +169,27 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     { class: "send-btn look-btn", title: t("look.title") },
     svg(ICONS.eye, 13),
   );
-  const bar = h("div", { class: "chat-bar" }, input, look, send);
+  const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
+  const bar = h("div", { class: "chat-bar" }, input, mic, look, send);
+
+  // Files a voice search found: click to open, or show in the folder.
+  const filesRow = h("div", { class: "voice-files" });
+  function showFiles(files: { name: string; path: string; folder: string }[]) {
+    clear(filesRow);
+    for (const f of files) {
+      const open = h("button", { class: "file-btn", title: f.path, text: f.name });
+      open.addEventListener("click", () => {
+        Bridge.voiceOpenFile(f.path, false).catch((err) => {
+          void Bridge.voiceOpenFile(f.path, true);
+          State.noteMessage = readableError(err);
+        });
+      });
+      const folder = h("button", { class: "link-btn", text: t("voice.showFolder") });
+      folder.addEventListener("click", () => void Bridge.voiceOpenFile(f.path, true));
+      filesRow.append(h("div", { class: "file-row" }, open, folder));
+    }
+    onHeightChange();
+  }
 
   // Fix it: shown under Emery's explanation of a failed agent step.
   const fixBtn = h("button", { class: "btn primary fix-btn" }) as HTMLButtonElement;
@@ -189,7 +224,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const el = h(
     "div",
     { class: "view" },
-    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, chipRow, log, fixRow, bar)),
+    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, chipRow, log, filesRow, fixRow, bar)),
   );
   (el.querySelector(".card") as HTMLElement).style.setProperty("--wash", "rgba(99,102,241,0.5)");
 
@@ -200,6 +235,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     const query = override?.query ?? input.value.trim();
     if (!query || sending) return;
     if (!override) input.value = "";
+    clear(filesRow);
     sending = true;
     Sound.play("send");
 
@@ -230,6 +266,111 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       input.focus();
     }
   }
+
+  // ── Voice to action ─────────────────────────────────────────────────────────
+  let listening = false;
+
+  function micIcon(recording: boolean) {
+    clear(mic);
+    mic.append(svg(recording ? ICONS.stop : ICONS.mic, recording ? 11 : 13));
+    mic.classList.toggle("rec", recording);
+  }
+
+  async function toggleMic() {
+    if (sending) return;
+    if (listening) {
+      await finishVoice();
+      return;
+    }
+    try {
+      await startRecording(() => void finishVoice());
+    } catch {
+      State.noteMessage = t("voice.micBlocked");
+      State.view = "note";
+      Sound.play("error");
+      State.notify();
+      return;
+    }
+    listening = true;
+    Sound.play("peek");
+    input.value = "";
+    input.placeholder = t("voice.listening");
+    micIcon(true);
+  }
+
+  function localDateTime(d: Date) {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return {
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    };
+  }
+
+  async function finishVoice() {
+    if (!listening) return;
+    listening = false;
+    micIcon(false);
+    const audio = await stopRecording().catch(() => null);
+    if (!audio) {
+      State.chatHistory.push({ id: nextId++, role: "assistant", content: t("voice.nothing") });
+      State.notify();
+      onHeightChange();
+      return;
+    }
+    clear(filesRow);
+    sending = true;
+    State.stateOverride = "thinking";
+    State.notify();
+    onHeightChange();
+    try {
+      const now = new Date();
+      const parsed = await Bridge.voiceParse(audio, now.toString(), promptLanguage());
+      const heard = parsed.transcript.trim();
+      if (parsed.action === "answer" || !parsed.action) {
+        State.stateOverride = null;
+        sending = false;
+        // A question: answer it properly in the chat (with web search).
+        if (heard.length > 2) {
+          void submit({ query: heard, shown: `🎤 ${heard}` });
+        } else {
+          State.chatHistory.push({ id: nextId++, role: "assistant", content: parsed.say || t("voice.nothing") });
+        }
+        return;
+      }
+      State.chatHistory.push({ id: nextId++, role: "user", content: `🎤 ${heard}` });
+      const { date, time } = localDateTime(now);
+      const result = await Bridge.voiceRun(parsed.action, parsed.args ?? {}, date, time);
+      let reply = parsed.say;
+      if (["whatsapp", "email", "calendar"].includes(parsed.action)) reply += `\n${t("voice.draftNote")}`;
+      if (result.notePath) reply += `\n${t("voice.noted", { path: result.notePath })}`;
+      if (parsed.action === "find_file") {
+        if (result.files.length === 0) reply = t("voice.noFiles");
+        else showFiles(result.files);
+      }
+      State.chatHistory.push({ id: nextId++, role: "assistant", content: reply.trim() });
+      Sound.play("finish");
+    } catch (err) {
+      State.noteMessage = readableError(err);
+      State.view = "note";
+      Sound.play("error");
+    } finally {
+      State.stateOverride = null;
+      sending = false;
+      State.notify();
+      onHeightChange();
+    }
+  }
+
+  mic.addEventListener("click", () => void toggleMic());
+  /** Lets the island start listening straight away (voice shortcut). */
+  startVoice = () => void toggleMic();
+  stopVoiceIfListening = () => {
+    if (listening) {
+      listening = false;
+      micIcon(false);
+      cancelRecording();
+    }
+  };
 
   send.addEventListener("click", () => void submit());
   askInPrompt = (query, shown) => void submit({ query, shown });
@@ -266,7 +407,9 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         log.scrollTop = log.scrollHeight;
       }
 
-      input.placeholder = State.chatHistory.length === 0 ? t("chat.placeholder") : t("chat.continue");
+      input.placeholder = listening
+        ? t("voice.listening")
+        : State.chatHistory.length === 0 ? t("chat.placeholder") : t("chat.continue");
       input.disabled = sending;
 
       // The button only makes sense once Emery has answered.

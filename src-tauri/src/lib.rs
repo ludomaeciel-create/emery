@@ -16,6 +16,7 @@ mod secrets;
 mod settings;
 mod shortcut;
 mod telegram;
+mod voice;
 mod tray;
 
 use std::process::Command;
@@ -271,14 +272,50 @@ fn telegram_approval(app: AppHandle, request_id: String, text: String) {
     telegram::approval(&app, request_id, text);
 }
 
+// ── Voice to action ───────────────────────────────────────────────────────────
+
+/// A recording (WAV, base64) → what was said and what to do.
+#[tauri::command]
+async fn voice_parse(
+    shared: State<'_, Shared>,
+    audio: String,
+    now: String,
+    language: String,
+) -> Result<voice::Parsed, String> {
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    voice::parse(&model, audio, now, language).await
+}
+
+/// Runs a parsed action. Drafts only: nothing is sent for you.
+#[tauri::command]
+async fn voice_run(
+    action: String,
+    args: serde_json::Value,
+    date: String,
+    time: String,
+) -> Result<voice::ActionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || voice::run(&action, &args, &date, &time))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Opens (or shows in its folder) a file that a voice search found.
+#[tauri::command]
+fn voice_open_file(path: String, reveal: bool) -> Result<(), String> {
+    voice::open_file(&path, reveal)
+}
+
 // ── Shortcut ──────────────────────────────────────────────────────────────────
 
 /// Called by the settings window before it saves a new shortcut, so a shortcut
 /// that cannot be registered is reported instead of silently doing nothing.
 #[tauri::command]
-fn set_shortcut(app: AppHandle, shared: State<Shared>, accel: String) -> Result<(), String> {
-    let previous = shared.settings.lock().unwrap().shortcut.clone();
-    shortcut::apply(&app, &accel, &previous)
+fn set_shortcut(app: AppHandle, shared: State<Shared>, main: String, voice: String) -> Result<(), String> {
+    let (old_main, old_voice) = {
+        let s = shared.settings.lock().unwrap();
+        (s.shortcut.clone(), s.voice_shortcut.clone())
+    };
+    shortcut::apply(&app, &main, &voice, (&old_main, &old_voice))
 }
 
 #[tauri::command]
@@ -492,6 +529,9 @@ pub fn run() {
             telegram_test,
             telegram_notify,
             telegram_approval,
+            voice_parse,
+            voice_run,
+            voice_open_file,
             gemini_hooks_status,
             gemini_hooks_preview,
             gemini_hooks_apply,
@@ -528,7 +568,7 @@ pub fn run() {
             pipe::start(handle.clone());
             integrations::start(handle.clone());
             telegram::start(handle.clone());
-            if let Err(err) = shortcut::apply(&handle, &loaded.shortcut, "") {
+            if let Err(err) = shortcut::apply(&handle, &loaded.shortcut, &loaded.voice_shortcut, ("", "")) {
                 log::line(format!("shortcut at launch: {err}"));
             }
             Ok(())

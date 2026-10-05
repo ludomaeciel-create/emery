@@ -8,6 +8,7 @@ import { Island } from "./island/island";
 import { registerHookHandlers } from "./island/hooks";
 import { registerIntegrationHandlers, refreshConfigured } from "./island/integrations";
 import { setLanguage } from "./core/i18n";
+import { listenNow } from "./views/chat";
 
 async function main() {
   const root = document.getElementById("root");
@@ -45,6 +46,16 @@ async function main() {
       case "open":
         setPaused(false);
         island.alert(State.defaultView());
+        break;
+      case "voice":
+        // The voice shortcut: open on the chat and start listening at once.
+        setPaused(false);
+        if (State.pendingApproval) {
+          island.alert("approval");
+          break;
+        }
+        if (State.mode !== "expanded" || State.view !== "prompt") island.alert("prompt");
+        window.setTimeout(listenNow, 150);
         break;
       case "toggle":
         // The global shortcut: open on the chat, ready to type; again to close.
