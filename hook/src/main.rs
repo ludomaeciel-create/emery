@@ -120,12 +120,37 @@ fn read_event() -> Option<(String, String)> {
     if !agent.is_empty() {
         map.insert("emery_agent".into(), serde_json::Value::String(agent));
     }
-    let event = map
+    let raw_event = map
         .get("hook_event_name")
         .and_then(|v| v.as_str())
         .map(str::to_string)
         .filter(|s| !s.is_empty())
         .unwrap_or(arg_event);
+    let mut event = normalize_event(&raw_event).to_string();
+
+    // Keep what a failed tool said, before tool_response is dropped below, so
+    // Emery can explain the error. Gemini CLI reports failures inside
+    // tool_response.error; turn those into PostToolUseFailure like Claude Code.
+    if let Some(resp) = map.get("tool_response").cloned() {
+        let error = resp.get("error").and_then(|e| {
+            e.as_str()
+                .map(str::to_string)
+                .or_else(|| e.get("message").and_then(|m| m.as_str()).map(str::to_string))
+        });
+        if let Some(error) = error.filter(|e| !e.trim().is_empty()) {
+            if !map.contains_key("error") {
+                map.insert("error".into(), serde_json::Value::String(error));
+            }
+            if event == "PostToolUse" {
+                event = "PostToolUseFailure".into();
+            }
+        }
+        if let Some(stderr) = resp.get("stderr").and_then(|v| v.as_str()) {
+            if !stderr.trim().is_empty() {
+                map.insert("tool_stderr".into(), serde_json::Value::String(stderr.to_string()));
+            }
+        }
+    }
     map.insert("hook_event_name".into(), serde_json::Value::String(event.clone()));
 
     for field in DROPPED_FIELDS {
@@ -166,6 +191,17 @@ fn read_event() -> Option<(String, String)> {
     let mut line = payload.to_string();
     line.push('\n');
     Some((line, event))
+}
+
+/// Gemini CLI event names → the Claude Code names the island understands.
+fn normalize_event(name: &str) -> &str {
+    match name {
+        "BeforeTool" | "BeforeToolSelection" => "PreToolUse",
+        "AfterTool" => "PostToolUse",
+        "BeforeAgent" => "UserPromptSubmit",
+        "AfterAgent" => "Stop",
+        other => other,
+    }
 }
 
 /// Caps every string in the payload. A single Write can carry a whole file.

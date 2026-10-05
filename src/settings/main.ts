@@ -3,7 +3,7 @@
 // integrations land here too in a later stage.
 
 import "./settings.css";
-import { Bridge, onEvent, type HookStatus } from "../core/bridge";
+import { Bridge, onEvent, type HookPreview, type HookStatus } from "../core/bridge";
 import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { h, clear } from "../views/dom";
 
@@ -41,25 +41,46 @@ function renderDiff(text: string): HTMLElement {
   return box;
 }
 
-// ── Claude Code section ───────────────────────────────────────────────────────
+// ── Coding agent sections (Claude Code, Gemini CLI) ───────────────────────────
 
-function claudeSection(status: HookStatus): HTMLElement {
+interface AgentHooks {
+  name: string;
+  status: () => Promise<HookStatus | null>;
+  preview: (install: boolean) => Promise<HookPreview>;
+  apply: (install: boolean, fingerprint: string) => Promise<string>;
+}
+
+const CLAUDE_HOOKS: AgentHooks = {
+  name: "Claude Code",
+  status: () => Bridge.hooksStatus(),
+  preview: (i) => Bridge.hooksPreview(i),
+  apply: (i, f) => Bridge.hooksApply(i, f),
+};
+
+const GEMINI_HOOKS: AgentHooks = {
+  name: "Gemini CLI",
+  status: () => Bridge.geminiHooksStatus(),
+  preview: (i) => Bridge.geminiHooksPreview(i),
+  apply: (i, f) => Bridge.geminiHooksApply(i, f),
+};
+
+function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
   const body = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
   const section = h(
     "section",
     {},
-    h("h2", {}, statusDot(status.installed), h("span", { text: "Claude Code" })),
+    h("h2", {}, statusDot(status.installed), h("span", { text: agent.name })),
     body,
   );
 
   const rebuild = async () => {
-    const fresh = await Bridge.hooksStatus();
+    const fresh = await agent.status();
     if (fresh) Object.assign(status, fresh);
     clear(body);
     draw();
     const head = section.querySelector("h2")!;
     clear(head);
-    head.append(statusDot(status.installed), h("span", { text: "Claude Code" }));
+    head.append(statusDot(status.installed), h("span", { text: agent.name }));
   };
 
   function draw() {
@@ -67,8 +88,8 @@ function claudeSection(status: HookStatus): HTMLElement {
       h("div", {
         class: "hint",
         text: status.installed
-          ? "Emery is hooked into your Claude Code sessions. Tool calls, questions and permission requests show up in the island, and you can answer them there."
-          : "Install the hooks to see your Claude Code sessions in the island and approve permissions without leaving what you are doing.",
+          ? `Emery is hooked into your ${agent.name} sessions, in VS Code, Cursor or any terminal. What it runs shows up in the island, and when a command fails Emery explains why.`
+          : `Install the hooks to see your ${agent.name} sessions in the island, in VS Code, Cursor or any terminal, and get failed commands explained.`,
       }),
       h("div", { class: "row" },
         h("label", { text: "settings.json" }),
@@ -114,7 +135,7 @@ function claudeSection(status: HookStatus): HTMLElement {
   async function showPreview(install: boolean) {
     let preview;
     try {
-      preview = await Bridge.hooksPreview(install);
+      preview = await agent.preview(install);
     } catch (err) {
       // An unreadable or invalid settings.json stops here rather than being
       // treated as empty and written over.
@@ -149,11 +170,11 @@ function claudeSection(status: HookStatus): HTMLElement {
     confirm.addEventListener("click", async () => {
       confirm.disabled = true;
       try {
-        const backup = await Bridge.hooksApply(install, preview.fingerprint);
+        const backup = await agent.apply(install, preview.fingerprint);
         clear(body);
         body.append(h("div", {
           class: "notice ok",
-          text: `Done. Previous settings saved as ${backup}. Open a new Claude Code session to pick the hooks up.`,
+          text: `Done. Previous settings saved as ${backup}. Open a new ${agent.name} session to pick the hooks up.`,
         }));
         window.setTimeout(() => void rebuild(), 2600);
       } catch (err) {
@@ -482,6 +503,9 @@ async function main() {
     installed: false, settingsPath: "", hookPath: "", hookReady: false,
   };
 
+  const geminiStatus = (await Bridge.geminiHooksStatus()) ?? {
+    installed: false, settingsPath: "", hookPath: "", hookReady: false,
+  };
   const hasClaude = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
 
@@ -495,7 +519,8 @@ async function main() {
   clear(root);
   root.append(
     h("h1", {}, h("span", { text: "Emery" }), h("span", { class: "version", text: version })),
-    claudeSection(status),
+    agentSection(status, CLAUDE_HOOKS),
+    agentSection(geminiStatus, GEMINI_HOOKS),
     apiSection(hasGemini, hasClaude),
     integrationsSection(present),
     generalSection(),

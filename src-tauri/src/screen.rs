@@ -23,24 +23,53 @@ using System.Runtime.InteropServices;
 using System.Text;
 public static class EmeryWin {
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int size);
+
+  // The window the user was working in: the top-most real window in Z order
+  // that is not Emery's own (Emery's island takes focus when it is clicked).
+  public static IntPtr Pick(uint self) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows(delegate (IntPtr h, IntPtr l) {
+      if (!IsWindowVisible(h) || IsIconic(h)) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (pid == self) return true;
+      int cloaked = 0;
+      DwmGetWindowAttribute(h, 14, out cloaked, 4);
+      if (cloaked != 0) return true;
+      StringBuilder t = new StringBuilder(512);
+      GetWindowText(h, t, 512);
+      if (t.Length == 0) return true;
+      StringBuilder c = new StringBuilder(256);
+      GetClassName(h, c, 256);
+      string cls = c.ToString();
+      if (cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd" || cls == "Progman" || cls == "WorkerW") return true;
+      RECT r;
+      GetWindowRect(h, out r);
+      if (r.R - r.L < 200 || r.B - r.T < 150) return true;
+      found = h;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
 }
 "@
 [EmeryWin]::SetProcessDPIAware() | Out-Null
-$h = [EmeryWin]::GetForegroundWindow()
+$h = [EmeryWin]::Pick([uint32]SELFPID)
 $r = New-Object EmeryWin+RECT
 $ok = $false
 $title = ''
 if ($h -ne [IntPtr]::Zero) {
-  $ok = [EmeryWin]::GetWindowRect($h, [ref]$r) -and -not [EmeryWin]::IsIconic($h)
-  [uint32]$owner = 0
-  [EmeryWin]::GetWindowThreadProcessId($h, [ref]$owner) | Out-Null
-  if ($owner -eq SELFPID) { $ok = $false }
+  $ok = [EmeryWin]::GetWindowRect($h, [ref]$r)
   $sb = New-Object System.Text.StringBuilder 512
   [EmeryWin]::GetWindowText($h, $sb, 512) | Out-Null
   $title = $sb.ToString()

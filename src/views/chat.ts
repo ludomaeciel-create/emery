@@ -18,6 +18,19 @@ export function setLookHandler(fn: () => void) {
   lookHooks = fn;
 }
 
+/**
+ * Starts a fresh chat and asks `query`, showing `shown` as the user's bubble.
+ * Used when an agent's command fails: the explanation lands in the chat, so
+ * follow-up questions keep the context.
+ */
+export async function askFresh(query: string, shown: string, open: () => void) {
+  State.chatHistory = [];
+  await Bridge.chatReset();
+  State.droppedFile = null;
+  open();
+  askInPrompt?.(query, shown);
+}
+
 /** The question sent along with a screenshot. */
 function screenQuestion(): string {
   return (

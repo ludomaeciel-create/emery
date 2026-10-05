@@ -7,6 +7,7 @@ import { Bridge, onEvent } from "../core/bridge";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
 import type { Island } from "./island";
+import { askFresh } from "../views/chat";
 
 const CLAUDE_ID = "integration_claude";
 
@@ -25,6 +26,47 @@ interface HookPayload {
   tool_input?: Record<string, unknown>;
   /** Optional agent tag: lowercase, digits and hyphens, ≤ 24 chars. */
   emery_agent?: string;
+  /** What a failed tool reported (PostToolUseFailure). */
+  error?: string;
+  /** stderr of a shell command, kept by the relay. */
+  tool_stderr?: string;
+}
+
+// ── Error explainer ───────────────────────────────────────────────────────────
+
+let lastExplainAt = 0;
+let lastExplained = "";
+
+/**
+ * A command the agent ran just failed: ask the chat model to explain it in plain
+ * words, in the user's language, and open the island on the answer. At most one
+ * explanation every 20 s, never the same error twice in a row, and never while
+ * the user is answering a permission request or typing in the chat.
+ */
+function explainFailure(island: Island, agent: string, payload: HookPayload) {
+  const error = (payload.error ?? payload.tool_stderr ?? "").trim();
+  if (!error) return;
+  const now = Date.now();
+  if (now - lastExplainAt < 20_000 || error === lastExplained) return;
+  if (State.view === "approval" || (State.mode === "expanded" && State.view === "prompt")) return;
+  lastExplainAt = now;
+  lastExplained = error;
+
+  const tool = payload.tool_name ?? "A step";
+  const input = payload.tool_input ?? {};
+  const what = typeof input.command === "string"
+    ? input.command
+    : typeof input.file_path === "string" ? input.file_path : JSON.stringify(input).slice(0, 400);
+  const query =
+    `My coding agent (${agent}) ran this ${tool} step and it failed.\n` +
+    `Step: ${what.slice(0, 600)}\n` +
+    `Error output:\n${error.slice(0, 1800)}\n\n` +
+    "Explain for a beginner, in 2 to 5 short sentences: what went wrong, and the exact fix " +
+    "(a command to run or what to change). If the agent will probably fix it by itself, say so. " +
+    `Answer in this language: ${navigator.language || "en"}.`;
+  const shown = `⚠ ${tool} failed: ${what.slice(0, 60)}`;
+  Sound.play("error");
+  void askFresh(query, shown, () => island.alert("prompt"));
 }
 
 /** Same rule as HookServer.validateAgent on macOS. "claude" is reserved. */
@@ -215,6 +257,7 @@ function handleHook(island: Island, payload: HookPayload) {
     case "PostToolUseFailure":
       State.updateTask(agentId, "working");
       State.appendStep(agentId, "⚠ failed");
+      explainFailure(island, validAgent === "gemini" ? "Gemini CLI" : validAgent ?? "Claude Code", payload);
       break;
 
     case "Notification": {

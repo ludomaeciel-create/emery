@@ -3,6 +3,7 @@
 mod claude;
 mod files;
 mod gemini;
+mod gemini_hooks;
 mod hooks;
 mod integrations;
 mod island;
@@ -184,6 +185,22 @@ fn set_paused(paused: bool) {
 #[tauri::command]
 fn hooks_status() -> HookStatus {
     hooks::status()
+}
+
+#[tauri::command]
+fn gemini_hooks_status() -> HookStatus {
+    gemini_hooks::status()
+}
+
+#[tauri::command]
+fn gemini_hooks_preview(install: bool) -> Result<HookPreview, String> {
+    gemini_hooks::preview(install)
+}
+
+/// Only ever called from an explicit click in the settings window.
+#[tauri::command]
+fn gemini_hooks_apply(install: bool, fingerprint: String) -> Result<String, String> {
+    gemini_hooks::write(install, &fingerprint)
 }
 
 /// Returns the diff the user has to look at before anything is written.
@@ -415,6 +432,9 @@ pub fn run() {
             chat_reset,
             ingest_file,
             look_at_screen,
+            gemini_hooks_status,
+            gemini_hooks_preview,
+            gemini_hooks_apply,
             secret_present,
             secret_set,
             secret_clear,
