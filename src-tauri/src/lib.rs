@@ -568,9 +568,7 @@ pub fn run() {
             pipe::start(handle.clone());
             integrations::start(handle.clone());
             telegram::start(handle.clone());
-            if let Err(err) = shortcut::apply(&handle, &loaded.shortcut, &loaded.voice_shortcut, ("", "")) {
-                log::line(format!("shortcut at launch: {err}"));
-            }
+            shortcut::apply_at_launch(&handle, &loaded.shortcut, &loaded.voice_shortcut);
             Ok(())
         })
         .run(tauri::generate_context!())

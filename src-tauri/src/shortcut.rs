@@ -55,6 +55,21 @@ pub fn apply(app: &AppHandle, main: &str, voice: &str, previous: (&str, &str)) -
     result
 }
 
+/// At launch: each shortcut on its own, so one taken by another app does not
+/// take the other down with it.
+pub fn apply_at_launch(app: &AppHandle, main: &str, voice: &str) {
+    if register(app, main, voice).is_ok() {
+        return;
+    }
+    if register(app, main, "").is_ok() {
+        log::line(format!("voice shortcut {voice:?} unavailable"));
+    } else if register(app, "", voice).is_ok() {
+        log::line(format!("shortcut {main:?} unavailable"));
+    } else {
+        log::line("no global shortcut could be registered");
+    }
+}
+
 fn register(app: &AppHandle, main: &str, voice: &str) -> Result<(), String> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();

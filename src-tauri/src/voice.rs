@@ -307,11 +307,30 @@ pub fn find_files(query: &str, kind: &str) -> Vec<FoundFile> {
         .collect()
 }
 
-/// Kinds of file that would run something when opened. Emery only opens
-/// documents, never programs.
-const NEVER_OPEN: &[&str] = &[
-    "exe", "bat", "cmd", "com", "msi", "ps1", "vbs", "js", "jse", "wsf", "scr", "lnk", "reg", "hta", "cpl", "jar", "pif",
+/// The only kinds of file Emery opens: documents, pictures, sheets, slides,
+/// video and audio. Anything else (programs, shortcuts, scripts…) is shown in
+/// its folder instead, never run.
+const OPENABLE: &[&str] = &[
+    "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "xls",
+    "xlsx", "csv", "ods", "ppt", "pptx", "odp", "key", "mp4", "mov", "mkv", "avi", "webm", "mp3", "wav", "m4a",
+    "ogg", "flac",
 ];
+
+/// Selects the file in Explorer. Explorer reads its command line its own way,
+/// so the path is quoted by hand.
+fn reveal_path(p: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(dir) = p.parent() {
+            platform::reveal_folder(&dir.to_string_lossy());
+        }
+    }
+}
 
 /// Opens a file that find_file returned: inside your own folders, never a program.
 pub fn open_file(path: &str, reveal: bool) -> Result<(), String> {
@@ -320,13 +339,10 @@ pub fn open_file(path: &str, reveal: bool) -> Result<(), String> {
     if !p.is_absolute() || !p.starts_with(&home) || !p.is_file() {
         return Err("Emery can only open files in your own folders.".into());
     }
-    if reveal {
-        let _ = Command::new("explorer.exe").arg(format!("/select,{}", p.display())).spawn();
-        return Ok(());
-    }
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    if NEVER_OPEN.contains(&ext.as_str()) {
-        return Err("Emery doesn't open programs, only documents. Showing it in its folder instead.".into());
+    if reveal || !OPENABLE.contains(&ext.as_str()) {
+        reveal_path(p);
+        return Ok(());
     }
     platform::open_url(&p.to_string_lossy());
     Ok(())
