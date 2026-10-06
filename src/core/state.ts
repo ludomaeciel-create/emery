@@ -106,6 +106,9 @@ export interface Settings {
   voiceShortcut: string;
   /** "auto" follows Windows; otherwise en, fr, es, pt or ar. */
   language: string;
+  /** Emery's colourway and wardrobe piece ("none", "auto" or an outfit id). */
+  palette: string;
+  outfit: string;
   /** Telegram alerts on the phone. */
   telegramEnabled: boolean;
   telegramChatId: string;
@@ -132,6 +135,8 @@ export const DEFAULT_SETTINGS: Settings = {
   shortcut: "Ctrl+Alt+Space",
   voiceShortcut: "Ctrl+Alt+V",
   language: "auto",
+  palette: "coral",
+  outfit: "none",
   telegramEnabled: false,
   telegramChatId: "",
   telegramApprovals: true,

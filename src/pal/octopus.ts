@@ -8,6 +8,8 @@
 // character (head + tentacles), R is its size unit. The head sits above the
 // middle and the tentacles hang below it.
 
+import { activeOutfit, drawOutfit, type OutfitId } from "./outfits";
+
 export type RGB = readonly [number, number, number]; // components 0…1
 
 export interface Palette {
@@ -15,14 +17,31 @@ export interface Palette {
   sucker: string; blush: string; ink: string;
 }
 
-/** Coral is Emery's default colourway. */
-export const PALETTES: Record<"coral" | "lilac" | "ocean", Palette> = {
+export type PaletteId = "coral" | "ocean" | "lilac" | "mint" | "sunset" | "grape" | "honey" | "midnight";
+
+/** Emery's colourways. Coral is the default; the others are picked in Settings. */
+export const PALETTES: Record<PaletteId, Palette> = {
   coral: { top: "#FFD0C4", mid: "#FF8E92", bot: "#E5587C", deep: "#A8325A", sucker: "#FFE6E8", blush: "255,96,132", ink: "#2B0B1D" },
-  lilac: { top: "#EEE5FF", mid: "#BBA0FF", bot: "#8763EC", deep: "#5233AE", sucker: "#F3EEFF", blush: "255,110,180", ink: "#1C1040" },
   ocean: { top: "#D2FAF4", mid: "#66D8CC", bot: "#20A3A0", deep: "#0E6B6D", sucker: "#E6FCF9", blush: "255,120,140", ink: "#06292B" },
+  lilac: { top: "#EEE5FF", mid: "#BBA0FF", bot: "#8763EC", deep: "#5233AE", sucker: "#F3EEFF", blush: "255,110,180", ink: "#1C1040" },
+  mint: { top: "#E2FFE9", mid: "#8EE8A6", bot: "#3FB86A", deep: "#1F7A45", sucker: "#F0FFF4", blush: "255,120,150", ink: "#0B2A17" },
+  sunset: { top: "#FFE7B8", mid: "#FFB36B", bot: "#F2743A", deep: "#B4421E", sucker: "#FFF3DE", blush: "255,90,110", ink: "#2E1206" },
+  grape: { top: "#F3D6FF", mid: "#D58CF2", bot: "#9B4BC9", deep: "#5E2585", sucker: "#FAEEFF", blush: "255,100,170", ink: "#220833" },
+  honey: { top: "#FFF4C2", mid: "#FFD866", bot: "#E8A928", deep: "#A36C0E", sucker: "#FFFAE3", blush: "255,120,110", ink: "#2E1F02" },
+  midnight: { top: "#C9D4FF", mid: "#7C8CF0", bot: "#4652C2", deep: "#232A78", sucker: "#E3E8FF", blush: "255,120,190", ink: "#0A0D2B" },
 };
 
-export const PALETTE = PALETTES.coral;
+export const PALETTE_IDS = Object.keys(PALETTES) as PaletteId[];
+
+/**
+ * The colourway the main Emery wears. A live object: every drawing reads it at
+ * draw time, so setPalette() recolours Emery without rebuilding anything.
+ */
+export const PALETTE: Palette = { ...PALETTES.coral };
+
+export function setPalette(id: string | undefined) {
+  Object.assign(PALETTE, PALETTES[(id as PaletteId)] ?? PALETTES.coral);
+}
 
 const TAU = Math.PI * 2;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -394,9 +413,14 @@ export function drawSimpleOctopus(
     t: number; lookX?: number; lookY?: number; open?: number;
     eye?: "oval" | "happy" | "closed"; tint?: number; tintColor?: RGB;
     motion?: Partial<TentacleMotion>; solid?: RGB | null; detailed?: boolean;
+    /** Wardrobe piece to wear ("active" = the one chosen in Settings). */
+    outfit?: OutfitId | "active";
   },
 ) {
   const g = geometry(R);
+  const outfit = o.outfit === "active" ? activeOutfit() : o.outfit;
+  const pose = { R, rx: g.rx, ry: g.ry, hy: g.hy, yaw: (o.lookX ?? 0) * 0.6, pitch: (o.lookY ?? 0) * 0.35, t: o.t };
+  if (outfit) drawOutfit(x, "back", pose, outfit);
   const solid = o.solid ?? null;
   const detailed = o.detailed ?? R > 14;
   const fill = bodyFill(x, R, g, solid);
@@ -457,5 +481,7 @@ export function drawSimpleOctopus(
     x.stroke();
   }
   x.restore();
+  if (outfit) drawOutfit(x, "head", pose, outfit);
   x.restore();
+  if (outfit) drawOutfit(x, "front", pose, outfit);
 }

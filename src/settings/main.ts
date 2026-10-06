@@ -8,6 +8,8 @@ import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { h, clear } from "../views/dom";
 import { t, setLanguage, lang, LANGS, LANG_NAMES } from "../core/i18n";
 import { MODELS as CHAT_MODELS } from "../core/models";
+import { PALETTES, PALETTE_IDS, drawSimpleOctopus, setPalette } from "../pal/octopus";
+import { OUTFIT_GROUPS, type OutfitId } from "../pal/outfits";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -602,6 +604,99 @@ function telegramSection(hasToken: boolean): HTMLElement {
   );
 }
 
+// ── Wardrobe ──────────────────────────────────────────────────────────────────
+
+/** A small live preview of Emery wearing `outfit`, in the chosen colour. */
+function preview(outfit: OutfitId | "none", size = 76): HTMLCanvasElement {
+  const c = h("canvas", { class: "outfit-preview" }) as HTMLCanvasElement;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.width = size * dpr;
+  c.height = size * dpr;
+  c.style.width = `${size}px`;
+  c.style.height = `${size}px`;
+  const draw = () => {
+    const x = c.getContext("2d");
+    if (!x) return;
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x.clearRect(0, 0, size, size);
+    x.save();
+    x.translate(size / 2, size * 0.62);
+    drawSimpleOctopus(x, size * 0.21, {
+      t: 1.3,
+      outfit: outfit === "none" ? undefined : outfit,
+    });
+    x.restore();
+  };
+  draw();
+  (c as unknown as { redraw: () => void }).redraw = draw;
+  return c;
+}
+
+function wardrobeSection(): HTMLElement {
+  setPalette(settings.palette);
+  const tiles: HTMLElement[] = [];
+  const canvases: HTMLCanvasElement[] = [];
+  const redrawAll = () => canvases.forEach((c) => (c as unknown as { redraw: () => void }).redraw());
+
+  // Colours.
+  const swatches = h("div", { class: "swatches" });
+  for (const id of PALETTE_IDS) {
+    const p = PALETTES[id];
+    const sw = h("button", {
+      class: settings.palette === id ? "swatch on" : "swatch",
+      title: t(`c.${id}`),
+      style: `background:linear-gradient(160deg, ${p.top}, ${p.mid} 55%, ${p.bot})`,
+    });
+    sw.addEventListener("click", () => {
+      settings.palette = id;
+      setPalette(id);
+      swatches.querySelectorAll(".swatch").forEach((b) => b.classList.remove("on"));
+      sw.classList.add("on");
+      redrawAll();
+      void save();
+    });
+    swatches.append(sw);
+  }
+
+  // Outfits.
+  const pick = (id: string, tile: HTMLElement) => {
+    settings.outfit = id;
+    tiles.forEach((tl) => tl.classList.remove("on"));
+    tile.classList.add("on");
+    void save();
+  };
+  const tile = (id: OutfitId | "none", label: string) => {
+    const cv = preview(id === "auto" ? "auto" : id);
+    canvases.push(cv);
+    const el = h("button", { class: settings.outfit === id ? "outfit on" : "outfit", title: label },
+      cv, h("span", { text: label }));
+    el.addEventListener("click", () => pick(id, el));
+    tiles.push(el);
+    return el;
+  };
+
+  const groups = h("div", { class: "outfit-groups" });
+  groups.append(
+    h("div", { class: "outfit-group" },
+      h("div", { class: "outfit-row" }, tile("none", t("w.none")), tile("auto", t("w.auto")))),
+  );
+  for (const g of OUTFIT_GROUPS) {
+    groups.append(h("div", { class: "outfit-group" },
+      h("div", { class: "outfit-label", text: t(`w.${g.id}`) }),
+      h("div", { class: "outfit-row" }, ...g.items.map((id) => tile(id, t(`o.${id}`)))),
+    ));
+  }
+
+  return h(
+    "section",
+    {},
+    h("h2", {}, h("span", { text: t("w.title") })),
+    h("div", { class: "hint", text: t("w.hint") }),
+    h("div", { class: "row" }, h("label", { text: t("w.colour") }), swatches),
+    groups,
+  );
+}
+
 // ── General section ───────────────────────────────────────────────────────────
 
 function generalSection(): HTMLElement {
@@ -705,6 +800,7 @@ async function main() {
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
     generalSection(),
+    wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),
     telegramSection(hasTelegram),
     integrationsSection(present),

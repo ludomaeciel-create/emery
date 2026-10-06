@@ -41,6 +41,12 @@ pub struct Settings {
     /// "auto" follows Windows; otherwise en, fr, es, pt or ar.
     #[serde(default = "default_language")]
     pub language: String,
+    /// Emery's colourway (coral, ocean, lilac, mint, sunset, grape, honey, midnight).
+    #[serde(default = "default_palette")]
+    pub palette: String,
+    /// Wardrobe piece, "none", or "auto" (follows the seasons).
+    #[serde(default = "default_outfit")]
+    pub outfit: String,
     /// Telegram alerts on the phone (the bot token is in the Credential Manager).
     #[serde(default)]
     pub telegram_enabled: bool,
@@ -61,6 +67,14 @@ fn default_shortcut() -> String {
 
 fn default_voice_shortcut() -> String {
     crate::shortcut::DEFAULT_VOICE.into()
+}
+
+fn default_palette() -> String {
+    "coral".into()
+}
+
+fn default_outfit() -> String {
+    "none".into()
 }
 
 fn default_language() -> String {
@@ -111,6 +125,8 @@ impl Default for Settings {
             shortcut: default_shortcut(),
             voice_shortcut: default_voice_shortcut(),
             language: default_language(),
+            palette: default_palette(),
+            outfit: default_outfit(),
             telegram_enabled: false,
             telegram_chat_id: String::new(),
             telegram_approvals: true,

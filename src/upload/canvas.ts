@@ -10,6 +10,7 @@ import { t as tr } from "../core/i18n";
 import {
   PALETTE, REST, bodyFill, drawTentacles, floorShadow, geometry, glossyEye, headPath, shadeHead, suckerColors,
 } from "../pal/octopus";
+import { drawOutfit } from "../pal/outfits";
 import {
   USC, eOut, lerp, progressAt,
   type UploadEyeShape, type UploadFrame,
@@ -295,6 +296,9 @@ export class UploadCanvas {
     ctx.rotate(f.tilt);
     ctx.scale(f.sx, f.sy);
 
+    const pose = { R, rx: g.rx, ry: g.ry, hy: g.hy, yaw: f.lookX * 0.55, pitch: f.lookY * 0.35, t: now };
+    drawOutfit(ctx, "back", pose);
+
     // Tentacles: planted wide in the crouch, outer pair up and ready, all eight
     // (well, six drawn) flung wide in the dive.
     const s = f.spread;
@@ -331,7 +335,10 @@ export class UploadCanvas {
     ctx.clip(head);
     drawFace(ctx, f.eye, R, g.rx, g.ry, yaw, pitch);
     ctx.restore();
+    drawOutfit(ctx, "head", pose);
     ctx.restore();
+    // Things held in front would clash with the caught file: only while empty-handed.
+    if (!f.fileHeld) drawOutfit(ctx, "front", pose);
 
     // The caught file: overhead like a trophy, or held against the body with
     // two arms round it.
@@ -440,7 +447,6 @@ export class UploadCanvas {
 
 // ── Face ────────────────────────────────────────────────────────────────────
 
-const INK = PALETTE.ink;
 
 /** Eyes, brows and mouth, drawn in head coordinates (inside the head clip). */
 function drawFace(
@@ -456,18 +462,18 @@ function drawFace(
     ctx.save();
     ctx.translate(ex, ey);
     ctx.scale(fx, 1);
-    ctx.strokeStyle = INK;
+    ctx.strokeStyle = PALETTE.ink;
     ctx.lineCap = "round";
     switch (shape) {
       case "pill":
-        glossyEye(ctx, w, h, INK);
+        glossyEye(ctx, w, h, PALETTE.ink);
         break;
       case "wide":
-        glossyEye(ctx, w * 1.2, h * 1.12, INK);
+        glossyEye(ctx, w * 1.2, h * 1.12, PALETTE.ink);
         break;
       case "focus":
         // Narrowed eyes and a determined brow: keeper mode.
-        glossyEye(ctx, w, h * 0.78, INK);
+        glossyEye(ctx, w, h * 0.78, PALETTE.ink);
         ctx.lineWidth = w * 0.34;
         ctx.beginPath();
         ctx.moveTo(-sd * w * 0.75, -h * 0.72);
@@ -493,8 +499,8 @@ function drawFace(
   }
   // Mouth: an "o" for the dive, a grin when happy, a small smile otherwise.
   const mx = Math.sin(yaw) * rx;
-  ctx.strokeStyle = INK;
-  ctx.fillStyle = INK;
+  ctx.strokeStyle = PALETTE.ink;
+  ctx.fillStyle = PALETTE.ink;
   ctx.lineWidth = R * 0.045;
   ctx.beginPath();
   if (shape === "wide") {

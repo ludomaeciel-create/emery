@@ -7,6 +7,7 @@ import type { BotEmoteName, BotStateName } from "../core/layout";
 import {
   PALETTE, bodyFill, drawTentacles, geometry, glossyEye, headPath, shadeHead, suckerColors,
 } from "./octopus";
+import { drawOutfit } from "./outfits";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -64,7 +65,6 @@ const EYE_W = 0.22;
 const EYE_H = 0.31;
 const EYE_SP = 0.37;
 const EYE_P = 0.02;
-const INK = PALETTE.ink;
 const MINI_INK = "rgb(16,19,26)"; // #10131A
 
 const C = {
@@ -704,6 +704,11 @@ export class BotEngine {
     if (this.tilt !== 0) x.rotate(this.tilt);
     x.scale(this.sx, this.sy);
 
+    // The wardrobe: only the main Emery dresses up, and not while it is a box.
+    const wear = !this.isMini && !solid && m < 0.3;
+    const pose = { R, rx: g.rx, ry: g.ry, hy: g.hy * (1 - m), yaw: this.yaw, pitch: this.pitch, t };
+    if (wear) drawOutfit(x, "back", pose);
+
     if (m < 0.98) {
       const fill = bodyFill(x, R, g, solid);
       const sc = suckerColors(solid);
@@ -743,8 +748,10 @@ export class BotEngine {
     this.drawEyes(x, head, R, g.rx, g.ry);
     if (m < 0.5 && detailed) this.drawSmallMouth(x, head, R, g.rx, g.ry, t);
     if (m > 0.05) this.drawMouth(x, head, R);
+    if (wear) drawOutfit(x, "head", pose);
     x.restore();
 
+    if (wear) drawOutfit(x, "front", pose);
     x.restore();
 
     if (this.badge && this.badgeS > 0.01 && this.morph < 0.25) {
@@ -762,7 +769,7 @@ export class BotEngine {
 
     x.save();
     x.clip(body);
-    const ink = this.bodyColor ? MINI_INK : INK;
+    const ink = this.bodyColor ? MINI_INK : PALETTE.ink;
     x.fillStyle = ink;
     x.strokeStyle = ink;
 
@@ -905,7 +912,7 @@ export class BotEngine {
     const yaw = this.yaw;
     if (Math.cos(yaw) < 0.2) return;
     const shape = this.eyeOverride ?? this.cfg.eye;
-    const ink = this.bodyColor ? MINI_INK : INK;
+    const ink = this.bodyColor ? MINI_INK : PALETTE.ink;
     const mx = Math.sin(yaw) * rx * Math.cos(this.pitch - 0.25) * 0.98;
     const my = -Math.sin(this.pitch - 0.3) * ry + ry * 0.12;
     const mw = R * 0.085 * Math.cos(yaw);

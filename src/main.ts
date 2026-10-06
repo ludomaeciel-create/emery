@@ -8,6 +8,8 @@ import { Island } from "./island/island";
 import { registerHookHandlers } from "./island/hooks";
 import { registerIntegrationHandlers, refreshConfigured } from "./island/integrations";
 import { setLanguage } from "./core/i18n";
+import { setPalette } from "./pal/octopus";
+import { setOutfit } from "./pal/outfits";
 import { listenNow } from "./views/chat";
 
 async function main() {
@@ -22,6 +24,8 @@ async function main() {
     State.settings = { ...State.settings, ...boot.settings };
   }
   setLanguage(State.settings.language);
+  setPalette(State.settings.palette);
+  setOutfit(State.settings.outfit);
 
   const island = new Island(root);
   island.applySettings();
@@ -85,6 +89,8 @@ async function main() {
       return;
     }
     State.settings = { ...State.settings, ...s };
+    setPalette(State.settings.palette);
+    setOutfit(State.settings.outfit);
     island.applySettings();
     State.loadIntegrationTasks();
     void refreshConfigured();

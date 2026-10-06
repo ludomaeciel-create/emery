@@ -297,6 +297,7 @@ function drawEmery(x: CanvasRenderingContext2D, p: Pose) {
       raise: [p.handL * 0.5, 0, 0, 0, 0, p.handR],
       wave: p.wave >= 0 ? 1 : 0,
     },
+    outfit: "active",
   });
   x.restore();
 
