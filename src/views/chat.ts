@@ -9,6 +9,7 @@ import { State, type ChatMessage } from "../core/state";
 import type { ViewHost } from "./views";
 import { t, promptLanguage } from "../core/i18n";
 import { startRecording, stopRecording, cancelRecording } from "../core/recorder";
+import { MODELS, MODEL_FIELD, PROVIDERS, type Provider } from "../core/models";
 
 let nextId = 1;
 
@@ -169,6 +170,52 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     { class: "send-btn look-btn", title: t("look.title") },
     svg(ICONS.eye, 13),
   );
+  // Model chip: which AI answers, switchable without opening Settings.
+  const modelSelect = h("select", { class: "model-chip", title: "AI model" }) as HTMLSelectElement;
+  const haveKey: Record<Provider, boolean> = { gemini: true, anthropic: false, openai: false };
+  let chipKey = "";
+  function fillModels() {
+    const s = State.settings;
+    const current = `${s.chatProvider}:${s[MODEL_FIELD[s.chatProvider]] ?? ""}`;
+    const key = current + JSON.stringify(haveKey);
+    if (key === chipKey) return;
+    chipKey = key;
+    clear(modelSelect);
+    for (const p of PROVIDERS) {
+      const group = h("optgroup", {
+        label: `${p.name}${p.id === "gemini" ? ` (${t("chat.free")})` : ""}${haveKey[p.id] ? "" : ` · ${t("chat.noKey")}`}`,
+      }) as HTMLOptGroupElement;
+      const list = [...MODELS[p.id]];
+      const chosen = s[MODEL_FIELD[p.id]];
+      if (chosen && !list.some(([id]) => id === chosen)) list.push([chosen, chosen]);
+      for (const [id, label] of list) group.append(h("option", { value: `${p.id}:${id}`, text: label }));
+      modelSelect.append(group);
+    }
+    modelSelect.value = current;
+  }
+  async function refreshKeys() {
+    for (const p of PROVIDERS) haveKey[p.id] = (await Bridge.secretPresent(p.keyName)) ?? false;
+    fillModels();
+  }
+  modelSelect.addEventListener("change", () => {
+    const [provider, ...rest] = modelSelect.value.split(":");
+    const model = rest.join(":");
+    const prov = provider as Provider;
+    const switched = prov !== State.settings.chatProvider;
+    State.settings.chatProvider = prov;
+    (State.settings as unknown as Record<string, string>)[MODEL_FIELD[prov]] = model;
+    void Bridge.saveSettings(State.settings);
+    Sound.play("blip");
+    // Another provider has none of this conversation: start a fresh one.
+    if (switched && State.chatHistory.length > 0) {
+      releaseFix();
+      State.chatHistory = [];
+      void Bridge.chatReset();
+    }
+    State.notify();
+    onHeightChange();
+  });
+
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
   const bar = h("div", { class: "chat-bar" }, input, mic, look, send);
 
@@ -224,7 +271,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const el = h(
     "div",
     { class: "view" },
-    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, chipRow, log, filesRow, fixRow, bar)),
+    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, modelSelect), log, filesRow, fixRow, bar)),
   );
   (el.querySelector(".card") as HTMLElement).style.setProperty("--wash", "rgba(99,102,241,0.5)");
 
@@ -389,6 +436,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   return {
     el,
     sync() {
+      fillModels();
       const file = State.droppedFile;
       const wantChip = file?.name ?? "";
       if (chipRow.dataset.label !== wantChip) {
@@ -431,6 +479,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       }
     },
     focus() {
+      void refreshKeys();
       input.focus();
       input.select();
     },

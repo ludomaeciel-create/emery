@@ -95,9 +95,11 @@ export interface Settings {
   /** Claude model used by the chat. */
   model: string;
   /** Chat provider: "gemini" (free, default) or "anthropic". */
-  chatProvider: "gemini" | "anthropic";
+  chatProvider: "gemini" | "anthropic" | "openai";
   /** Gemini model used by the chat. */
   geminiModel: string;
+  /** OpenAI model used by the chat. */
+  openaiModel: string;
   /** Global shortcut that opens Emery ("" = off). */
   shortcut: string;
   /** Global shortcut that opens Emery listening ("" = off). */
@@ -126,6 +128,7 @@ export const DEFAULT_SETTINGS: Settings = {
   model: "claude-opus-5",
   chatProvider: "gemini",
   geminiModel: "gemini-flash-latest",
+  openaiModel: "gpt-5.4-mini",
   shortcut: "Ctrl+Alt+Space",
   voiceShortcut: "Ctrl+Alt+V",
   language: "auto",

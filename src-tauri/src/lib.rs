@@ -9,6 +9,7 @@ mod hooks;
 mod integrations;
 mod island;
 mod log;
+mod openai;
 mod pipe;
 mod screen;
 mod platform;
@@ -346,24 +347,28 @@ async fn chat_send(
     shared: State<'_, Shared>,
     chat: State<'_, Chat>,
     gemini_chat: State<'_, gemini::GeminiChat>,
+    openai_chat: State<'_, openai::OpenAiChat>,
     query: String,
     context: Option<ChatContext>,
 ) -> Result<ChatReply, String> {
-    let (provider, model, gemini_model) = {
+    let (provider, model, gemini_model, openai_model) = {
         let s = shared.settings.lock().unwrap();
-        (s.chat_provider.clone(), s.model.clone(), s.gemini_model.clone())
+        (s.chat_provider.clone(), s.model.clone(), s.gemini_model.clone(), s.openai_model.clone())
     };
     if provider == "anthropic" {
         claude::send(&chat, &model, query, context).await
+    } else if provider == "openai" {
+        openai::send(&openai_chat, &openai_model, query, context).await
     } else {
         gemini::send(&gemini_chat, &gemini_model, query, context).await
     }
 }
 
 #[tauri::command]
-fn chat_reset(chat: State<Chat>, gemini_chat: State<gemini::GeminiChat>) {
+fn chat_reset(chat: State<Chat>, gemini_chat: State<gemini::GeminiChat>, openai_chat: State<openai::OpenAiChat>) {
     chat.reset();
     gemini_chat.reset();
+    openai_chat.reset();
 }
 
 /// "Look at my screen": captures the active window into the inbox.
@@ -500,6 +505,7 @@ pub fn run() {
         .manage(Pending::default())
         .manage(Chat::default())
         .manage(gemini::GeminiChat::default())
+        .manage(openai::OpenAiChat::default())
         .manage(fix::Fixes::default())
         .invoke_handler(tauri::generate_handler![
             boot,

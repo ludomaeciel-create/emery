@@ -31,6 +31,8 @@ const UPLOAD_VIEWS: ReadonlySet<IslandViewName> = new Set(["upload", "uploading"
 
 /** Seconds between the drop and the moment the progress bar starts filling. */
 const PRE_PROGRESS = USC.T_PROG_START - USC.T_DROP;
+/** Seconds from the drop to the moment Emery's arms close on the file. */
+const CATCH_AT = USC.T_CATCH - USC.T_DROP;
 
 const modeOrder = (m: IslandMode) => (m === "hidden" ? 0 : m === "compact" ? 1 : 2);
 
@@ -89,6 +91,7 @@ export class Island {
   /** Drop sequence bookkeeping: last tick played, and whether the ✓ has fired. */
   private uploadTens = 0;
   private uploadDone = false;
+  private uploadCaught = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -422,7 +425,9 @@ export class Island {
     this.uploadDone = false;
 
     this.engine.gulp();
-    Sound.play("approve");
+    this.uploadCaught = false;
+    // The dash: a whoosh now, the catch sound when the arms close (stepSequence).
+    Sound.play("send");
     this.engine.triggerEmote("happy");
     this.engine.animateMorph(0);
 
@@ -454,6 +459,10 @@ export class Island {
     const since = UploadSeq.sinceDrop();
     if (since == null) return;
     const dur = State.uploadDuration;
+    if (!this.uploadCaught && since >= CATCH_AT) {
+      this.uploadCaught = true;
+      Sound.play("slap");
+    }
     const p = Math.max(0, Math.min(1, (since - PRE_PROGRESS) / dur));
 
     const tens = Math.floor(p * 10);

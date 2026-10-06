@@ -1,4 +1,4 @@
-// The upload canvas — port of UploadCanvasView.swift.
+// The upload canvas: Emery catches your file like a goalkeeper.
 //
 // While the sequence engine is active this canvas draws the whole island body:
 // card, dashed drop frame, drop text, progress bar, the choose card, Emery and
@@ -8,10 +8,10 @@
 import { State } from "../core/state";
 import { t as tr } from "../core/i18n";
 import {
-  PALETTE, REST, bodyFill, drawTentacles, geometry, glossyEye, suckerColors,
+  PALETTE, REST, bodyFill, drawTentacles, floorShadow, geometry, glossyEye, headPath, shadeHead, suckerColors,
 } from "../pal/octopus";
 import {
-  USC, eIn, eInOut, eOut, lerp, progressAt,
+  USC, eOut, lerp, progressAt,
   type UploadEyeShape, type UploadFrame,
 } from "./sequence";
 
@@ -22,26 +22,6 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   const rad = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, rad);
-}
-
-/** Superellipse body — port of usBodyPath(m, R). */
-function bodyPath(ctx: CanvasRenderingContext2D, m: number, R: number): { rx: number; ry: number } {
-  const mc = Math.max(0, Math.min(m, 1));
-  const n = 2.15 + (5.5 - 2.15) * mc;
-  const rx = R * (1.04 - 0.04 * mc);
-  const ry = R * (0.97 - 0.03 * mc);
-  ctx.beginPath();
-  for (let i = 0; i <= 96; i++) {
-    const a = (i / 96) * Math.PI * 2;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    const px = rx * Math.sign(ca) * Math.pow(Math.abs(ca), 2 / n);
-    const py = ry * Math.sign(sa) * Math.pow(Math.abs(sa), 2 / n);
-    if (i === 0) ctx.moveTo(px, py);
-    else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
-  return { rx, ry };
 }
 
 function text(
@@ -181,7 +161,7 @@ export class UploadCanvas {
     text(ctx, tr("drop.title"), USC.TEXT_X, USC.TEXT_Y - 4, `500 13px ${FONT}`, "#D5D7DB");
 
     let cx = USC.TEXT_X;
-    for (const chip of ["PDF", "Images", "Code", "Docs"]) {
+    for (const chip of tr("drop.tags").split(",")) {
       // The macOS port measures chips the same rough way, so the row lines up.
       const w = chip.length * 6.5 + 16;
       ctx.fillStyle = "rgba(255,255,255,0.07)";
@@ -205,11 +185,13 @@ export class UploadCanvas {
     const barLen = (x1 - x0) * f.barReveal;
 
     const name = State.droppedFile?.name ?? "file";
-    text(ctx, `Uploading ${name}`, x0, by - 30, `500 12.5px ${FONT}`, "#A9ADB5");
+    // Below the bar: Emery runs along the top of it.
+    const ty = by + 24;
+    text(ctx, tr("drop.uploading", { name }), x0, ty, `500 12.5px ${FONT}`, "#A9ADB5");
 
     if (f.check > 0) {
       ctx.save();
-      ctx.translate(x1 - 8, by - 30);
+      ctx.translate(x1 - 8, ty);
       ctx.scale(f.check, f.check);
       ctx.beginPath();
       ctx.arc(0, 0, 8, 0, Math.PI * 2);
@@ -226,7 +208,7 @@ export class UploadCanvas {
       ctx.stroke();
       ctx.restore();
     } else {
-      text(ctx, `${Math.round(f.progress * 100)} %`, x1, by - 30, `500 12.5px ${FONT}`, "#A9ADB5", "right");
+      text(ctx, `${Math.round(f.progress * 100)} %`, x1, ty, `500 12.5px ${FONT}`, "#A9ADB5", "right");
     }
 
     // Track.
@@ -277,233 +259,318 @@ export class UploadCanvas {
     ctx.translate(0, (1 - f.chooseAlpha) * 4);
 
     const name = State.droppedFile?.name ?? "file";
-    text(ctx, `${name} is ready.`, 114, 80, `600 14px ${FONT}`, "#F5F6F8");
-    text(ctx, "What do you want to do with it?", 114, 100, `400 12.5px ${FONT}`, "#9398A1");
+    text(ctx, tr("drop.ready", { name }), 114, 80, `600 14px ${FONT}`, "#F5F6F8");
+    text(ctx, tr("choose.sub"), 114, 100, `400 12.5px ${FONT}`, "#9398A1");
 
     ctx.fillStyle = "#F5F6F8";
     rr(ctx, 114, 113, 168, 26, 13);
     ctx.fill();
-    text(ctx, "Ask a question about it", 198, 126, `500 12.5px ${FONT}`, "#0B0C0E", "center");
+    text(ctx, tr("choose.ask"), 198, 126, `500 12.5px ${FONT}`, "#0B0C0E", "center");
 
     ctx.fillStyle = "rgba(255,255,255,0.09)";
     rr(ctx, 290, 113, 120, 26, 13);
     ctx.fill();
-    text(ctx, "Cancel", 350, 126, `500 12.5px ${FONT}`, "#F1F2F4", "center");
+    text(ctx, tr("btn.cancel"), 350, 126, `500 12.5px ${FONT}`, "#F1F2F4", "center");
     ctx.restore();
   }
 
-  // ── Emery ─────────────────────────────────────────────────────────────────
+  // ── Emery the keeper ──────────────────────────────────────────────────────
 
   private drawEmery(ctx: CanvasRenderingContext2D, f: UploadFrame) {
-    const R = f.d / 2 / 1.04;
-    const mc = Math.max(0, Math.min(f.morph, 1));
+    const R = f.R;
+    const g = geometry(R);
+    const now = performance.now() / 1000;
+
+    // Shadow on the "pitch" while Emery is full size.
+    if (R > USC.R * 0.8) {
+      const ground = USC.REST_Y + R * 1.15;
+      const lift = Math.max(0, Math.min(0.5, (ground - (f.y + R * 1.12)) / 70));
+      floorShadow(ctx, f.x, ground, R, lift);
+    }
+
+    if (f.speedLines > 0.02) this.drawSpeedLines(ctx, f, now);
 
     ctx.save();
-    ctx.translate(f.x, f.y + f.hop);
+    ctx.translate(f.x, f.y);
     ctx.rotate(f.tilt);
     ctx.scale(f.sx, f.sy);
 
-    // Tentacles fade out as Emery turns into a box.
-    if (mc < 0.98) {
-      const g = { ...geometry(R), hy: 0, rx: R * 0.92, ry: R * 0.84 };
-      const sc = suckerColors(null);
-      ctx.save();
-      ctx.globalAlpha = 1 - mc;
-      drawTentacles(ctx, R, g, { ...REST, t: performance.now() / 1000, flare: Math.max(0, -f.hop / R) },
-        { fill: bodyFill(ctx, R, g, null), sucker: sc.sucker, suckerCore: sc.core, detailed: R > 14 });
-      ctx.restore();
-    }
+    // Tentacles: planted wide in the crouch, outer pair up and ready, all eight
+    // (well, six drawn) flung wide in the dive.
+    const s = f.spread;
+    const r = f.reach;
+    const raise = [
+      Math.max(s, r * 0.8), Math.max(s * 0.75, r * 0.35), s * 0.3,
+      s * 0.3, Math.max(s * 0.75, r * 0.35), Math.max(s, r * 0.8),
+    ];
+    const fill = bodyFill(ctx, R, g, null);
+    const sc = suckerColors(null);
+    drawTentacles(ctx, R, g, {
+      ...REST,
+      t: now,
+      speed: f.gaitSpeed,
+      amp: f.gaitAmp,
+      curl: 1.25 - 0.45 * f.crouch - 0.6 * s,
+      tip: 0.9 - 0.4 * s,
+      raise,
+      flare: Math.max(s * 0.9, f.crouch * 0.45),
+      // While hugging, the front pair is busy holding the file.
+      typing: 0,
+    }, { fill, sucker: sc.sucker, suckerCore: sc.core, detailed: R > 14 });
 
-    const { rx, ry } = bodyPath(ctx, f.morph, R);
-
-    // Body.
-    const bg = ctx.createLinearGradient(rx * 0.55, -ry, -rx * 0.6, ry * 0.8);
-    bg.addColorStop(0, PALETTE.top);
-    bg.addColorStop(0.55, PALETTE.mid);
-    bg.addColorStop(1, PALETTE.bot);
-    ctx.fillStyle = bg;
-    ctx.fill();
-    const hl = ctx.createRadialGradient(-rx * 0.34, -ry * 0.5, 0, -rx * 0.34, -ry * 0.5, R * 0.55);
-    hl.addColorStop(0, "rgba(255,255,255,0.55)");
-    hl.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = hl;
-    bodyPath(ctx, f.morph, R);
-    ctx.fill();
-    bodyPath(ctx, f.morph, R);
-
-    // Edge shadow.
-    const sg = ctx.createRadialGradient(0, 0, R * 0.2, 0, 0, R * 1.3);
-    sg.addColorStop(0, "rgba(0,0,0,0)");
-    sg.addColorStop(0.62, "rgba(0,0,0,0)");
-    sg.addColorStop(1, "rgba(0,0,0,0.12)");
-    ctx.fillStyle = sg;
-    ctx.fill();
-
-    // The body path is reused as a clip for everything drawn inside it.
+    // Head.
     ctx.save();
-    bodyPath(ctx, f.morph, R);
-    ctx.clip();
+    ctx.translate(0, g.hy);
+    const head = headPath(g.rx, g.ry);
+    const yaw = f.lookX * 0.55;
+    const pitch = f.lookY * 0.35;
+    shadeHead(ctx, head, R, g.rx, g.ry, {
+      yaw, pitch, tint: 0, tintColor: [0.2, 0.83, 0.6], solid: null, detailed: R > 14,
+    });
+    ctx.save();
+    ctx.clip(head);
+    drawFace(ctx, f.eye, R, g.rx, g.ry, yaw, pitch);
+    ctx.restore();
+    ctx.restore();
 
-    // Top rim, once Emery is box-shaped enough to have one.
-    if (mc > 0.3) {
-      const a = Math.max(0, Math.min(1, (mc - 0.3) / 0.7));
-      ctx.beginPath();
-      ctx.moveTo(-rx * 0.72, -ry + 0.9);
-      ctx.lineTo(rx * 0.72, -ry + 0.9);
-      ctx.strokeStyle = `rgba(255,255,255,${0.6 * a})`;
-      ctx.lineWidth = 1.2;
-      ctx.lineCap = "round";
-      ctx.stroke();
-    }
-
-    // Mouth hole.
-    const mh = f.mouth * R * mc;
-    if (mh > 0.3) {
-      const mw = 2 * rx - 0.24 * R;
-      const mx = -mw / 2;
-      const my = -ry + 0.1 * R;
-      const g = ctx.createLinearGradient(0, my, 0, my + mh);
-      g.addColorStop(0, "#030304");
-      g.addColorStop(1, "#101114");
-      ctx.fillStyle = g;
-      rr(ctx, mx, my, mw, mh, Math.min(mw / 2, mh / 2));
-      ctx.fill();
-      if (mh > 4) {
-        const r = Math.min(mw / 2, mh / 2);
-        ctx.beginPath();
-        ctx.moveTo(mx + r, my + mh + 0.5);
-        ctx.lineTo(mx + mw - r, my + mh + 0.5);
-        ctx.strokeStyle = "rgba(255,255,255,0.55)";
-        ctx.lineWidth = 1;
-        ctx.lineCap = "round";
-        ctx.stroke();
+    // The caught file: overhead like a trophy, or held against the body with
+    // two arms round it.
+    if (f.fileHeld && f.fileVisible && f.fileOverhead) {
+      const k = f.fileScale * 0.95;
+      const bob = Math.sin(now * 18) * R * 0.04;
+      const docY = g.hy - g.ry * 1.08 - 21 * k + bob;
+      drawDoc(ctx, 0, docY, k, k);
+      // Two arms reaching up to hold it.
+      for (const side of [-1, 1]) {
+        drawArmCurve(ctx, R,
+          [side * g.rx * 0.72, g.hy + g.ry * 0.35],
+          [side * g.rx * 1.45, g.hy - g.ry * 0.4],
+          [side * 13 * k, docY + 18 * k],
+          fill, sc.sucker);
       }
-    }
-
-    // Eyes.
-    const ew = R * 0.25;
-    const eh = R * (0.62 - 0.16 * mc);
-    const ey = R * (0.02 + 0.28 * mc);
-    const sp = R * 0.3;
-    const lx = f.lookX * R * (0.34 - 0.08 * mc);
-    const ly = f.lookY * R * (0.16 - 0.09 * mc);
-    for (const sd of [-1, 1]) {
-      ctx.save();
-      ctx.translate(sd * sp + lx, ey + ly);
-      drawEye(ctx, f.eye, ew, eh);
-      ctx.restore();
-    }
-
-    ctx.restore(); // body clip
-    ctx.restore(); // transform
-  }
-
-  // ── The file, and the suction ─────────────────────────────────────────────
-
-  private drawFile(ctx: CanvasRenderingContext2D, f: UploadFrame) {
-    const cx = f.cursorX;
-    const cy = f.cursorY + 14;
-
-    if (f.suck <= 0) {
-      ctx.save();
-      ctx.globalAlpha = 0.92;
-      drawDoc(ctx, cx, cy, 1, 1);
-      ctx.restore();
-      return;
-    }
-
-    const m = f.mouthRect;
-    const W0 = 34;
-    const H0 = 42;
-    const p = eIn(f.suck);
-    const topY = lerp(cy - H0 / 2, m.y - 2, eInOut(f.suck));
-    const hs = lerp(1.08, 0.55, eInOut(f.suck));
-    const Hh = H0 * hs;
-    const sc = lerp(1, 0.55, p);
-    const q = eOut(f.suck);
-    const fCx = lerp(cx, m.x + m.w / 2, eOut(f.suck));
-    const wob = Math.sin(f.suck * Math.PI * 2) * 0.1 * (1 - p);
-    const clipY = m.y + m.h * 0.5;
-
-    // The sheet is drawn as 28 horizontal strips, each narrowed towards the
-    // mouth, so the page appears to funnel in. Everything below the mouth line
-    // is clipped away — that is what makes it look swallowed.
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, USC.W, clipY);
-    ctx.clip();
-
-    for (let i = 0; i < 28; i++) {
-      const v0 = i / 28;
-      const wsc = lerp(1, lerp(0.92, (0.22 * m.w) / W0, Math.pow(v0, 1.2)), q) * sc;
-      const yy = topY + v0 * Hh;
-      const hh = Hh / 28 + 0.6;
-
-      ctx.save();
-      ctx.translate(fCx, yy);
-      ctx.rotate(wob);
-      ctx.beginPath();
-      ctx.rect((-W0 * wsc) / 2, 0, W0 * wsc, hh);
-      ctx.clip();
-      ctx.translate(-fCx, -yy);
-      drawDoc(ctx, fCx, topY + Hh / 2, wsc, hs);
-      ctx.restore();
+    } else if (f.fileHeld && f.fileVisible) {
+      drawDoc(ctx, 0, R * 0.62, f.fileScale, f.fileScale);
+      if (f.hug > 0.02) {
+        for (const side of [-1, 1]) drawHugArm(ctx, side, R, g, f.hug, fill, sc.sucker);
+      }
     }
     ctx.restore();
 
-    // Green crumbs pulled in with the file.
+    if (f.dust >= 0 && f.dust < 0.55) this.drawDust(ctx, f);
+    if (f.sparkle >= 0 && f.sparkle < 1) this.drawSparkles(ctx, f);
+  }
+
+  /** 💨 Lines streaming behind a dash. */
+  private drawSpeedLines(ctx: CanvasRenderingContext2D, f: UploadFrame, now: number) {
+    const R = f.R;
+    ctx.save();
+    ctx.lineCap = "round";
     for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + 0.6;
-      const k = Math.max(0, Math.min(1, (f.suck - i * 0.08) / 0.7));
-      if (k <= 0 || k >= 1) continue;
-      const sx0 = cx + Math.cos(a) * 24;
-      const sy0 = cy + Math.sin(a) * 24;
-      const ex = m.x + m.w / 2;
-      const ey = m.y + m.h * 0.3;
-      const kk = Math.pow(k, 0.7);
-      const px = lerp(sx0, ex, kk);
-      const py = lerp(sy0, ey, kk) - Math.sin(Math.PI * k) * 6;
-      const rad = 2.2 * (1 - k * 0.5);
+      const yy = f.y - R * 0.7 + i * R * 0.5;
+      const phase = (now * 3.2 + i * 0.37) % 1;
+      const len = R * (0.7 + 0.5 * ((i * 7) % 3) / 2) * f.speedLines;
+      const start = f.x - f.runDir * (R * 1.05 + phase * R * 0.8);
       ctx.beginPath();
-      ctx.arc(px, py, rad, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(52,212,153,${1 - k})`;
+      ctx.moveTo(start, yy);
+      ctx.lineTo(start - f.runDir * len, yy);
+      ctx.strokeStyle = `rgba(255,255,255,${0.42 * f.speedLines * (1 - phase)})`;
+      ctx.lineWidth = Math.max(1, R * 0.07);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /** A puff of dust either side when Emery lands. */
+  private drawDust(ctx: CanvasRenderingContext2D, f: UploadFrame) {
+    const k = f.dust / 0.55;
+    const gy = f.y + f.R * 1.05;
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2 ? 1 : -1;
+      const n = Math.floor(i / 2);
+      const dx = side * (f.R * 0.7 + eOut(k) * f.R * (0.7 + n * 0.45));
+      const dy = -eOut(k) * (4 + n * 3);
+      const rad = f.R * (0.1 + 0.12 * k) * (1 - n * 0.2);
+      ctx.beginPath();
+      ctx.arc(f.x + dx, gy + dy, rad, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(214,206,220,${0.45 * (1 - k)})`;
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  /** Little green-and-white stars at the moment of the catch. */
+  private drawSparkles(ctx: CanvasRenderingContext2D, f: UploadFrame) {
+    const k = f.sparkle;
+    const cx = f.fileX;
+    const cy = f.fileY - f.R * 0.2;
+    ctx.save();
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i - 2) * 0.62;
+      const d = f.R * (0.9 + 0.9 * eOut(k));
+      const x = cx + Math.cos(a) * d;
+      const y = cy + Math.sin(a) * d;
+      const size = f.R * 0.13 * Math.sin(Math.PI * k);
+      ctx.fillStyle = i % 2 ? "rgba(110,231,183,0.95)" : "rgba(255,255,255,0.95)";
+      ctx.beginPath();
+      for (let p = 0; p < 8; p++) {
+        const rr2 = p % 2 ? size * 0.35 : size;
+        const aa = (p / 8) * Math.PI * 2;
+        if (p) ctx.lineTo(x + Math.cos(aa) * rr2, y + Math.sin(aa) * rr2);
+        else ctx.moveTo(x + Math.cos(aa) * rr2, y + Math.sin(aa) * rr2);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ── The file in the air (or still in your hand) ───────────────────────────
+
+  private drawFile(ctx: CanvasRenderingContext2D, f: UploadFrame) {
+    if (f.fileHeld) return;
+    ctx.save();
+    ctx.globalAlpha = 0.95;
+    ctx.translate(f.fileX, f.fileY);
+    ctx.rotate(f.fileRot);
+    drawDoc(ctx, 0, 0, f.fileScale, f.fileScale);
+    ctx.restore();
   }
 }
 
-// ── Eye shapes ──────────────────────────────────────────────────────────────
+// ── Face ────────────────────────────────────────────────────────────────────
 
 const INK = PALETTE.ink;
 
-function drawEye(ctx: CanvasRenderingContext2D, shape: UploadEyeShape, w: number, h: number) {
-  switch (shape) {
-    case "pill":
-      glossyEye(ctx, w * 0.95, h * 0.72, INK);
-      break;
-
-    case "cup": {
-      // Flat top, semicircular bottom.
-      const hh = h * 0.55;
-      ctx.beginPath();
-      ctx.moveTo(-w / 2, -hh / 2);
-      ctx.lineTo(w / 2, -hh / 2);
-      ctx.lineTo(w / 2, hh / 2 - w / 2);
-      ctx.arc(0, hh / 2 - w / 2, w / 2, 0, Math.PI, false);
-      ctx.closePath();
-      ctx.fillStyle = INK;
-      ctx.fill();
-      break;
+/** Eyes, brows and mouth, drawn in head coordinates (inside the head clip). */
+function drawFace(
+  ctx: CanvasRenderingContext2D, shape: UploadEyeShape, R: number, rx: number, ry: number,
+  yaw: number, pitch: number,
+) {
+  const w = R * 0.22;
+  const h = R * 0.31;
+  for (const sd of [-1, 1]) {
+    const ex = Math.sin(0.37 * sd + yaw) * rx;
+    const ey = -Math.sin(0.02 + pitch) * ry + ry * 0.12;
+    const fx = Math.max(0.2, Math.cos(0.37 * sd + yaw));
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.scale(fx, 1);
+    ctx.strokeStyle = INK;
+    ctx.lineCap = "round";
+    switch (shape) {
+      case "pill":
+        glossyEye(ctx, w, h, INK);
+        break;
+      case "wide":
+        glossyEye(ctx, w * 1.2, h * 1.12, INK);
+        break;
+      case "focus":
+        // Narrowed eyes and a determined brow: keeper mode.
+        glossyEye(ctx, w, h * 0.78, INK);
+        ctx.lineWidth = w * 0.34;
+        ctx.beginPath();
+        ctx.moveTo(-sd * w * 0.75, -h * 0.72);
+        ctx.lineTo(sd * w * 0.55, -h * 0.5);
+        ctx.stroke();
+        break;
+      case "content":
+        ctx.lineWidth = w * 0.5;
+        ctx.beginPath();
+        ctx.arc(0, h * 0.22, w * 0.8, Math.PI * 1.13, Math.PI * 1.87);
+        ctx.stroke();
+        break;
     }
+    ctx.restore();
+  }
+  // Blush.
+  for (const sd of [-1, 1]) {
+    if (Math.cos(0.66 * sd + yaw) < 0.1) continue;
+    ctx.beginPath();
+    ctx.ellipse(Math.sin(0.66 * sd + yaw) * rx * 0.95, ry * 0.32, R * 0.14, R * 0.08, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${PALETTE.blush},${shape === "content" ? 0.55 : 0.35})`;
+    ctx.fill();
+  }
+  // Mouth: an "o" for the dive, a grin when happy, a small smile otherwise.
+  const mx = Math.sin(yaw) * rx;
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = INK;
+  ctx.lineWidth = R * 0.045;
+  ctx.beginPath();
+  if (shape === "wide") {
+    ctx.ellipse(mx, ry * 0.36, R * 0.07, R * 0.09, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (shape === "content") {
+    ctx.arc(mx, ry * 0.26, R * 0.12, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+  } else if (shape === "focus") {
+    ctx.moveTo(mx - R * 0.07, ry * 0.36);
+    ctx.lineTo(mx + R * 0.07, ry * 0.36);
+    ctx.stroke();
+  } else {
+    ctx.arc(mx, ry * 0.3, R * 0.085, Math.PI * 0.22, Math.PI * 0.78);
+    ctx.stroke();
+  }
+}
 
-    case "content":
+/**
+ * One arm wrapped round the held file: from the side of the body, round the
+ * outside, curling in over the front of the page. `hug` 0…1 closes it.
+ */
+function drawHugArm(
+  ctx: CanvasRenderingContext2D, side: number, R: number, g: ReturnType<typeof geometry>,
+  hug: number, fill: string | CanvasGradient, sucker: string,
+) {
+  drawArmCurve(ctx, R,
+    [side * g.rx * 0.7, g.hy + g.ry * 0.45],
+    [side * g.rx * 1.25, R * 0.55],
+    [side * lerp(g.rx * 1.05, R * 0.14, hug), lerp(R * 1.0, R * 0.78, hug)],
+    fill, sucker);
+}
+
+/** A tapered tentacle along a quadratic curve S → (C) → E, with suckers. */
+function drawArmCurve(
+  ctx: CanvasRenderingContext2D, R: number,
+  [sx, sy]: [number, number], [cx, cy]: [number, number], [ex, ey]: [number, number],
+  fill: string | CanvasGradient, sucker: string,
+) {
+  const pts: Array<[number, number]> = [];
+  const N = 16;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const u = 1 - t;
+    pts.push([u * u * sx + 2 * u * t * cx + t * t * ex, u * u * sy + 2 * u * t * cy + t * t * ey]);
+  }
+  const wid = (t: number) => R * (0.19 - 0.12 * t);
+  const left: Array<[number, number]> = [];
+  const right: Array<[number, number]> = [];
+  for (let i = 0; i <= N; i++) {
+    const a = pts[Math.min(N, i + 1)];
+    const b = pts[Math.max(0, i - 1)];
+    const ang = Math.atan2(a[1] - b[1], a[0] - b[0]);
+    const w = wid(i / N);
+    const nx = -Math.sin(ang);
+    const ny = Math.cos(ang);
+    left.push([pts[i][0] + nx * w, pts[i][1] + ny * w]);
+    right.push([pts[i][0] - nx * w, pts[i][1] - ny * w]);
+  }
+  ctx.beginPath();
+  ctx.moveTo(left[0][0], left[0][1]);
+  for (const [x, y] of left) ctx.lineTo(x, y);
+  const tip = pts[N];
+  ctx.arc(tip[0], tip[1], wid(1), 0, Math.PI * 2);
+  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (R > 14) {
+    for (const t of [0.55, 0.72, 0.88]) {
+      const i = Math.round(t * N);
       ctx.beginPath();
-      ctx.arc(0, -h * 0.12, w * 0.85, Math.PI * 0.15, Math.PI * 0.85, false);
-      ctx.strokeStyle = INK;
-      ctx.lineWidth = w * 0.5;
-      ctx.lineCap = "round";
-      ctx.stroke();
-      break;
+      ctx.arc(pts[i][0], pts[i][1] + wid(t) * 0.3, wid(t) * 0.32, 0, Math.PI * 2);
+      ctx.fillStyle = sucker;
+      ctx.fill();
+    }
   }
 }
 

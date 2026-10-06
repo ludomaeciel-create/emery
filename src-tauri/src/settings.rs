@@ -29,6 +29,9 @@ pub struct Settings {
     /// Gemini model used when the provider is "gemini".
     #[serde(default = "default_gemini_model")]
     pub gemini_model: String,
+    /// OpenAI model used when the provider is "openai".
+    #[serde(default = "default_openai_model")]
+    pub openai_model: String,
     /// Global shortcut that opens Emery ("" = off).
     #[serde(default = "default_shortcut")]
     pub shortcut: String,
@@ -72,6 +75,10 @@ fn default_gemini_model() -> String {
     crate::gemini::DEFAULT_MODEL.to_string()
 }
 
+fn default_openai_model() -> String {
+    crate::openai::DEFAULT_MODEL.to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -100,6 +107,7 @@ impl Default for Settings {
             model: default_model(),
             chat_provider: default_provider(),
             gemini_model: default_gemini_model(),
+            openai_model: default_openai_model(),
             shortcut: default_shortcut(),
             voice_shortcut: default_voice_shortcut(),
             language: default_language(),

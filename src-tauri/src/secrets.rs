@@ -9,6 +9,7 @@ const SERVICE: &str = "io.github.ludomaeciel.emery";
 pub const KNOWN_KEYS: &[&str] = &[
     "anthropic-api-key",
     "gemini-api-key",
+    "openai-api-key",
     "telegram-token",
     "n8n-url",
     "n8n-api-key",

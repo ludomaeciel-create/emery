@@ -7,6 +7,7 @@ import { Bridge, onEvent, type HookPreview, type HookStatus } from "../core/brid
 import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { h, clear } from "../views/dom";
 import { t, setLanguage, lang, LANGS, LANG_NAMES } from "../core/i18n";
+import { MODELS as CHAT_MODELS } from "../core/models";
 
 let settings: Settings = { ...DEFAULT_SETTINGS };
 let version = "";
@@ -193,11 +194,7 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
 
 // ── AI chat section ───────────────────────────────────────────────────────────
 
-const MODELS: [string, string][] = [
-  ["claude-opus-5", "Claude Opus 5"],
-  ["claude-sonnet-5", "Claude Sonnet 5"],
-  ["claude-haiku-4-5", "Claude Haiku 4.5"],
-];
+const MODELS: [string, string][] = CHAT_MODELS.anthropic;
 
 /** One API key row: field, Save, Remove, status dot. */
 function keyRow(opts: { key: string; label: string; placeholder: string; hasKey: boolean }) {
@@ -251,11 +248,12 @@ function keyRow(opts: { key: string; label: string; placeholder: string; hasKey:
   };
 }
 
-function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
+function apiSection(hasGemini: boolean, hasClaude: boolean, hasOpenAi: boolean): HTMLElement {
   const provider = h("select", {}) as HTMLSelectElement;
   provider.append(
     h("option", { value: "gemini", text: t("s.geminiFree") }),
     h("option", { value: "anthropic", text: t("s.claudePaid") }),
+    h("option", { value: "openai", text: t("s.openaiPaid") }),
   );
   provider.value = settings.chatProvider ?? "gemini";
 
@@ -301,9 +299,30 @@ function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
     claude.feedback,
   );
 
+  const openai = keyRow({ key: "openai-api-key", label: t("s.openaiKey"), placeholder: "sk-...", hasKey: hasOpenAi });
+  const openaiModel = h("select", {}) as HTMLSelectElement;
+  for (const [id, label] of CHAT_MODELS.openai) openaiModel.append(h("option", { value: id, text: label }));
+  if (!CHAT_MODELS.openai.some(([id]) => id === settings.openaiModel)) {
+    openaiModel.append(h("option", { value: settings.openaiModel, text: settings.openaiModel }));
+  }
+  openaiModel.value = settings.openaiModel;
+  openaiModel.addEventListener("change", () => {
+    settings.openaiModel = openaiModel.value;
+    void save();
+  });
+  const openaiBox = h(
+    "div",
+    {},
+    h("div", { class: "hint", text: t("s.openaiHint") }),
+    openai.row,
+    h("div", { class: "row" }, h("label", { text: t("s.openaiModel") }), openaiModel),
+    openai.feedback,
+  );
+
   const show = () => {
     geminiBox.style.display = provider.value === "gemini" ? "" : "none";
     claudeBox.style.display = provider.value === "anthropic" ? "" : "none";
+    openaiBox.style.display = provider.value === "openai" ? "" : "none";
   };
   provider.addEventListener("change", () => {
     settings.chatProvider = provider.value as Settings["chatProvider"];
@@ -319,6 +338,7 @@ function apiSection(hasGemini: boolean, hasClaude: boolean): HTMLElement {
     h("div", { class: "row" }, h("label", { text: t("s.chatWith") }), provider),
     geminiBox,
     claudeBox,
+    openaiBox,
   );
 }
 
@@ -670,6 +690,7 @@ async function main() {
   const hasClaude = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
   const hasTelegram = (await Bridge.secretPresent("telegram-token")) ?? false;
+  const hasOpenAi = (await Bridge.secretPresent("openai-api-key")) ?? false;
 
   const keys = [
     "stripe-api-key", "github-token", "vercel-token",
@@ -684,7 +705,7 @@ async function main() {
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
     generalSection(),
-    apiSection(hasGemini, hasClaude),
+    apiSection(hasGemini, hasClaude, hasOpenAi),
     telegramSection(hasTelegram),
     integrationsSection(present),
     h("div", {
