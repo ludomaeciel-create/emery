@@ -28,6 +28,8 @@ export interface ViewActions {
   openSettingsWindow(): void;
   /** Screenshot of the active window, explained by Emery. */
   lookAtScreen(): void;
+  /** "Choose a file" from the drop area. */
+  pickFile(): void;
   blip(): void;
 }
 
@@ -516,7 +518,7 @@ export function buildViews(
   map.set("note", buildNote());
   map.set("settings", buildSettings(actions));
   map.set("prompt", buildPrompt(onChatHeightChange));
-  map.set("upload", buildUpload());
+  map.set("upload", buildUpload(() => actions.pickFile()));
   map.set("uploading", buildUploading());
   map.set("choose", buildChoose(actions));
   // Not in the Windows v1: sending a file by email, window attach + web result.

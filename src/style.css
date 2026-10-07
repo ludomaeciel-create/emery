@@ -1518,3 +1518,21 @@ input[type="range"]::-webkit-slider-thumb {
   background: #16171a;
   color: #e6e7ea;
 }
+
+/* "or click here to choose a file" under the drop chips */
+.drop-card {
+  cursor: pointer;
+}
+
+.drop-choose {
+  margin-top: 8px;
+  font: 400 11.5px var(--font);
+  color: #8e939c;
+  text-decoration: underline;
+  text-decoration-color: rgba(142, 147, 156, 0.4);
+  text-underline-offset: 3px;
+}
+
+.drop-card:hover .drop-choose {
+  color: #c9ccd2;
+}

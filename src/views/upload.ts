@@ -28,7 +28,7 @@ function dashedFrame(): SVGSVGElement {
   return el;
 }
 
-export function buildUpload(): ViewHost {
+export function buildUpload(onPick?: () => void): ViewHost {
   const frame = dashedFrame();
   const title = h("div", { class: "drop-title", text: t("drop.title") });
   const tags = h(
@@ -36,12 +36,15 @@ export function buildUpload(): ViewHost {
     { class: "drop-tags" },
     ...t("drop.tags").split(",").map((tag) => h("span", { text: tag })),
   );
+  const choose = h("div", { class: "drop-choose", text: t("drop.choose") });
   const card = h(
     "div",
-    { class: "card drop-card" },
+    { class: "card drop-card", title: t("drop.choose") },
     frame,
-    h("div", { class: "drop-body" }, title, tags),
+    h("div", { class: "drop-body" }, title, tags, choose),
   );
+  // Clicking the drop area opens the file picker: dragging and clicking both work.
+  card.addEventListener("click", () => onPick?.());
   const el = h("div", { class: "view" }, card);
 
   return {

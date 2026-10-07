@@ -130,3 +130,35 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }
+
+/// "Choose a file": the Windows open dialog, on top of everything. Returns the
+/// chosen path, or None when the dialog was cancelled.
+#[cfg(windows)]
+pub fn pick() -> Result<Option<String>, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &str = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = 'Give a file to Emery'
+$d.Filter = 'All files (*.*)|*.*|Documents (*.pdf;*.doc;*.docx;*.txt;*.md)|*.pdf;*.doc;*.docx;*.txt;*.md|Pictures (*.png;*.jpg;*.jpeg;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.gif;*.webp'
+if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }
+$owner.Dispose()
+"#;
+    let utf16: Vec<u8> = SCRIPT.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let encoded = crate::claude::base64_for(&utf16);
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Could not open the file picker: {e}"))?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok((!path.is_empty()).then_some(path))
+}
+
+#[cfg(not(windows))]
+pub fn pick() -> Result<Option<String>, String> {
+    Err("Choosing a file works on Windows for now. Drag the file onto Emery instead.".into())
+}

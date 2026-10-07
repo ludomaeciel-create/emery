@@ -175,6 +175,7 @@ export class Island {
       },
       openSettingsWindow: () => void Bridge.openSettingsWindow(),
       lookAtScreen: () => this.lookAtScreen(),
+      pickFile: () => void this.pickFile(),
       blip: () => Sound.play("blip"),
     };
 
@@ -408,6 +409,25 @@ export class Island {
     }
   }
 
+  /** "Choose a file": the Windows dialog, then the same catch as a drop. */
+  private async pickFile() {
+    Sound.play("blip");
+    let path: string | null = null;
+    try {
+      path = await Bridge.pickFile();
+    } catch (err) {
+      State.noteMessage = String(err).replace(/^Error:\s*/, "");
+      this.setView("note");
+      return;
+    }
+    if (!path) return;
+    void Bridge.log(`picked ${path.split(/[\\/]/).pop()}`);
+    // Toss the file in from the middle of the drop area, then catch it.
+    UploadSeq.enterZone(330, 70);
+    this.alert("upload");
+    window.setTimeout(() => this.swallow(path!), 380);
+  }
+
   /**
    * Emery eats the file. Nothing here waits on the file system: the copy into
    * the inbox runs in the background and swaps the path in when it lands, so a
@@ -415,6 +435,7 @@ export class Island {
    */
   private swallow(path: string) {
     const name = path.split(/[\\/]/).pop() || "file";
+    void Bridge.log(`swallow ${name}`);
     State.droppedFile = { name, path };
     State.promptContext = { kind: "file", name, path };
     State.chatHistory = [];

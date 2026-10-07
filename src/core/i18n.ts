@@ -68,6 +68,7 @@ const T: Record<string, Row> = {
   "result": ["Result", "Résultat", "Resultado", "Resultado", "النتيجة"],
   "drop.title": ["Drop your files here", "Dépose tes fichiers ici", "Suelta tus archivos aquí", "Solte seus arquivos aqui", "أفلت ملفاتك هنا"],
   "drop.tags": ["PDF,Images,Code,Docs", "PDF,Images,Code,Docs", "PDF,Imágenes,Código,Docs", "PDF,Imagens,Código,Docs", "PDF,صور,كود,مستندات"],
+  "drop.choose": ["or click here to choose a file", "ou clique ici pour choisir un fichier", "o haz clic aquí para elegir un archivo", "ou clique aqui para escolher um arquivo", "أو انقر هنا لاختيار ملف"],
   "drop.uploading": ["Uploading {name}", "Envoi de {name}", "Subiendo {name}", "Enviando {name}", "جارٍ رفع {name}"],
   "drop.ready": ["{name} is ready.", "{name} est prêt.", "{name} está listo.", "{name} está pronto.", "{name} جاهز."],
   "choose.sub": ["What do you want to do with it?", "Qu'est-ce que tu veux en faire ?", "¿Qué quieres hacer con él?", "O que você quer fazer com ele?", "ماذا تريد أن تفعل به؟"],

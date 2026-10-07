@@ -97,6 +97,8 @@ export const Bridge = {
   chatReset: () => call<void>("chat_reset"),
   /** Copies a dropped file into the inbox. */
   ingestFile: (path: string) => callOrThrow<DroppedFile>("ingest_file", { path }),
+  /** The Windows "open file" dialog; null when cancelled. */
+  pickFile: () => callOrThrow<string | null>("pick_file"),
   /** Screenshot of the window you are working in, saved to the inbox. */
   lookAtScreen: () => callOrThrow<DroppedFile>("look_at_screen"),
   /** Only ever tells you whether a key exists — never its value. */

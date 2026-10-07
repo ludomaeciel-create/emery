@@ -403,7 +403,18 @@ async fn look_at_screen() -> Result<DroppedFile, String> {
 /// Copies a dropped file into the inbox and reports its name back.
 #[tauri::command]
 fn ingest_file(path: String) -> Result<DroppedFile, String> {
-    files::ingest(&path)
+    let result = files::ingest(&path);
+    match &result {
+        Ok(f) => log::line(format!("ingest ok {} ({} bytes)", f.name, f.size)),
+        Err(e) => log::line(format!("ingest failed: {e}")),
+    }
+    result
+}
+
+/// "Choose a file" in the drop area: the Windows open dialog.
+#[tauri::command]
+async fn pick_file() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(files::pick).await.map_err(|e| e.to_string())?
 }
 
 /// The island may only ask whether a key exists — never read it.
@@ -548,6 +559,7 @@ pub fn run() {
             chat_send,
             chat_reset,
             ingest_file,
+            pick_file,
             look_at_screen,
             fix_offer,
             fix_send,
