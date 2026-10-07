@@ -288,6 +288,51 @@ fn telegram_notify(app: AppHandle, text: String) {
     telegram::notify(&app, text);
 }
 
+/// Sends text to your Telegram chat (answers, "send to my phone").
+#[tauri::command]
+async fn telegram_reply(app: AppHandle, text: String) -> Result<(), String> {
+    telegram::reply(&app, &text).await
+}
+
+/// A question asked from the phone, answered with its own conversation so the
+/// chat on the PC is left alone.
+#[tauri::command]
+async fn telegram_ask(
+    shared: State<'_, Shared>,
+    chats: State<'_, PhoneChats>,
+    query: String,
+    reset: bool,
+) -> Result<String, String> {
+    if reset {
+        chats.claude.reset();
+        chats.gemini.reset();
+        chats.openai.reset();
+    }
+    if query.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let (provider, model, gemini_model, openai_model) = {
+        let s = shared.settings.lock().unwrap();
+        (s.chat_provider.clone(), s.model.clone(), s.gemini_model.clone(), s.openai_model.clone())
+    };
+    let reply = if provider == "anthropic" {
+        claude::send(&chats.claude, &model, query, None).await
+    } else if provider == "openai" {
+        openai::send(&chats.openai, &openai_model, query, None).await
+    } else {
+        gemini::send(&chats.gemini, &gemini_model, query, None).await
+    }?;
+    Ok(reply.text)
+}
+
+/// The conversation held with you over Telegram.
+#[derive(Default)]
+pub struct PhoneChats {
+    claude: Chat,
+    gemini: gemini::GeminiChat,
+    openai: openai::OpenAiChat,
+}
+
 /// The approval card is up: offer Allow / Deny on the phone too.
 #[tauri::command]
 fn telegram_approval(app: AppHandle, request_id: String, text: String) {
@@ -539,6 +584,7 @@ pub fn run() {
         .manage(gemini::GeminiChat::default())
         .manage(openai::OpenAiChat::default())
         .manage(fix::Fixes::default())
+        .manage(PhoneChats::default())
         .invoke_handler(tauri::generate_handler![
             boot,
             save_settings,
@@ -568,6 +614,8 @@ pub fn run() {
             telegram_test,
             telegram_notify,
             telegram_approval,
+            telegram_reply,
+            telegram_ask,
             voice_parse,
             voice_run,
             voice_open_file,

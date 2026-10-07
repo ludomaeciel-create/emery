@@ -11,6 +11,7 @@ import { setLanguage } from "./core/i18n";
 import { setPalette } from "./pal/octopus";
 import { setOutfit } from "./pal/outfits";
 import { listenNow } from "./views/chat";
+import { registerPhone } from "./island/phone";
 
 async function main() {
   const root = document.getElementById("root");
@@ -97,6 +98,7 @@ async function main() {
   });
 
   registerHookHandlers(island);
+  registerPhone();
   registerIntegrationHandlers(island);
 
   island.launch();

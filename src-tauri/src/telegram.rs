@@ -257,6 +257,9 @@ pub fn start(app: AppHandle) {
                         if let (Some(cq), Some(chat)) = (update.get("callback_query"), chat) {
                             on_button(&app, &token, chat, cq).await;
                         }
+                        if let (Some(msg), Some(chat)) = (update.get("message"), chat) {
+                            on_message(&app, &token, chat, msg).await;
+                        }
                     }
                 }
                 Err(err) => {
@@ -266,6 +269,47 @@ pub fn start(app: AppHandle) {
             }
         }
     });
+}
+
+/// A message you wrote to the bot from your phone. Only your own chat is
+/// heard; the island decides what to do with it (status, note, question).
+async fn on_message(app: &AppHandle, token: &str, chat: i64, msg: &Value) {
+    let from_chat = msg.get("chat").and_then(|c| c.get("id")).and_then(Value::as_i64);
+    if from_chat != Some(chat) {
+        log::line("telegram: ignored a message from another chat");
+        return;
+    }
+    let Some(text) = msg.get("text").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) else {
+        let _ = api(token, "sendMessage", &json!({
+            "chat_id": chat,
+            "text": "🐙 Emery reads text messages for now.",
+        }), 10).await;
+        return;
+    };
+    log::line("telegram: message from your phone");
+    let _ = api(token, "sendChatAction", &json!({ "chat_id": chat, "action": "typing" }), 10).await;
+    let _ = app.emit_to(WINDOW_LABEL, "telegram-message", json!({ "text": text }));
+}
+
+/// Writes to your chat whatever Emery wants to tell you, split into
+/// Telegram-sized pieces. Ignores the away rule: you asked, or you clicked.
+pub async fn reply(app: &AppHandle, text: &str) -> Result<(), String> {
+    let token = token().ok_or("Save the bot token first.")?;
+    let chat: i64 = app
+        .state::<Shared>()
+        .settings
+        .lock()
+        .unwrap()
+        .telegram_chat_id
+        .trim()
+        .parse()
+        .map_err(|_| "Find your chat first (Settings → Telegram).".to_string())?;
+    let chars: Vec<char> = text.chars().collect();
+    for piece in chars.chunks(3900) {
+        let part: String = piece.iter().collect();
+        api(&token, "sendMessage", &json!({ "chat_id": chat, "text": part }), 15).await?;
+    }
+    Ok(())
 }
 
 async fn on_button(app: &AppHandle, token: &str, chat: i64, cq: &Value) {

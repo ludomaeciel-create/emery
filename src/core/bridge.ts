@@ -121,6 +121,10 @@ export const Bridge = {
   telegramTest: (text: string) => callOrThrow<void>("telegram_test", { text }),
   /** An alert for the phone; Rust decides whether it goes (on, away, configured). */
   telegramNotify: (text: string) => call<void>("telegram_notify", { text }),
+  /** Text to your own Telegram chat (answers, "send to my phone"). */
+  telegramReply: (text: string) => callOrThrow<void>("telegram_reply", { text }),
+  /** A question from the phone, with its own conversation. */
+  telegramAsk: (query: string, reset: boolean) => callOrThrow<string>("telegram_ask", { query, reset }),
   /** Allow / Deny buttons on the phone for this request. */
   telegramApproval: (requestId: string, text: string) =>
     call<void>("telegram_approval", { requestId, text }),

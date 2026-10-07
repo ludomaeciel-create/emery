@@ -1536,3 +1536,30 @@ input[type="range"]::-webkit-slider-thumb {
 .drop-card:hover .drop-choose {
   color: #c9ccd2;
 }
+
+/* 📱 Send the last answer to my phone */
+.phone-chip {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.phone-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.model-chip {
+  margin-left: 0;
+}
+
+.chat-top .phone-chip {
+  margin-left: auto;
+}
+
+.chat-top .phone-chip[style*="none"] + .model-chip {
+  margin-left: auto;
+}

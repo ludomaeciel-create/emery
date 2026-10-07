@@ -216,6 +216,29 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     onHeightChange();
   });
 
+  // "Send to my phone": the last answer, to your Telegram (when it's set up).
+  const phoneBtn = h("button", { class: "phone-chip", title: t("phone.sendTitle"), text: "📱" }) as HTMLButtonElement;
+  phoneBtn.addEventListener("click", async () => {
+    const last = [...State.chatHistory].reverse().find((m) => m.role === "assistant");
+    if (!last) return;
+    phoneBtn.disabled = true;
+    try {
+      await Bridge.telegramReply(last.content);
+      Sound.play("send");
+      phoneBtn.textContent = "✓";
+    } catch (err) {
+      State.noteMessage = readableError(err);
+      State.view = "note";
+      Sound.play("error");
+      State.notify();
+    } finally {
+      window.setTimeout(() => {
+        phoneBtn.textContent = "📱";
+        phoneBtn.disabled = false;
+      }, 1600);
+    }
+  });
+
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
   const bar = h("div", { class: "chat-bar" }, input, mic, look, send);
 
@@ -271,7 +294,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const el = h(
     "div",
     { class: "view" },
-    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, modelSelect), log, filesRow, fixRow, bar)),
+    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, phoneBtn, modelSelect), log, filesRow, fixRow, bar)),
   );
   (el.querySelector(".card") as HTMLElement).style.setProperty("--wash", "rgba(99,102,241,0.5)");
 
@@ -385,6 +408,14 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         return;
       }
       State.chatHistory.push({ id: nextId++, role: "user", content: `🎤 ${heard}` });
+      if (parsed.action === "send_to_phone") {
+        const asked = String(parsed.args?.text ?? "").trim();
+        const last = [...State.chatHistory].reverse().find((m) => m.role === "assistant")?.content ?? "";
+        await Bridge.telegramReply(asked || last || heard);
+        State.chatHistory.push({ id: nextId++, role: "assistant", content: t("phone.sent") });
+        Sound.play("send");
+        return;
+      }
       const { date, time } = localDateTime(now);
       const result = await Bridge.voiceRun(parsed.action, parsed.args ?? {}, date, time);
       let reply = parsed.say;
@@ -437,6 +468,8 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     el,
     sync() {
       fillModels();
+      phoneBtn.style.display =
+        State.settings.telegramEnabled && State.chatHistory.some((m) => m.role === "assistant") ? "" : "none";
       const file = State.droppedFile;
       const wantChip = file?.name ?? "";
       if (chipRow.dataset.label !== wantChip) {

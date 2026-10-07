@@ -300,6 +300,29 @@ const T: Record<string, Row> = {
   "o.antlers": ["Reindeer", "Renne", "Reno", "Rena", "رنّة"],
   "o.cocoa": ["Hot cocoa", "Chocolat chaud", "Chocolate caliente", "Chocolate quente", "كاكاو ساخن"],
 
+  // ── Emery on your phone ─────────────────────────────────────────────────
+  "phone.help": [
+    "🐙 Hi, it's Emery!\n\nAsk me anything, I answer here.\n• status: what your coding agent is doing\n• note: … saves a note on your PC\n• /new: start a fresh conversation",
+    "🐙 Salut, c'est Emery !\n\nDemande-moi ce que tu veux, je réponds ici.\n• status : ce que fait ton agent de code\n• note : … enregistre une note sur ton PC\n• /new : nouvelle conversation",
+    "🐙 ¡Hola, soy Emery!\n\nPregúntame lo que quieras, respondo aquí.\n• status: qué está haciendo tu agente\n• nota: … guarda una nota en tu PC\n• /new: conversación nueva",
+    "🐙 Oi, é o Emery!\n\nPergunte o que quiser, eu respondo aqui.\n• status: o que seu agente está fazendo\n• nota: … salva uma nota no seu PC\n• /new: nova conversa",
+    "🐙 مرحبًا، أنا Emery!\n\nاسألني أي شيء وسأجيب هنا.\n• status: ماذا يفعل وكيلك البرمجي\n• ملاحظة: … تحفظ ملاحظة على حاسوبك\n• /new: محادثة جديدة",
+  ],
+  "phone.newChat": ["🐙 Fresh start. Ask me anything.", "🐙 On repart de zéro. Demande-moi ce que tu veux.", "🐙 Empezamos de nuevo. Pregúntame lo que quieras.", "🐙 Começando do zero. Pergunte o que quiser.", "🐙 بداية جديدة. اسألني أي شيء."],
+  "phone.noted": ["📝 Saved on your PC: {path}", "📝 Enregistré sur ton PC : {path}", "📝 Guardado en tu PC: {path}", "📝 Salvo no seu PC: {path}", "📝 حُفظ على حاسوبك: {path}"],
+  "phone.nothing": ["🐙 Nothing is running on your PC right now.", "🐙 Rien ne tourne sur ton PC en ce moment.", "🐙 No hay nada en marcha en tu PC ahora.", "🐙 Nada está rodando no seu PC agora.", "🐙 لا شيء يعمل على حاسوبك الآن."],
+  "phone.statusTitle": ["🐙 On your PC right now:", "🐙 Sur ton PC en ce moment :", "🐙 En tu PC ahora mismo:", "🐙 No seu PC agora:", "🐙 على حاسوبك الآن:"],
+  "phone.waiting": ["⏳ waiting for your permission: {what}", "⏳ attend ta permission : {what}", "⏳ espera tu permiso: {what}", "⏳ aguardando sua permissão: {what}", "⏳ ينتظر إذنك: {what}"],
+  "phone.sendTitle": ["Send the last answer to my phone", "Envoyer la dernière réponse sur mon téléphone", "Enviar la última respuesta a mi teléfono", "Enviar a última resposta para o meu celular", "أرسل آخر إجابة إلى هاتفي"],
+  "phone.sent": ["📱 Sent to your phone.", "📱 Envoyé sur ton téléphone.", "📱 Enviado a tu teléfono.", "📱 Enviado para o seu celular.", "📱 أُرسل إلى هاتفك."],
+  "state.idle": ["idle", "au repos", "en reposo", "parado", "خامل"],
+  "state.working": ["working", "au travail", "trabajando", "trabalhando", "يعمل"],
+  "state.thinking": ["thinking", "réfléchit", "pensando", "pensando", "يفكر"],
+  "state.approval": ["needs your permission", "attend ta permission", "necesita tu permiso", "precisa da sua permissão", "يحتاج إذنك"],
+  "state.question": ["has a question", "a une question", "tiene una pregunta", "tem uma pergunta", "لديه سؤال"],
+  "state.finished": ["finished", "a terminé", "terminó", "terminou", "انتهى"],
+  "state.error": ["stopped on an error", "arrêté sur une erreur", "se detuvo por un error", "parou por um erro", "توقف بسبب خطأ"],
+
   // ── Telegram ────────────────────────────────────────────────────────────────
   "tg.title": ["Telegram (your phone)", "Telegram (ton téléphone)", "Telegram (tu teléfono)", "Telegram (seu celular)", "تيليجرام (هاتفك)"],
   "tg.hint": [

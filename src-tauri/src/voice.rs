@@ -35,6 +35,7 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "note": take a note. args: {"text": "..."}
 - "new_doc": start a new Google Doc. args: {}
 - "notion": open a new Notion page. args: {}
+- "send_to_phone": send something to the user's own phone over Telegram. args: {"text": "what to send, or empty to send Emery's last answer"}
 - "open_app": open an app on this PC. args: {"app": "calculator|notepad|paint|files|settings|vscode|terminal|browser"}
 - "answer": anything else, or a question: answer it in "say". args: {}"#;
 
@@ -193,7 +194,8 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         "notion" => platform::open_url("https://www.notion.so/new"),
         "open_app" => open_app(arg(args, "app"))?,
         "find_file" => result.files = find_files(arg(args, "query"), arg(args, "kind")),
-        "answer" | "" => {}
+        // Sent by the island itself (it knows the last answer).
+        "answer" | "send_to_phone" | "" => {}
         other => return Err(format!("Emery can't do \"{other}\" yet.")),
     }
     Ok(result)
