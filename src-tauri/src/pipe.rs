@@ -195,14 +195,61 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         .unwrap_or_default()
         .to_string();
 
-    // A stop or a new prompt is where a "Fix it" reaches the agent (see fix.rs).
-    if event == "Stop" || event == "UserPromptSubmit" {
-        log::line(format!("hook {event}"));
-        let session = payload
-            .get("session_id")
+    let session = payload.get("session_id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string();
+    let agent = payload.get("emery_agent").and_then(Value::as_str).unwrap_or_default().to_string();
+
+    // A shell command is about to run: the danger meter and the secret guard
+    // get a quick look (guard.rs). Silence lets it run.
+    if event == "PreToolUse" {
+        let command = payload
+            .get("tool_input")
+            .and_then(|i| i.get("command"))
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
+        log::line(format!("hook {event}"));
+        let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
+        if !command.trim().is_empty() {
+            let (danger, secrets) = {
+                let s = app.state::<crate::Shared>().settings.lock().unwrap().clone();
+                (s.guard_danger, s.guard_secrets)
+            };
+            let check = tauri::async_runtime::spawn_blocking(move || crate::guard::check(&cwd, &command, danger, secrets));
+            if let Ok(Some(pause)) = check.await {
+                log::line(format!("guard paused a {} step ({})", pause.kind, pause.key));
+                let _ = app.emit_to(
+                    WINDOW_LABEL,
+                    "guard",
+                    json!({ "session": session, "agent": agent, "pause": pause }),
+                );
+                let line = format!("guard {}\n", Value::String(pause.reason));
+                let _ = pipe.write_all(line.as_bytes()).await;
+                let _ = pipe.flush().await;
+            }
+        }
+        pipe.finish();
+        return;
+    }
+
+    // A stop or a new prompt is where a "Fix it" reaches the agent (see fix.rs).
+    if event == "Stop" || event == "UserPromptSubmit" {
+        log::line(format!("hook {event}"));
+        let snapshots_on = app.state::<crate::Shared>().settings.lock().unwrap().undo_snapshots;
+        if snapshots_on && !session.is_empty() {
+            if event == "UserPromptSubmit" {
+                crate::snapshots::on_prompt(session.clone(), cwd.clone());
+            } else {
+                // What the agent changed this turn, for the Undo button.
+                let app2 = app.clone();
+                let s2 = session.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    if let Some(changes) = crate::snapshots::on_stop(&s2) {
+                        let _ = app2.emit_to(WINDOW_LABEL, "changes", changes);
+                    }
+                });
+            }
+        }
         let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
         let fixes = app.state::<crate::fix::Fixes>();
         if let Some(text) = fixes.answer(&session, event == "Stop").await {

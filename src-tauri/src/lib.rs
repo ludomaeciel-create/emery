@@ -6,6 +6,8 @@ mod files;
 mod fix;
 mod gemini;
 mod gemini_hooks;
+mod guard;
+mod guard_rules;
 mod hooks;
 mod integrations;
 mod island;
@@ -20,6 +22,7 @@ mod platform;
 mod secrets;
 mod settings;
 mod shortcut;
+mod snapshots;
 mod telegram;
 mod voice;
 mod tray;
@@ -405,6 +408,35 @@ async fn message_reply(
     messages::reply(&app, &from, &incoming, instruction, audio).await
 }
 
+// ── Safety net: danger meter, secret guard, undo ─────────────────────────────
+
+/// The danger meter for one agent step.
+#[tauri::command]
+fn risk_of(tool: String, input: serde_json::Value, cwd: String) -> guard::RiskInfo {
+    let field = |k: &str| input.get(k).and_then(serde_json::Value::as_str).map(str::to_string);
+    let file = field("file_path").or_else(|| field("path"));
+    guard::risk_of(&tool, field("command").as_deref(), file.as_deref(), &cwd)
+}
+
+/// "Allow once" on a paused command: the agent's next try goes through.
+#[tauri::command]
+fn guard_allow_once(command: String) {
+    guard::allow_once(&command);
+}
+
+/// Undo (or Redo): put the project back as it was at that snapshot.
+#[tauri::command]
+async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored, String> {
+    tauri::async_runtime::spawn_blocking(move || snapshots::restore(&cwd, &id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn snapshot_list() -> Vec<snapshots::Snapshot> {
+    tauri::async_runtime::spawn_blocking(|| snapshots::list(12)).await.unwrap_or_default()
+}
+
 // ── Email ─────────────────────────────────────────────────────────────────────
 
 /// Sends the email on the preview card. Only ever called by its Send button.
@@ -727,6 +759,10 @@ pub fn run() {
             voice_rewrite,
             dictate,
             email_send,
+            risk_of,
+            guard_allow_once,
+            snapshot_restore,
+            snapshot_list,
             messages_access,
             message_reply,
             email_ready,

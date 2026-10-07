@@ -695,6 +695,76 @@ function emailSection(hasPassword: boolean): HTMLElement {
   );
 }
 
+// ── Safety net ────────────────────────────────────────────────────────────────
+
+function safetySection(): HTMLElement {
+  const list = h("div", { class: "contacts" });
+  const feedback = h("div", {});
+  const draw = async () => {
+    const snaps = (await Bridge.snapshotList()) ?? [];
+    clear(list);
+    if (snaps.length === 0) {
+      list.append(h("div", { class: "hint", text: t("safe.none") }));
+      return;
+    }
+    for (const snap of snaps) {
+      const when = new Date(snap.atMs).toLocaleString(undefined, {
+        weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+      });
+      const restore = h("button", { text: t("safe.restore") }) as HTMLButtonElement;
+      let armed = false;
+      restore.addEventListener("click", async () => {
+        // Two clicks: this rewrites files in the project.
+        if (!armed) {
+          armed = true;
+          restore.textContent = t("safe.restoreSure");
+          window.setTimeout(() => {
+            armed = false;
+            restore.textContent = t("safe.restore");
+          }, 4000);
+          return;
+        }
+        restore.disabled = true;
+        clear(feedback);
+        try {
+          const r = await Bridge.snapshotRestore(snap.cwd, snap.id);
+          feedback.append(h("div", { class: "notice ok", text: t("safe.restored", { count: r.restored }) }));
+          void draw();
+        } catch (err) {
+          feedback.append(h("div", { class: "notice err", text: String(err).replace(/^Error:\s*/, "") }));
+        } finally {
+          restore.disabled = false;
+        }
+      });
+      list.append(h("div", { class: "row" },
+        h("span", { class: "reminder-when", text: when }),
+        h("span", { class: "reminder-text", text: `${snap.project} · ${snap.label}` }),
+        restore,
+      ));
+    }
+  };
+  void draw();
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("safe.title") })),
+    h("div", { class: "hint", text: t("safe.hint") }),
+    h("div", { class: "row" },
+      h("label", { text: t("safe.danger") }),
+      toggle(settings.guardDanger, (v) => { settings.guardDanger = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("safe.secrets") }),
+      toggle(settings.guardSecrets, (v) => { settings.guardSecrets = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("safe.undo") }),
+      toggle(settings.undoSnapshots, (v) => { settings.undoSnapshots = v; void save(); }),
+    ),
+    h("h3", { text: t("safe.recent") }),
+    list,
+    feedback,
+  );
+}
+
 // ── WhatsApp messages ─────────────────────────────────────────────────────────
 
 function whatsappSection(): HTMLElement {
@@ -1043,6 +1113,7 @@ async function main() {
     h("h1", {}, h("span", { text: "Emery" }), h("span", { class: "version", text: version })),
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
+    safetySection(),
     generalSection(),
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),

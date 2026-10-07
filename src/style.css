@@ -1742,3 +1742,51 @@ input[type="range"]::-webkit-slider-thumb {
 .msg-status.err {
   color: #ff8a8a;
 }
+
+/* ── Safety net: danger meter, guard card, undo ─────────────────────────── */
+
+.meter {
+  font: 500 11.5px var(--font);
+  color: #9aa0aa;
+  unicode-bidi: plaintext;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.meter:empty {
+  display: none;
+}
+
+.meter[data-level="medium"] {
+  color: #f5b25a;
+}
+
+.meter[data-level="high"] {
+  color: #ff8a8a;
+}
+
+.guard-code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guard-why {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  unicode-bidi: plaintext;
+}
+
+.undo-row {
+  margin: 0;
+  flex: 0 1 auto;
+}
+
+.undo-btn.danger-soft {
+  background: rgba(244, 80, 94, 0.25);
+  color: #ffd4d8;
+}

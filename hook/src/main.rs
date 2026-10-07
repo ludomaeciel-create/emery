@@ -13,6 +13,9 @@
 //! * Only `PermissionRequest` waits for a human, because approving from the
 //!   island is the whole point. No answer means empty stdout, and Claude Code
 //!   asks in the terminal exactly as if Emery were not installed.
+//! * `PreToolUse` of a shell command waits a moment for Emery's safety check: a
+//!   red command, or a commit holding an API key, is paused (Claude Code asks
+//!   the user; Gemini CLI is told why). No answer in time means it just runs.
 //! * `Stop` and `UserPromptSubmit` take an optional answer too: a fix the user
 //!   sent from Emery ("Fix it"), handed to the agent as its next instruction.
 //!   The app answers at once unless Emery's fix offer is on screen.
@@ -34,6 +37,9 @@ const DECISION_BUDGET: Duration = Duration::from_secs(110);
 const STOP_BUDGET: Duration = Duration::from_secs(55);
 /// A new prompt only picks up a fix that is already queued: a quick look.
 const PROMPT_BUDGET: Duration = Duration::from_secs(2);
+/// A shell command gets a quick safety look (danger meter, secret guard) before
+/// it runs. The app gives up on its own well before this.
+const GUARD_BUDGET: Duration = Duration::from_millis(3_200);
 
 /// Fields that are pointless to forward and can be enormous (a whole file read,
 /// a full command output). The island never shows them.
@@ -55,13 +61,15 @@ use unix::connect;
 fn main() {
     let Some((payload, event, agent)) = read_event() else { std::process::exit(0) };
 
+    let shell_step = event == "PreToolUse" && runs_a_command(&payload);
     let budget = match event.as_str() {
         "PermissionRequest" => DECISION_BUDGET,
         "Stop" => STOP_BUDGET,
         "UserPromptSubmit" => PROMPT_BUDGET,
+        "PreToolUse" if shell_step => GUARD_BUDGET,
         _ => FIRE_AND_FORGET_BUDGET,
     };
-    let waits_for_answer = matches!(event.as_str(), "PermissionRequest" | "Stop" | "UserPromptSubmit");
+    let waits_for_answer = shell_step || matches!(event.as_str(), "PermissionRequest" | "Stop" | "UserPromptSubmit");
 
     // The worker owns every blocking call. If it overruns the budget we simply
     // stop listening and exit: the process dying takes the pipe handle with it.
@@ -75,6 +83,8 @@ fn main() {
     if let Ok(Some(answer)) = rx.recv_timeout(budget) {
         let json = if event == "PermissionRequest" {
             decision_json(&answer)
+        } else if event == "PreToolUse" {
+            guard_json(&agent, &answer)
         } else {
             fix_json(&event, &agent, &answer)
         };
@@ -127,6 +137,38 @@ fn fix_json(event: &str, agent: &str, answer: &str) -> Option<String> {
             "hookSpecificOutput": { "hookEventName": "BeforeAgent", "additionalContext": text }
         }),
         _ => return None,
+    };
+    Some(value.to_string())
+}
+
+/// True when the step is a shell command (it has `tool_input.command`).
+fn runs_a_command(payload: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(payload.trim())
+        .ok()
+        .and_then(|v| v.get("tool_input")?.get("command")?.as_str().map(|c| !c.trim().is_empty()))
+        .unwrap_or(false)
+}
+
+/// Emery paused this step. The app sends `guard "<json reason>"`.
+///   Claude Code → permissionDecision "ask": the user decides, with the reason
+///   Gemini CLI  → {"decision":"deny","reason":…}: the agent is told why, and
+///                 the island offers "Allow once" for its next try
+fn guard_json(agent: &str, answer: &str) -> Option<String> {
+    let raw = answer.trim().strip_prefix("guard ")?;
+    let reason: String = serde_json::from_str(raw).ok()?;
+    if reason.trim().is_empty() {
+        return None;
+    }
+    let value = if agent == "gemini" {
+        serde_json::json!({ "decision": "deny", "reason": reason })
+    } else {
+        serde_json::json!({
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "ask",
+                "permissionDecisionReason": reason,
+            }
+        })
     };
     Some(value.to_string())
 }
@@ -392,6 +434,19 @@ mod tests {
         assert!(prompt.contains("additionalContext"));
         assert!(fix_json("Stop", "", "allow").is_none());
         assert!(fix_json("Stop", "", r#"fix """#).is_none());
+    }
+
+    #[test]
+    fn guard_answers_pause_the_step() {
+        let claude = guard_json("", r#"guard "it deletes files""#).unwrap();
+        assert!(claude.contains(r#""permissionDecision":"ask""#));
+        assert!(claude.contains("it deletes files"));
+        let gemini = guard_json("gemini", r#"guard "x""#).unwrap();
+        assert!(gemini.contains(r#""decision":"deny""#));
+        assert!(guard_json("", "allow").is_none());
+        assert!(guard_json("", r#"guard """#).is_none());
+        assert!(runs_a_command(r#"{"tool_input":{"command":"ls"}}"#));
+        assert!(!runs_a_command(r#"{"tool_input":{"file_path":"a"}}"#));
     }
 
     #[test]

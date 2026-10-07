@@ -18,6 +18,17 @@ and send it with what you did.
 - [ ] Gemini CLI key box in Settings (separate key from the chat)
 - [ ] Dropping a PDF from File Explorer (known problem — click to choose works)
 
+## Safety net (danger meter, secret guard, undo)
+- [ ] Approval card shows 🟢 / 🟠 / 🔴 with one plain line, on the island and on Telegram
+- [ ] Ask the agent to run `rm -rf build` → paused, reason shown, you decide
+- [ ] Put a fake key `AIza…` in a file, ask the agent to commit → paused with the file name
+- [ ] A `.env` not in .gitignore → paused before commit
+- [ ] Gemini CLI: paused step → "Allow once" → agent retries and it goes through
+- [ ] Ask the agent to change files → finished card shows "↩ Undo (n files)" → click twice → files back
+- [ ] "Redo" brings the agent's version back
+- [ ] Settings → Safety net → recent snapshots → Restore
+- [ ] Your own git (git status / git log) is unchanged after undo
+
 ## Voice and shortcuts
 - [ ] Ctrl+Alt+Space opens and closes the chat
 - [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"

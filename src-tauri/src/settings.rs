@@ -86,6 +86,15 @@ pub struct Settings {
     /// Press Enter in WhatsApp after writing a reply (off: you send it yourself).
     #[serde(default)]
     pub send_right_away: bool,
+    /// Pause an agent's red (dangerous) commands and ask first.
+    #[serde(default = "default_true")]
+    pub guard_danger: bool,
+    /// Check commits and pushes for API keys and passwords.
+    #[serde(default = "default_true")]
+    pub guard_secrets: bool,
+    /// Snapshot the project before each request to an agent (Undo).
+    #[serde(default = "default_true")]
+    pub undo_snapshots: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -182,6 +191,9 @@ impl Default for Settings {
             messages_on_screen: true,
             messages_to_telegram: true,
             send_right_away: false,
+            guard_danger: true,
+            guard_secrets: true,
+            undo_snapshots: true,
         }
     }
 }

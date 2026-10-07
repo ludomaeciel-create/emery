@@ -8,6 +8,8 @@ import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
 import { buildMessage } from "./message";
+import { buildGuard, buildUndoRow } from "./safety";
+import { meterLine } from "../island/hooks";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { t } from "../core/i18n";
 import { renderIntegrationCard, type IntegrationCardHooks } from "./integrations";
@@ -310,8 +312,10 @@ function buildEmpty(actions: ViewActions): ViewHost {
 function buildApproval(actions: ViewActions): ViewHost {
   const who = h("div");
   const code = h("div", { class: "code" });
+  // The danger meter: one plain line on what Allow would do.
+  const meter = h("div", { class: "meter" });
   const row = h("div", { class: "actions" });
-  const el = h("div", { class: "view" }, card("amber", stack(116, 16, who, code, row)));
+  const el = h("div", { class: "view" }, card("amber", stack(116, 16, who, code, meter, row)));
   let rowKey = "";
   return {
     el,
@@ -322,6 +326,11 @@ function buildApproval(actions: ViewActions): ViewHost {
       // is the command, the file path or the URL being authorised, not just the
       // name of the tool asking.
       code.textContent = State.pendingApproval?.command || State.pendingApproval?.tool || "…";
+      const req = State.pendingApproval;
+      meter.textContent = req?.why
+        ? `${t("risk.high")} — ${req.why}`
+        : req?.risk ? meterLine(req.risk.level, req.risk.key, req.risk.file) : "";
+      meter.dataset.level = req?.why ? "high" : req?.risk?.level ?? "";
       // Two buttons, built once. Rebuilding them between a mouse-down and a
       // mouse-up would swallow the click, and there is nothing left to vary:
       // "Always" is gone until the remembered-rules list exists to back it.
@@ -384,14 +393,17 @@ function buildError(actions: ViewActions): ViewHost {
 function buildFinished(actions: ViewActions): ViewHost {
   const who = h("div");
   const title = h("div", { class: "title" });
+  const undo = buildUndoRow(() => State.notify());
   const row = h("div", { class: "actions" },
     btn(t("btn.openTerminal"), "primary", () => actions.openTerminal()),
     btn(t("btn.ok"), "secondary", () => actions.collapse()),
+    undo.el,
   );
   const el = h("div", { class: "view" }, card("green", stack(116, 16, who, title, row)));
   return {
     el,
     sync() {
+      undo.sync();
       clear(who);
       who.append(agentWho(State.focusTask, t("finished.who", { agent: agentName(State.focusTask) })));
       title.textContent = State.focusTask?.steps.at(-1) ?? t("finished.default");
@@ -527,6 +539,7 @@ export function buildViews(
   map.set("finished", buildFinished(actions));
   map.set("confused", buildConfused());
   map.set("note", buildNote(actions));
+  map.set("guard", buildGuard({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("message", buildMessage({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("settings", buildSettings(actions));
   map.set("prompt", buildPrompt(onChatHeightChange));

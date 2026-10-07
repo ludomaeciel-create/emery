@@ -26,6 +26,10 @@ export interface ApprovalInfo {
   sessionId: string;
   tool: string;
   command: string;
+  /** The danger meter, filled in a moment after the card appears. */
+  risk?: RiskInfo | null;
+  /** Why Emery paused it, when it did. */
+  why?: string;
 }
 
 export interface ChatMessage {
@@ -130,6 +134,41 @@ export interface Settings {
   messagesToTelegram: boolean;
   /** Press Enter after writing a WhatsApp reply. */
   sendRightAway: boolean;
+  /** Safety net: pause red commands, check commits for keys, snapshot for Undo. */
+  guardDanger: boolean;
+  guardSecrets: boolean;
+  undoSnapshots: boolean;
+}
+
+/** The danger meter for one step. `key` reads as t(`risk.${key}`, { file }). */
+export interface RiskInfo {
+  level: "low" | "medium" | "high";
+  key: string;
+  file: string;
+}
+
+/** Emery paused an agent's step. */
+export interface GuardPause {
+  session: string;
+  agent: string;
+  pause: {
+    kind: "danger" | "secret";
+    level: string;
+    key: string;
+    file: string;
+    secrets: { kind: string; preview: string; file: string }[];
+    command: string;
+  };
+}
+
+/** What an agent changed during its last turn (for Undo). */
+export interface TurnChanges {
+  session: string;
+  cwd: string;
+  snapshot: string;
+  count: number;
+  files: string[];
+  agentId?: string;
 }
 
 /** A message noticed in WhatsApp for Windows' notifications. */
@@ -183,6 +222,9 @@ export const DEFAULT_SETTINGS: Settings = {
   messagesOnScreen: true,
   messagesToTelegram: true,
   sendRightAway: false,
+  guardDanger: true,
+  guardSecrets: true,
+  undoSnapshots: true,
 };
 
 type Listener = () => void;
@@ -218,6 +260,12 @@ class AppState {
   /** The WhatsApp message on the island, and the last one seen (for "reply: …"). */
   incoming: IncomingMessage | null = null;
   lastIncoming: IncomingMessage | null = null;
+  /** The step Emery paused last, shown on the guard card. */
+  guardPause: GuardPause | null = null;
+  /** What the last agent turn changed, for the Undo button. */
+  lastChanges: TurnChanges | null = null;
+  /** Which pill each agent session belongs to. */
+  sessionAgent: Record<string, string> = {};
   searchResult: SearchResult | null = null;
   chatHistory: ChatMessage[] = [];
   pendingApproval: ApprovalInfo | null = null;

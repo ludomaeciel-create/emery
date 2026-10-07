@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import type { Settings } from "./state";
+import type { RiskInfo, Settings } from "./state";
 
 export const IS_TAURI =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -140,6 +140,15 @@ export const Bridge = {
   voiceRewrite: (text: string, how: string) => callOrThrow<string>("voice_rewrite", { text, how }),
   /** Recording → clean text, pasted where the cursor is. Returns the text. */
   dictate: (audio: string) => callOrThrow<string>("dictate", { audio }),
+
+  // ── Safety net ────────────────────────────────────────────────────────────
+  riskOf: (tool: string, input: Record<string, unknown>, cwd: string) =>
+    call<RiskInfo>("risk_of", { tool, input, cwd }),
+  guardAllowOnce: (command: string) => call<void>("guard_allow_once", { command }),
+  snapshotRestore: (cwd: string, id: string) =>
+    callOrThrow<{ restored: number; redo: string }>("snapshot_restore", { cwd, id }),
+  snapshotList: () =>
+    call<{ id: string; cwd: string; project: string; label: string; atMs: number }[]>("snapshot_list"),
 
   // ── WhatsApp messages ─────────────────────────────────────────────────────
   /** "allowed" | "denied" | "unspecified" | "unsupported"; `request` asks Windows. */

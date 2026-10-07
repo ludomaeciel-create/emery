@@ -4,7 +4,7 @@
 
 import { Bridge, onEvent } from "../core/bridge";
 import { Sound } from "../core/sound";
-import { State } from "../core/state";
+import { State, type GuardPause, type TurnChanges } from "../core/state";
 import type { Island } from "./island";
 import { askFresh, hasFixOffer } from "../views/chat";
 import { t, tMaybe, promptLanguage } from "../core/i18n";
@@ -161,8 +161,57 @@ function clearSession() {
   t.pillBadge = null;
 }
 
+/** Why Emery paused a step, in the user's language. */
+export function guardWhy(g: GuardPause): string {
+  const p = g.pause;
+  if (p.kind === "secret") {
+    const first = p.secrets[0];
+    if (!first) return t("guard.fixTip");
+    return first.kind === "secrets file"
+      ? t("guard.secretFile", { file: first.file })
+      : t("guard.secret", { kind: first.kind, file: first.file, preview: first.preview });
+  }
+  return t(`risk.${p.key}`, { file: p.file });
+}
+
+/** The danger meter as one line: "🔴 Risky — Deletes files for good". */
+export function meterLine(level: string, key: string, file: string): string {
+  return `${t(`risk.${level}`)} — ${t(`risk.${key}`, { file })}`;
+}
+
+function agentNameOf(agent: string): string {
+  return !agent ? "Claude Code" : agent === "gemini" ? "Gemini CLI" : agent;
+}
+
 export function registerHookHandlers(island: Island) {
   void onEvent<HookPayload>("hook", (payload) => handleHook(island, payload));
+
+  // Emery paused a risky step or a commit holding a key.
+  void onEvent<GuardPause>("guard", (g) => {
+    if (State.paused) return;
+    State.guardPause = g;
+    const why = guardWhy(g);
+    const agentId = State.sessionAgent[g.session] ?? (g.agent ? `agent_${g.agent}` : CLAUDE_ID);
+    const project = State.tasks.find((x) => x.id === agentId)?.name ?? "";
+    void Bridge.telegramNotify(t("guard.phone", { agent: agentNameOf(g.agent), project, why }));
+    Sound.play("approval");
+    const show = () => {
+      // Claude Code asks for permission next; its card carries the reason.
+      if (State.pendingApproval) return;
+      State.isPinned = true;
+      island.alert("guard");
+      State.notify();
+    };
+    if (g.agent) show();
+    else window.setTimeout(show, 1500);
+  });
+
+  // What the agent changed this turn: the finished card offers Undo.
+  void onEvent<TurnChanges>("changes", (c) => {
+    c.agentId = State.sessionAgent[c.session];
+    State.lastChanges = c;
+    State.notify();
+  });
   // Allow / Deny pressed on the phone (Telegram).
   void onEvent<{ requestId: string; decision: string }>("approval-decided", (e) =>
     island.decidedElsewhere(e.requestId, e.decision),
@@ -196,6 +245,7 @@ function handleHook(island: Island, payload: HookPayload) {
   const isExternalAgent = validAgent !== null;
 
   const focused = State.focusId === agentId;
+  if (payload.session_id) State.sessionAgent[payload.session_id] = agentId;
 
   /** Alerts force the island open; work events only reveal the compact island. */
   const surface = (view: Parameters<Island["alert"]>[0], isAlert: boolean) => {
@@ -343,15 +393,30 @@ function handleHook(island: Island, payload: HookPayload) {
         tool,
         command: approvalTarget(tool, input),
       };
+      // Emery paused this very command a moment ago: say why on the card.
+      const g = State.guardPause;
+      if (g && typeof input.command === "string" && g.pause.command === input.command) {
+        State.pendingApproval.why = guardWhy(g);
+      }
       // The relay's short ack window closes in 800 ms; everything below this
       // line is synchronous, so the card really is up by the time it lands.
       if (requestId) void Bridge.approvalAck(requestId);
-      if (requestId) {
+      // The danger meter arrives a moment later, on the card and on the phone.
+      void Bridge.riskOf(tool, input, cwd).then((risk) => {
+        const card = State.pendingApproval;
+        if (risk && card?.requestId === requestId) {
+          card.risk = risk;
+          State.notify();
+        }
+        if (!requestId) return;
+        const meter = card?.why
+          ? `${t("risk.high")} — ${card.why}`
+          : risk ? meterLine(risk.level, risk.key, risk.file) : "";
         void Bridge.telegramApproval(
           requestId,
-          `🐙 Claude Code ${t("approval.who")} · ${projectName}\n${State.pendingApproval.command}`,
+          `🐙 Claude Code ${t("approval.who")} · ${projectName}\n${approvalTarget(tool, input)}${meter ? `\n${meter}` : ""}`,
         );
-      }
+      });
       State.updateTask(CLAUDE_ID, "approval");
       State.isPinned = true;
       Sound.play("approval");
