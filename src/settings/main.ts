@@ -106,6 +106,8 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
       ),
     );
 
+    if (agent.name === "Gemini CLI") body.append(cliKeyRow());
+
     if (!status.hookReady) {
       body.append(h("div", {
         class: "notice warn",
@@ -194,6 +196,62 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
   return section;
 }
 
+/** Gemini CLI's own key: a separate free allowance from Emery's chat key. */
+function cliKeyRow(): HTMLElement {
+  const dot = statusDot(false);
+  const field = h("input", {
+    type: "password",
+    placeholder: "AIza...",
+    style: "flex:1 1 auto;min-width:0",
+    autocomplete: "off",
+    spellcheck: "false",
+  }) as HTMLInputElement;
+  const saveBtn = h("button", { class: "primary", text: t("s.saveKey") });
+  const clearBtn = h("button", { class: "danger", text: t("s.removeKey") });
+  const feedback = h("div", {});
+  const refresh = async () => {
+    const present = (await Bridge.geminiCliKeyPresent()) ?? false;
+    dot.style.background = present ? "#22c55e" : "#f4505e";
+    field.placeholder = present ? t("s.stored") : "AIza...";
+    clearBtn.style.display = present ? "" : "none";
+  };
+  const say = (cls: "ok" | "err", text: string) => {
+    clear(feedback);
+    feedback.append(h("div", { class: `notice ${cls}`, text }));
+  };
+  saveBtn.addEventListener("click", async () => {
+    const value = field.value.trim();
+    if (!value) return;
+    saveBtn.disabled = true;
+    try {
+      await Bridge.geminiCliKeySet(value);
+      field.value = "";
+      say("ok", t("s.cliKeySaved"));
+      await refresh();
+    } catch (err) {
+      say("err", t("s.saveFailed", { err: String(err).replace(/^Error:\s*/, "") }));
+    } finally {
+      saveBtn.disabled = false;
+    }
+  });
+  clearBtn.addEventListener("click", async () => {
+    try {
+      await Bridge.geminiCliKeyClear();
+      say("ok", t("s.keyRemoved"));
+      await refresh();
+    } catch (err) {
+      say("err", t("s.removeFailed", { err: String(err).replace(/^Error:\s*/, "") }));
+    }
+  });
+  clearBtn.style.display = "none";
+  void refresh();
+  return h("div", { style: "display:flex;flex-direction:column;gap:8px" },
+    h("div", { class: "row" }, dot, h("label", { text: t("s.cliKey") }), field, saveBtn, clearBtn),
+    h("div", { class: "hint", text: t("s.cliKeyHint") }),
+    feedback,
+  );
+}
+
 // ── AI chat section ───────────────────────────────────────────────────────────
 
 const MODELS: [string, string][] = CHAT_MODELS.anthropic;
@@ -277,6 +335,7 @@ function apiSection(hasGemini: boolean, hasClaude: boolean, hasOpenAi: boolean):
       class: "hint",
       text: t("s.geminiHint"),
     }),
+    h("div", { class: "hint", text: t("s.chatKeyNote") }),
     gemini.row,
     h("div", { class: "row" }, h("label", { text: t("s.geminiModel") }), geminiModel),
     gemini.feedback,

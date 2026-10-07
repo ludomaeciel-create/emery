@@ -146,6 +146,16 @@ const T: Record<string, Row> = {
     "Instale os hooks para ver suas sessões do {agent} na ilha, no VS Code, Cursor ou qualquer terminal, e ter os comandos que falham explicados.",
     "ثبّت الخطافات لترى جلسات {agent} في الجزيرة، في VS Code أو Cursor أو أي طرفية، ولتحصل على شرح للأوامر التي تفشل.",
   ],
+  "s.cliKey": ["Gemini CLI key", "Clé Gemini CLI", "Clave de Gemini CLI", "Chave do Gemini CLI", "مفتاح Gemini CLI"],
+  "s.cliKeyHint": [
+    "Its own key, separate from Emery's chat key, so each has its own free allowance. Make a second key at aistudio.google.com/apikey with \"Create API key in new project\". After saving, close and reopen your terminal (and VS Code or Cursor), then choose \"Use Gemini API Key\" in Gemini CLI.",
+    "Sa propre clé, séparée de celle du chat d'Emery, pour que chacun ait sa propre limite gratuite. Crée une deuxième clé sur aistudio.google.com/apikey avec « Create API key in new project ». Après l'enregistrement, ferme et rouvre ton terminal (et VS Code ou Cursor), puis choisis « Use Gemini API Key » dans Gemini CLI.",
+    "Su propia clave, separada de la del chat de Emery, para que cada uno tenga su propio límite gratuito. Crea una segunda clave en aistudio.google.com/apikey con «Create API key in new project». Después de guardar, cierra y vuelve a abrir la terminal (y VS Code o Cursor) y elige «Use Gemini API Key» en Gemini CLI.",
+    "Uma chave própria, separada da do chat do Emery, para cada um ter seu limite grátis. Crie uma segunda chave em aistudio.google.com/apikey com \"Create API key in new project\". Depois de salvar, feche e reabra o terminal (e o VS Code ou Cursor) e escolha \"Use Gemini API Key\" no Gemini CLI.",
+    "مفتاح خاص به، منفصل عن مفتاح دردشة Emery، ليكون لكلٍّ منهما حدّه المجاني. أنشئ مفتاحًا ثانيًا من aistudio.google.com/apikey عبر «Create API key in new project». بعد الحفظ أغلق الطرفية وأعد فتحها (وكذلك VS Code أو Cursor)، ثم اختر «Use Gemini API Key» في Gemini CLI.",
+  ],
+  "s.cliKeySaved": ["Saved for Gemini CLI. Reopen your terminal to use it.", "Enregistrée pour Gemini CLI. Rouvre ton terminal pour l'utiliser.", "Guardada para Gemini CLI. Vuelve a abrir la terminal para usarla.", "Salva para o Gemini CLI. Reabra o terminal para usar.", "حُفظ لـ Gemini CLI. أعد فتح الطرفية لاستخدامه."],
+  "s.chatKeyNote": ["This key is only for Emery's chat and voice. Gemini CLI has its own key in the Gemini CLI section above.", "Cette clé sert seulement au chat et à la voix d'Emery. Gemini CLI a sa propre clé dans la section Gemini CLI plus haut.", "Esta clave es solo para el chat y la voz de Emery. Gemini CLI tiene su propia clave en la sección Gemini CLI de arriba.", "Esta chave é só para o chat e a voz do Emery. O Gemini CLI tem a própria chave na seção Gemini CLI acima.", "هذا المفتاح لدردشة Emery وصوته فقط. لـ Gemini CLI مفتاحه الخاص في قسم Gemini CLI أعلاه."],
   "s.relay": ["Relay", "Relais", "Relé", "Relé", "المُرحِّل"],
   "s.relayMissing": [
     "emery-hook.exe is not in place yet. Restart Emery; if it still fails, build it with `cargo build -p emery-hook`.",

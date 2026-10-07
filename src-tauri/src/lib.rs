@@ -1,6 +1,7 @@
 // Emery for Windows — app wiring and the commands the island calls.
 
 mod claude;
+mod cli_key;
 mod files;
 mod fix;
 mod gemini;
@@ -200,6 +201,26 @@ fn gemini_hooks_status() -> HookStatus {
 #[tauri::command]
 fn gemini_hooks_preview(install: bool) -> Result<HookPreview, String> {
     gemini_hooks::preview(install)
+}
+
+/// Gemini CLI's own key (GEMINI_API_KEY for this Windows user).
+#[tauri::command]
+async fn gemini_cli_key_present() -> bool {
+    tauri::async_runtime::spawn_blocking(cli_key::present).await.unwrap_or(false)
+}
+
+#[tauri::command]
+async fn gemini_cli_key_set(value: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || cli_key::set(&value))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn gemini_cli_key_clear() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(cli_key::clear)
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Only ever called from an explicit click in the settings window.
@@ -541,6 +562,9 @@ pub fn run() {
             gemini_hooks_status,
             gemini_hooks_preview,
             gemini_hooks_apply,
+            gemini_cli_key_present,
+            gemini_cli_key_set,
+            gemini_cli_key_clear,
             secret_present,
             secret_set,
             secret_clear,

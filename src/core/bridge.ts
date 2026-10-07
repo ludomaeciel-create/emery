@@ -78,6 +78,10 @@ export const Bridge = {
   geminiHooksPreview: (install: boolean) => callOrThrow<HookPreview>("gemini_hooks_preview", { install }),
   geminiHooksApply: (install: boolean, fingerprint: string) =>
     callOrThrow<string>("gemini_hooks_apply", { install, fingerprint }),
+  /** Gemini CLI's own key (GEMINI_API_KEY for this Windows user). */
+  geminiCliKeyPresent: () => call<boolean>("gemini_cli_key_present"),
+  geminiCliKeySet: (value: string) => callOrThrow<void>("gemini_cli_key_set", { value }),
+  geminiCliKeyClear: () => callOrThrow<void>("gemini_cli_key_clear"),
 
   approvalDecision: (requestId: string, decision: "allow" | "deny") =>
     call<void>("approval_decision", { requestId, decision }),
