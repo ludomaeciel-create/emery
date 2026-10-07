@@ -182,6 +182,9 @@ fn read_event() -> Option<(String, String, String)> {
                 .map(str::to_string)
                 .or_else(|| e.get("message").and_then(|m| m.as_str()).map(str::to_string))
         });
+        // A shell command that ran but failed is not a tool error to Gemini
+        // CLI: it reports "Exit Code: 1" inside the tool's text instead.
+        let error = error.filter(|e| !e.trim().is_empty()).or_else(|| failed_command_output(&resp));
         if let Some(error) = error.filter(|e| !e.trim().is_empty()) {
             if !map.contains_key("error") {
                 map.insert("error".into(), serde_json::Value::String(error));
@@ -236,6 +239,59 @@ fn read_event() -> Option<(String, String, String)> {
     let mut line = payload.to_string();
     line.push('\n');
     Some((line, event, agent))
+}
+
+/// The text of a tool response: a string, or an array of `{ text }` parts.
+fn response_text(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .filter_map(|i| i.get("text").and_then(|t| t.as_str()).or_else(|| i.as_str()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// "Exit Code: N" (Gemini CLI's shell tool) or an exit_code field, when N ≠ 0:
+/// returns what the command printed, so Emery can explain the failure.
+fn failed_command_output(resp: &serde_json::Value) -> Option<String> {
+    let numeric = ["exitCode", "exit_code", "code"]
+        .iter()
+        .find_map(|k| resp.get(*k).and_then(|v| v.as_i64()));
+    let mut text = String::new();
+    for key in ["llmContent", "output", "returnDisplay", "stdout"] {
+        if let Some(v) = resp.get(key) {
+            let t = response_text(v);
+            if !t.trim().is_empty() {
+                text = t;
+                break;
+            }
+        }
+    }
+    if text.is_empty() {
+        text = response_text(resp);
+    }
+    let from_text = text.find("Exit Code:").and_then(|i| {
+        let rest = text[i + "Exit Code:".len()..].trim_start();
+        let num: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+        num.parse::<i64>().ok()
+    });
+    let code = numeric.or(from_text)?;
+    if code == 0 {
+        return None;
+    }
+    // Keep the command's own output: from "Output:" up to the summary lines.
+    let body = match text.find("Output:") {
+        Some(i) => {
+            let rest = &text[i + "Output:".len()..];
+            let end = ["\nError:", "\nExit Code:"].iter().filter_map(|m| rest.find(m)).min().unwrap_or(rest.len());
+            rest[..end].trim().to_string()
+        }
+        None => text.trim().to_string(),
+    };
+    Some(if body.is_empty() { format!("Exit code {code}") } else { format!("{body}\n(exit code {code})") })
 }
 
 /// Gemini CLI event names → the Claude Code names the island understands.
@@ -336,6 +392,17 @@ mod tests {
         assert!(prompt.contains("additionalContext"));
         assert!(fix_json("Stop", "", "allow").is_none());
         assert!(fix_json("Stop", "", r#"fix """#).is_none());
+    }
+
+    #[test]
+    fn gemini_shell_failures_are_found() {
+        let resp = serde_json::json!({ "llmContent": "Command: npm run x\nDirectory: (root)\nOutput: npm error Missing script\nError: (none)\nExit Code: 1\nSignal: (none)" });
+        let out = failed_command_output(&resp).unwrap();
+        assert!(out.contains("Missing script"));
+        assert!(out.contains("exit code 1"));
+        let ok = serde_json::json!({ "llmContent": "Output: hi\nExit Code: 0" });
+        assert!(failed_command_output(&ok).is_none());
+        assert!(failed_command_output(&serde_json::json!({ "llmContent": "file written" })).is_none());
     }
 
     #[test]
