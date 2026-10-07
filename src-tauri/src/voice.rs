@@ -88,7 +88,12 @@ If the audio is silent or unclear, use action \"answer\" and ask them to repeat 
         "generationConfig": { "responseMimeType": "application/json", "temperature": 0.2 },
     });
     let model = if model.trim().is_empty() { gemini::DEFAULT_MODEL } else { model.trim() };
-    let response = gemini::call(&key, model, &body).await?;
+    let response = match gemini::call(&key, model, &body).await {
+        Err(e) if e.starts_with(gemini::LIMIT_MESSAGE) && model != "gemini-flash-lite-latest" => {
+            gemini::call(&key, "gemini-flash-lite-latest", &body).await?
+        }
+        other => other?,
+    };
     let text = response
         .pointer("/candidates/0/content/parts/0/text")
         .and_then(Value::as_str)

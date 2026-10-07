@@ -18,6 +18,9 @@ const MAX_INLINE_TEXT: u64 = 200_000;
 /// by its start and shows it in the user's language.
 pub const LIMIT_MESSAGE: &str = "Free Gemini limit reached.";
 
+/// Fallback when the chosen model's free requests are used up.
+const LITE_MODEL: &str = "gemini-flash-lite-latest";
+
 /// An alias Google keeps pointed at its current Flash model.
 pub const DEFAULT_MODEL: &str = "gemini-flash-latest";
 
@@ -74,33 +77,30 @@ pub async fn send(
     let model = if model.trim().is_empty() { DEFAULT_MODEL } else { model.trim() };
     let contents = chat.contents.lock().unwrap().clone();
 
-    // Try with Google Search grounding first; if the model or the free tier
-    // refuses the tool, ask again without it rather than failing.
+    // Try with Google Search grounding first. Web search has its own, much
+    // smaller free quota: when it (or anything else but the key) refuses, ask
+    // again without it. If the model itself is out of free requests, fall back
+    // to the Flash-Lite model, which has a separate free allowance.
     let with_search = json!({
         "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
         "contents": contents,
         "tools": [{ "google_search": {} }],
     });
-    let response = match call(&key, model, &with_search).await {
+    let plain = json!({
+        "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
+        "contents": contents,
+    });
+    let key_problem = |e: &str| e.contains("401") || e.contains("403") || e.contains("API key");
+    let mut attempt = call(&key, model, &with_search).await;
+    if matches!(&attempt, Err(e) if !key_problem(e)) {
+        attempt = call(&key, model, &plain).await;
+    }
+    if matches!(&attempt, Err(e) if e.starts_with(LIMIT_MESSAGE)) && model != LITE_MODEL {
+        crate::log::line(format!("gemini: {model} out of free quota, trying {LITE_MODEL}"));
+        attempt = call(&key, LITE_MODEL, &plain).await;
+    }
+    let response = match attempt {
         Ok(v) => v,
-        Err(err)
-            if !err.contains("401")
-                && !err.contains("403")
-                && !err.contains("API key")
-                && !err.starts_with(LIMIT_MESSAGE) =>
-        {
-            let plain = json!({
-                "systemInstruction": { "parts": [{ "text": SYSTEM_PROMPT }] },
-                "contents": contents,
-            });
-            match call(&key, model, &plain).await {
-                Ok(v) => v,
-                Err(err2) => {
-                    chat.contents.lock().unwrap().pop();
-                    return Err(err2);
-                }
-            }
-        }
         Err(err) => {
             chat.contents.lock().unwrap().pop();
             return Err(err);
@@ -166,6 +166,9 @@ pub(crate) async fn call(key: &str, model: &str, body: &Value) -> Result<Value, 
     let status = response.status();
     let text = response.text().await.map_err(|e| e.to_string())?;
     if status.as_u16() == 429 || text.contains("RESOURCE_EXHAUSTED") {
+        // Keep Google's own words in the log: they say which quota ran out.
+        let detail: String = text.chars().take(400).collect();
+        crate::log::line(format!("gemini 429 on {model}: {}", detail.replace('\n', " ")));
         return Err(LIMIT_MESSAGE.into());
     }
     if !status.is_success() {
