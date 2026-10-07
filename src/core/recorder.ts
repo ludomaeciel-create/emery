@@ -16,7 +16,7 @@ export function isRecording(): boolean {
 }
 
 /** Starts recording; `onAutoStop` fires if the time limit ends it. */
-export async function startRecording(onAutoStop: () => void): Promise<void> {
+export async function startRecording(onAutoStop: () => void, maxSeconds = MAX_SECONDS): Promise<void> {
   stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
   });
@@ -26,7 +26,7 @@ export async function startRecording(onAutoStop: () => void): Promise<void> {
     if (e.data.size > 0) chunks.push(e.data);
   };
   recorder.start();
-  autoStop = window.setTimeout(onAutoStop, MAX_SECONDS * 1000);
+  autoStop = window.setTimeout(onAutoStop, maxSeconds * 1000);
 }
 
 /** Stops and returns the recording as base64 WAV (null if nothing was heard). */

@@ -10,8 +10,10 @@ mod hooks;
 mod integrations;
 mod island;
 mod log;
+mod mail;
 mod openai;
 mod pipe;
+mod reminders;
 mod screen;
 mod platform;
 mod secrets;
@@ -349,8 +351,77 @@ async fn voice_parse(
     now: String,
     language: String,
 ) -> Result<voice::Parsed, String> {
+    let (model, contacts) = {
+        let s = shared.settings.lock().unwrap();
+        (s.gemini_model.clone(), s.contacts.clone())
+    };
+    voice::parse(&model, audio, now, language, &contacts).await
+}
+
+/// "Shorter" / "More polite" on a draft.
+#[tauri::command]
+async fn voice_rewrite(shared: State<'_, Shared>, text: String, how: String) -> Result<String, String> {
     let model = shared.settings.lock().unwrap().gemini_model.clone();
-    voice::parse(&model, audio, now, language).await
+    voice::rewrite(&model, &text, &how).await
+}
+
+/// Dictation: recording → clean text, typed where the cursor is. Returns the text.
+#[tauri::command]
+async fn dictate(shared: State<'_, Shared>, audio: String) -> Result<String, String> {
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    let text = voice::dictate(&model, audio).await?;
+    let pasted = text.clone();
+    tauri::async_runtime::spawn_blocking(move || voice::paste(&pasted))
+        .await
+        .map_err(|e| e.to_string())??;
+    Ok(text)
+}
+
+// ── Email ─────────────────────────────────────────────────────────────────────
+
+/// Sends the email on the preview card. Only ever called by its Send button.
+#[tauri::command]
+async fn email_send(
+    shared: State<'_, Shared>,
+    to: String,
+    subject: String,
+    body: String,
+) -> Result<(), String> {
+    let (from, host) = {
+        let s = shared.settings.lock().unwrap();
+        (s.email_from.clone(), s.smtp_host.clone())
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || mail::send(&from, &host, &to, &subject, &body))
+        .await
+        .map_err(|e| e.to_string())?;
+    log::line(if result.is_ok() { "email sent" } else { "email not sent" });
+    result
+}
+
+/// True when Emery can send email itself (address, server and app password set).
+#[tauri::command]
+fn email_ready(shared: State<Shared>) -> bool {
+    let s = shared.settings.lock().unwrap();
+    !s.email_from.trim().is_empty()
+        && mail::host_for(&s.email_from, &s.smtp_host).is_some()
+        && secrets::present(mail::PASSWORD_KEY)
+}
+
+// ── Reminders ─────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+fn reminder_add(text: String, at_ms: u64) -> Result<reminders::Reminder, String> {
+    reminders::add(&text, at_ms)
+}
+
+#[tauri::command]
+fn reminder_list() -> Vec<reminders::Reminder> {
+    reminders::list()
+}
+
+#[tauri::command]
+fn reminder_remove(id: u64) {
+    reminders::remove(id);
 }
 
 /// Runs a parsed action. Drafts only: nothing is sent for you.
@@ -377,12 +448,18 @@ fn voice_open_file(path: String, reveal: bool) -> Result<(), String> {
 /// Called by the settings window before it saves a new shortcut, so a shortcut
 /// that cannot be registered is reported instead of silently doing nothing.
 #[tauri::command]
-fn set_shortcut(app: AppHandle, shared: State<Shared>, main: String, voice: String) -> Result<(), String> {
-    let (old_main, old_voice) = {
+fn set_shortcut(
+    app: AppHandle,
+    shared: State<Shared>,
+    main: String,
+    voice: String,
+    dictate: String,
+) -> Result<(), String> {
+    let old = {
         let s = shared.settings.lock().unwrap();
-        (s.shortcut.clone(), s.voice_shortcut.clone())
+        [s.shortcut.clone(), s.voice_shortcut.clone(), s.dictate_shortcut.clone()]
     };
-    shortcut::apply(&app, &main, &voice, (&old_main, &old_voice))
+    shortcut::apply(&app, [&main, &voice, &dictate], [&old[0], &old[1], &old[2]])
 }
 
 #[tauri::command]
@@ -619,6 +696,13 @@ pub fn run() {
             voice_parse,
             voice_run,
             voice_open_file,
+            voice_rewrite,
+            dictate,
+            email_send,
+            email_ready,
+            reminder_add,
+            reminder_list,
+            reminder_remove,
             gemini_hooks_status,
             gemini_hooks_preview,
             gemini_hooks_apply,
@@ -658,7 +742,11 @@ pub fn run() {
             pipe::start(handle.clone());
             integrations::start(handle.clone());
             telegram::start(handle.clone());
-            shortcut::apply_at_launch(&handle, &loaded.shortcut, &loaded.voice_shortcut);
+            reminders::start(handle.clone());
+            shortcut::apply_at_launch(
+                &handle,
+                [&loaded.shortcut, &loaded.voice_shortcut, &loaded.dictate_shortcut],
+            );
             Ok(())
         })
         .run(tauri::generate_context!())

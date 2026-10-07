@@ -414,13 +414,25 @@ function buildConfused(): ViewHost {
 
 // ── Note ──────────────────────────────────────────────────────────────────────
 
-function buildNote(): ViewHost {
+function buildNote(actions: ViewActions): ViewHost {
   const title = h("div", { class: "title" });
-  const el = h("div", { class: "view" }, card(null, h("div", { class: "stack", style: "padding:0 18px 0 98px" }, title)));
+  // A reminder stays on screen until it is acknowledged.
+  const ok = h("button", { class: "btn primary note-ok", text: t("reminder.ok") });
+  ok.addEventListener("click", () => {
+    State.noteSticky = false;
+    State.isPinned = false;
+    actions.collapse();
+  });
+  const el = h(
+    "div",
+    { class: "view" },
+    card(null, h("div", { class: "stack", style: "padding:0 18px 0 98px" }, title, ok)),
+  );
   return {
     el,
     sync() {
       title.textContent = State.noteMessage ?? "";
+      ok.style.display = State.noteSticky ? "" : "none";
     },
   };
 }
@@ -515,7 +527,7 @@ export function buildViews(
   map.set("error", buildError(actions));
   map.set("finished", buildFinished(actions));
   map.set("confused", buildConfused());
-  map.set("note", buildNote());
+  map.set("note", buildNote(actions));
   map.set("settings", buildSettings(actions));
   map.set("prompt", buildPrompt(onChatHeightChange));
   map.set("upload", buildUpload(() => actions.pickFile()));

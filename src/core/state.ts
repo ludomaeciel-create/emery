@@ -114,6 +114,23 @@ export interface Settings {
   telegramChatId: string;
   telegramApprovals: boolean;
   telegramOnlyAway: boolean;
+  /** Dictation shortcut ("" = off). */
+  dictateShortcut: string;
+  /** People Emery can write to or call by name. */
+  contacts: Contact[];
+  /** Email is sent from this address (app password in the Credential Manager). */
+  emailFrom: string;
+  /** SMTP server; "" = worked out from the address. */
+  smtpHost: string;
+}
+
+export interface Contact {
+  name: string;
+  /** Other names, comma separated ("mum, maman"). */
+  aliases: string;
+  /** With the country code. */
+  phone: string;
+  email: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -141,6 +158,10 @@ export const DEFAULT_SETTINGS: Settings = {
   telegramChatId: "",
   telegramApprovals: true,
   telegramOnlyAway: true,
+  dictateShortcut: "Ctrl+Alt+D",
+  contacts: [],
+  emailFrom: "",
+  smtpHost: "",
 };
 
 type Listener = () => void;
@@ -169,6 +190,10 @@ class AppState {
   promptContext: PromptContext | null = null;
   droppedFile: { name: string; path: string } | null = null;
   noteMessage: string | null = null;
+  /** The note stays until its OK button is pressed (reminders). */
+  noteSticky = false;
+  /** A preview card (message, email, call, event, reminder) is waiting for a click. */
+  actionCard = false;
   searchResult: SearchResult | null = null;
   chatHistory: ChatMessage[] = [];
   pendingApproval: ApprovalInfo | null = null;

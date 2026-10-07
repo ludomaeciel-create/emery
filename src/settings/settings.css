@@ -335,3 +335,26 @@ select option {
   text-align: center;
   line-height: 1.2;
 }
+
+/* Contacts and reminders */
+.contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contact-row {
+  flex-wrap: wrap;
+}
+
+.reminder-when {
+  flex: 0 0 auto;
+  min-width: 150px;
+  opacity: 0.75;
+}
+
+.reminder-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  unicode-bidi: plaintext;
+}

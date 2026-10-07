@@ -10,6 +10,7 @@ import type { ViewHost } from "./views";
 import { t, promptLanguage } from "../core/i18n";
 import { startRecording, stopRecording, cancelRecording } from "../core/recorder";
 import { MODELS, MODEL_FIELD, PROVIDERS, type Provider } from "../core/models";
+import { buildActionCard, CARD_ACTIONS, type CardAction } from "./actionCard";
 
 let nextId = 1;
 
@@ -261,6 +262,38 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     onHeightChange();
   }
 
+  // The preview card: a message, email, call, event or reminder waiting for a click.
+  const cardSlot = h("div", { class: "act-slot" });
+  function closeCard() {
+    clear(cardSlot);
+    State.actionCard = false;
+    State.isPinned = false;
+  }
+  async function showCard(action: CardAction, args: Record<string, unknown>) {
+    closeCard();
+    const card = await buildActionCard(action, args, {
+      done(message, ok) {
+        closeCard();
+        State.chatHistory.push({ id: nextId++, role: "assistant", content: message });
+        Sound.play(ok ? "send" : "blip");
+        State.notify();
+        onHeightChange();
+      },
+      failed(err) {
+        Sound.play("error");
+        return readableError(err);
+      },
+      resize: onHeightChange,
+    });
+    cardSlot.append(card);
+    State.actionCard = true;
+    // Stay open while it is being read and edited.
+    State.isPinned = true;
+    State.notify();
+    onHeightChange();
+    (card.querySelector("textarea, input") as HTMLElement | null)?.focus();
+  }
+
   // Fix it: shown under Emery's explanation of a failed agent step.
   const fixBtn = h("button", { class: "btn primary fix-btn" }) as HTMLButtonElement;
   const notNow = h("button", { class: "btn secondary", text: t("chat.notNow") });
@@ -294,7 +327,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const el = h(
     "div",
     { class: "view" },
-    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, phoneBtn, modelSelect), log, filesRow, fixRow, bar)),
+    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, phoneBtn, modelSelect), log, filesRow, cardSlot, fixRow, bar)),
   );
   (el.querySelector(".card") as HTMLElement).style.setProperty("--wash", "rgba(99,102,241,0.5)");
 
@@ -388,6 +421,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       return;
     }
     clear(filesRow);
+    closeCard();
     sending = true;
     State.stateOverride = "thinking";
     State.notify();
@@ -416,10 +450,16 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         Sound.play("send");
         return;
       }
+      if (CARD_ACTIONS.includes(parsed.action)) {
+        // Shown first, sent only on a click.
+        if (parsed.say) State.chatHistory.push({ id: nextId++, role: "assistant", content: parsed.say });
+        await showCard(parsed.action as CardAction, parsed.args ?? {});
+        Sound.play("finish");
+        return;
+      }
       const { date, time } = localDateTime(now);
       const result = await Bridge.voiceRun(parsed.action, parsed.args ?? {}, date, time);
       let reply = parsed.say;
-      if (["whatsapp", "email", "calendar"].includes(parsed.action)) reply += `\n${t("voice.draftNote")}`;
       if (result.notePath) reply += `\n${t("voice.noted", { path: result.notePath })}`;
       if (parsed.action === "find_file") {
         if (result.files.length === 0) reply = t("voice.noFiles");
@@ -492,6 +532,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         ? t("voice.listening")
         : State.chatHistory.length === 0 ? t("chat.placeholder") : t("chat.continue");
       input.disabled = sending;
+      bar.style.display = State.actionCard ? "none" : "";
 
       // The button only makes sense once Emery has answered.
       const answered = State.chatHistory.some((m) => m.role === "assistant");

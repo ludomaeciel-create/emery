@@ -4,7 +4,7 @@
 
 import "./settings.css";
 import { Bridge, onEvent, type HookPreview, type HookStatus } from "../core/bridge";
-import { DEFAULT_SETTINGS, type Settings } from "../core/state";
+import { DEFAULT_SETTINGS, type Contact, type Settings } from "../core/state";
 import { h, clear } from "../views/dom";
 import { t, setLanguage, lang, LANGS, LANG_NAMES } from "../core/i18n";
 import { MODELS as CHAT_MODELS } from "../core/models";
@@ -540,9 +540,14 @@ function accelFrom(e: KeyboardEvent): string | null {
   return [...mods, key].join("+");
 }
 
-function shortcutRow(kind: "main" | "voice"): HTMLElement {
-  const current = () => (kind === "main" ? settings.shortcut : settings.voiceShortcut) ?? "";
-  const fallback = kind === "main" ? "Ctrl+Alt+Space" : "Ctrl+Alt+V";
+type ShortcutKind = "main" | "voice" | "dictate";
+const SHORTCUT_FIELD = { main: "shortcut", voice: "voiceShortcut", dictate: "dictateShortcut" } as const;
+const SHORTCUT_DEFAULT = { main: "Ctrl+Alt+Space", voice: "Ctrl+Alt+V", dictate: "Ctrl+Alt+D" } as const;
+const SHORTCUT_LABEL = { main: "s.shortcut", voice: "s.voiceShortcut", dictate: "s.dictateShortcut" } as const;
+const SHORTCUT_HINT = { main: "s.shortcutHint", voice: "s.voiceShortcutHint", dictate: "s.dictateShortcutHint" } as const;
+
+function shortcutRow(kind: ShortcutKind): HTMLElement {
+  const current = () => settings[SHORTCUT_FIELD[kind]] ?? "";
   const box = h("input", {
     type: "text",
     readonly: "true",
@@ -551,12 +556,15 @@ function shortcutRow(kind: "main" | "voice"): HTMLElement {
   }) as HTMLInputElement;
   const feedback = h("span", { class: "hint" });
   const apply = async (accel: string) => {
-    const main = kind === "main" ? accel : settings.shortcut ?? "";
-    const voice = kind === "voice" ? accel : settings.voiceShortcut ?? "";
+    const next = {
+      shortcut: settings.shortcut ?? "",
+      voiceShortcut: settings.voiceShortcut ?? "",
+      dictateShortcut: settings.dictateShortcut ?? "",
+      [SHORTCUT_FIELD[kind]]: accel,
+    };
     try {
-      await Bridge.setShortcut(main, voice);
-      settings.shortcut = main;
-      settings.voiceShortcut = voice;
+      await Bridge.setShortcut(next.shortcut, next.voiceShortcut, next.dictateShortcut);
+      Object.assign(settings, next);
       await save();
       box.value = accel || t("s.shortcutOff");
       feedback.textContent = t("s.shortcutSaved");
@@ -584,14 +592,136 @@ function shortcutRow(kind: "main" | "voice"): HTMLElement {
     box.blur();
     void apply(accel);
   });
-  const reset = h("button", { text: t("s.shortcutReset"), onclick: () => void apply(fallback) });
+  const reset = h("button", { text: t("s.shortcutReset"), onclick: () => void apply(SHORTCUT_DEFAULT[kind]) });
   const off = h("button", { text: t("s.shortcutOff"), onclick: () => void apply("") });
   return h("div", { style: "display:flex;flex-direction:column;gap:4px" },
-    h("div", { class: "row" },
-      h("label", { text: t(kind === "main" ? "s.shortcut" : "s.voiceShortcut") }), box, reset, off),
-    h("div", { class: "row" },
-      h("span", { class: "hint", text: t(kind === "main" ? "s.shortcutHint" : "s.voiceShortcutHint") }), feedback),
+    h("div", { class: "row" }, h("label", { text: t(SHORTCUT_LABEL[kind]) }), box, reset, off),
+    h("div", { class: "row" }, h("span", { class: "hint", text: t(SHORTCUT_HINT[kind]) }), feedback),
   );
+}
+
+// ── Contacts ──────────────────────────────────────────────────────────────────
+
+function contactsSection(): HTMLElement {
+  const list = h("div", { class: "contacts" });
+  const draw = () => {
+    clear(list);
+    settings.contacts = settings.contacts ?? [];
+    settings.contacts.forEach((c, i) => {
+      const input = (key: keyof Contact, placeholder: string, width: string, type = "text") => {
+        const el = h("input", { type, value: c[key] ?? "", placeholder, spellcheck: "false", style: `width:${width}` }) as HTMLInputElement;
+        el.addEventListener("change", () => {
+          // By index: the island may have replaced the list since it was drawn.
+          const current = settings.contacts?.[i];
+          if (!current) return;
+          current[key] = el.value.trim();
+          void save();
+        });
+        return el;
+      };
+      const remove = h("button", { class: "danger", text: t("ct.remove") });
+      remove.addEventListener("click", () => {
+        settings.contacts.splice(i, 1);
+        void save();
+        draw();
+      });
+      list.append(
+        h("div", { class: "row contact-row" },
+          input("name", t("ct.name"), "110px"),
+          input("aliases", t("ct.aliases"), "150px"),
+          input("phone", t("ct.phone"), "140px", "tel"),
+          input("email", t("ct.email"), "170px", "email"),
+          remove,
+        ),
+      );
+    });
+  };
+  const add = h("button", { class: "primary", text: t("ct.add") });
+  add.addEventListener("click", () => {
+    settings.contacts = [...(settings.contacts ?? []), { name: "", aliases: "", phone: "", email: "" }];
+    draw();
+    (list.lastElementChild?.querySelector("input") as HTMLInputElement | null)?.focus();
+  });
+  draw();
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("ct.title") })),
+    h("div", { class: "hint", text: t("ct.hint") }),
+    list,
+    h("div", { class: "row" }, add),
+    h("div", { class: "hint", text: t("card.phoneHint") }),
+  );
+}
+
+// ── Email ─────────────────────────────────────────────────────────────────────
+
+function emailSection(hasPassword: boolean): HTMLElement {
+  const from = h("input", {
+    type: "email", value: settings.emailFrom ?? "", placeholder: "you@gmail.com", spellcheck: "false", style: "width:220px",
+  }) as HTMLInputElement;
+  from.addEventListener("change", () => {
+    settings.emailFrom = from.value.trim();
+    void save();
+  });
+  const server = h("input", {
+    type: "text", value: settings.smtpHost ?? "", placeholder: t("em.serverAuto"), spellcheck: "false", style: "width:220px",
+  }) as HTMLInputElement;
+  server.addEventListener("change", () => {
+    settings.smtpHost = server.value.trim();
+    void save();
+  });
+  const pass = keyRow({ key: "email-app-password", label: t("em.password"), placeholder: "abcd efgh ijkl mnop", hasKey: hasPassword });
+  const feedback = h("div", {});
+  const test = h("button", { text: t("em.test") }) as HTMLButtonElement;
+  test.addEventListener("click", async () => {
+    clear(feedback);
+    test.disabled = true;
+    try {
+      await Bridge.emailSend(settings.emailFrom, "Emery ✉️", t("em.testBody"));
+      feedback.append(h("div", { class: "notice ok", text: t("em.testOk") }));
+    } catch (err) {
+      feedback.append(h("div", { class: "notice err", text: String(err).replace(/^Error:\s*/, "") }));
+    } finally {
+      test.disabled = false;
+    }
+  });
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("em.title") })),
+    h("div", { class: "hint", text: t("em.hint") }),
+    h("div", { class: "row" }, h("label", { text: t("em.from") }), from),
+    pass.row,
+    pass.feedback,
+    h("div", { class: "row" }, h("label", { text: t("em.server") }), server, test),
+    feedback,
+  );
+}
+
+// ── Reminders ─────────────────────────────────────────────────────────────────
+
+function remindersSection(): HTMLElement {
+  const list = h("div", {});
+  const draw = async () => {
+    const items = (await Bridge.reminderList()) ?? [];
+    clear(list);
+    if (items.length === 0) {
+      list.append(h("div", { class: "hint", text: t("rm.none") }));
+      return;
+    }
+    for (const r of items) {
+      const when = new Date(r.atMs).toLocaleString(undefined, {
+        weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+      });
+      const remove = h("button", { class: "danger", text: t("ct.remove") });
+      remove.addEventListener("click", async () => {
+        await Bridge.reminderRemove(r.id);
+        void draw();
+      });
+      list.append(h("div", { class: "row" }, h("span", { class: "reminder-when", text: when }), h("span", { class: "reminder-text", text: r.text }), remove));
+    }
+  };
+  void draw();
+  // New reminders are added from the island: keep the list fresh.
+  window.setInterval(() => void draw(), 30_000);
+  return h("section", {}, h("h2", {}, h("span", { text: t("rm.title") })), list);
 }
 
 // ── Telegram ──────────────────────────────────────────────────────────────────
@@ -797,6 +927,7 @@ function generalSection(): HTMLElement {
     languageRow(),
     shortcutRow("main"),
     shortcutRow("voice"),
+    shortcutRow("dictate"),
     h("div", { class: "row" },
       h("label", { text: t("s.sound") }),
       toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }),
@@ -845,6 +976,7 @@ async function main() {
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
   const hasTelegram = (await Bridge.secretPresent("telegram-token")) ?? false;
   const hasOpenAi = (await Bridge.secretPresent("openai-api-key")) ?? false;
+  const hasMailPassword = (await Bridge.secretPresent("email-app-password")) ?? false;
 
   const keys = [
     "stripe-api-key", "github-token", "vercel-token",
@@ -861,6 +993,9 @@ async function main() {
     generalSection(),
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),
+    contactsSection(),
+    emailSection(hasMailPassword),
+    remindersSection(),
     telegramSection(hasTelegram),
     integrationsSection(present),
     h("div", {

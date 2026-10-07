@@ -11,6 +11,7 @@ pub const KNOWN_KEYS: &[&str] = &[
     "gemini-api-key",
     "openai-api-key",
     "telegram-token",
+    "email-app-password",
     "n8n-url",
     "n8n-api-key",
     "vercel-token",

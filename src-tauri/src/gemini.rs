@@ -19,7 +19,7 @@ const MAX_INLINE_TEXT: u64 = 200_000;
 pub const LIMIT_MESSAGE: &str = "Free Gemini limit reached.";
 
 /// Fallback when the chosen model's free requests are used up.
-const LITE_MODEL: &str = "gemini-flash-lite-latest";
+pub(crate) const LITE_MODEL: &str = "gemini-flash-lite-latest";
 
 /// An alias Google keeps pointed at its current Flash model.
 pub const DEFAULT_MODEL: &str = "gemini-flash-latest";

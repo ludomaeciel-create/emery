@@ -1,6 +1,7 @@
 // Global shortcuts, changeable in Settings ("" turns one off):
 //   * Ctrl+Alt+Space opens or closes Emery on the chat;
-//   * Ctrl+Alt+V opens Emery and starts listening (voice to action).
+//   * Ctrl+Alt+V opens Emery and starts listening (voice to action);
+//   * Ctrl+Alt+D dictates: speak, and the text is typed where your cursor is.
 
 use std::sync::Mutex;
 
@@ -12,9 +13,14 @@ use crate::log;
 
 pub const DEFAULT: &str = "Ctrl+Alt+Space";
 pub const DEFAULT_VOICE: &str = "Ctrl+Alt+V";
+pub const DEFAULT_DICTATE: &str = "Ctrl+Alt+D";
 
-/// Which registered shortcut means "listen".
-static VOICE: Mutex<Option<Shortcut>> = Mutex::new(None);
+/// The three shortcuts, in this order, and what each one tells the island.
+pub type Accels<'a> = [&'a str; 3];
+const WHAT: [&str; 3] = ["toggle", "voice", "dictate"];
+
+/// Each registered shortcut and the word it sends.
+static REGISTERED: Mutex<Vec<(Shortcut, &'static str)>> = Mutex::new(Vec::new());
 
 /// The plugin, with the one handler every registered shortcut shares.
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -23,8 +29,13 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
-            let is_voice = VOICE.lock().unwrap().as_ref() == Some(shortcut);
-            let what = if is_voice { "voice" } else { "toggle" };
+            let what = REGISTERED
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|(s, _)| s == shortcut)
+                .map(|(_, w)| *w)
+                .unwrap_or("toggle");
             let _ = app.emit_to(WINDOW_LABEL, "tray", what.to_string());
         })
         .build()
@@ -41,52 +52,56 @@ fn parse(accel: &str) -> Result<Option<Shortcut>, String> {
         .map_err(|e| format!("\"{accel}\" is not a shortcut Emery understands ({e})."))
 }
 
-/// Registers both shortcuts, replacing whatever Emery held. Fails when one is
-/// not a shortcut or another app owns it; the previous pair is then restored.
-pub fn apply(app: &AppHandle, main: &str, voice: &str, previous: (&str, &str)) -> Result<(), String> {
-    let result = register(app, main, voice);
+/// Registers all three, replacing whatever Emery held. Fails when one is not a
+/// shortcut or another app owns it; the previous set is then restored.
+pub fn apply(app: &AppHandle, accels: Accels, previous: Accels) -> Result<(), String> {
+    let result = register(app, accels);
     match &result {
-        Ok(()) => log::line(format!("shortcuts {main:?} / {voice:?}")),
+        Ok(()) => log::line(format!("shortcuts {accels:?}")),
         Err(err) => {
             log::line(format!("shortcut failed: {err}"));
-            let _ = register(app, previous.0, previous.1);
+            let _ = register(app, previous);
         }
     }
     result
 }
 
 /// At launch: each shortcut on its own, so one taken by another app does not
-/// take the other down with it.
-pub fn apply_at_launch(app: &AppHandle, main: &str, voice: &str) {
-    if register(app, main, voice).is_ok() {
+/// take the others down with it.
+pub fn apply_at_launch(app: &AppHandle, accels: Accels) {
+    if register(app, accels).is_ok() {
         return;
     }
-    if register(app, main, "").is_ok() {
-        log::line(format!("voice shortcut {voice:?} unavailable"));
-    } else if register(app, "", voice).is_ok() {
-        log::line(format!("shortcut {main:?} unavailable"));
-    } else {
-        log::line("no global shortcut could be registered");
+    let mut kept = ["", "", ""];
+    for i in 0..3 {
+        let mut trial = kept;
+        trial[i] = accels[i];
+        if register(app, trial).is_ok() {
+            kept = trial;
+        } else {
+            log::line(format!("shortcut {:?} unavailable", accels[i]));
+        }
     }
+    let _ = register(app, kept);
 }
 
-fn register(app: &AppHandle, main: &str, voice: &str) -> Result<(), String> {
+fn register(app: &AppHandle, accels: Accels) -> Result<(), String> {
     let gs = app.global_shortcut();
     let _ = gs.unregister_all();
-    *VOICE.lock().unwrap() = None;
-    let main_sc = parse(main)?;
-    let voice_sc = parse(voice)?;
-    if main_sc.is_some() && main_sc == voice_sc {
-        return Err("The two shortcuts must be different.".into());
+    REGISTERED.lock().unwrap().clear();
+    let mut parsed: Vec<(Shortcut, &'static str, &str)> = Vec::new();
+    for (i, accel) in accels.iter().enumerate() {
+        if let Some(s) = parse(accel)? {
+            if parsed.iter().any(|(p, _, _)| *p == s) {
+                return Err("Each shortcut must be different.".into());
+            }
+            parsed.push((s, WHAT[i], accel.trim()));
+        }
     }
-    if let Some(s) = main_sc {
-        gs.register(s)
-            .map_err(|_| format!("{} is already used by another app. Try another one.", main.trim()))?;
-    }
-    if let Some(s) = voice_sc {
+    for (s, what, accel) in parsed {
         gs.register(s.clone())
-            .map_err(|_| format!("{} is already used by another app. Try another one.", voice.trim()))?;
-        *VOICE.lock().unwrap() = Some(s);
+            .map_err(|_| format!("{accel} is already used by another app. Try another one."))?;
+        REGISTERED.lock().unwrap().push((s, what));
     }
     Ok(())
 }

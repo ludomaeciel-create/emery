@@ -59,6 +59,33 @@ pub struct Settings {
     /// Only send while nobody is using the PC.
     #[serde(default = "default_true")]
     pub telegram_only_away: bool,
+    /// Global shortcut for dictation: speak, and the text is typed where you are ("" = off).
+    #[serde(default = "default_dictate_shortcut")]
+    pub dictate_shortcut: String,
+    /// People Emery can write to or call by name ("mum", "Ana").
+    #[serde(default)]
+    pub contacts: Vec<Contact>,
+    /// The address Emery sends email from (its app password is in the Credential Manager).
+    #[serde(default)]
+    pub email_from: String,
+    /// SMTP server; empty = worked out from the address (Gmail, Yahoo, iCloud).
+    #[serde(default)]
+    pub smtp_host: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Contact {
+    pub name: String,
+    /// Other names for the same person, comma separated ("mum, maman, mom").
+    pub aliases: String,
+    /// With the country code, e.g. +33 6 12 34 56 78.
+    pub phone: String,
+    pub email: String,
+}
+
+fn default_dictate_shortcut() -> String {
+    crate::shortcut::DEFAULT_DICTATE.into()
 }
 
 fn default_shortcut() -> String {
@@ -131,6 +158,10 @@ impl Default for Settings {
             telegram_chat_id: String::new(),
             telegram_approvals: true,
             telegram_only_away: true,
+            dictate_shortcut: default_dictate_shortcut(),
+            contacts: Vec::new(),
+            email_from: String::new(),
+            smtp_host: String::new(),
         }
     }
 }

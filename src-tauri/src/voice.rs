@@ -7,9 +7,11 @@
 // action is one of a few known shapes built here — the model never gets to
 // pick a program to run or a URL scheme to open.
 //
-// Nothing is ever sent on the user's behalf: a message, an email or an event
-// opens as a filled-in draft in WhatsApp, the mail app or Google Calendar, and
-// the user presses Send or Save there.
+// Nothing is ever sent on the user's behalf without a click: a message, an
+// email, a call, an event or a reminder first shows as a card in the island,
+// and only the user's Send / Call / Add button goes further. Contacts are
+// resolved here, from Settings: the model only ever hears names, never numbers
+// or addresses, and cannot make one up.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,6 +20,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::settings::Contact;
 use crate::{gemini, platform, secrets};
 
 /// About 30 s of 16 kHz mono WAV, base64. Anything bigger is refused.
@@ -29,8 +32,10 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "youtube": find or play something on YouTube. args: {"query": "..."}
 - "music": play music. args: {"query": "..."} (song, artist or mood, e.g. "lofi")
 - "find_file": find a file on this PC. args: {"query": "words from the file name", "kind": "pdf|document|image|spreadsheet|presentation|video|audio|any"}
-- "whatsapp": write a WhatsApp message. args: {"text": "...", "phone": "digits with country code, only if spoken"}
-- "email": write an email. args: {"to": "address if spoken, else empty", "subject": "...", "body": "..."}
+- "whatsapp": write a WhatsApp message. args: {"contact": "who, as said", "text": "the message itself", "phone": "digits with country code, only if spoken"}
+- "email": write an email. args: {"contact": "who, as said", "to": "address only if spelled out", "subject": "...", "body": "the email, written properly"}
+- "call": phone someone. args: {"contact": "who, as said", "phone": "digits only if spoken"}
+- "reminder": remind the person later. args: {"text": "what to remember", "at": "YYYY-MM-DDTHH:MM"} (local time; "in 10 minutes" counts from now; a day with no time means 09:00)
 - "calendar": add an event to Google Calendar. args: {"title": "...", "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "details": "..."} (local time; if no end, one hour after start)
 - "note": take a note. args: {"text": "..."}
 - "new_doc": start a new Google Doc. args: {}
@@ -66,16 +71,97 @@ pub struct ActionResult {
     note_path: Option<String>,
 }
 
+fn gemini_key() -> Result<String, String> {
+    secrets::get("gemini-api-key")
+        .ok_or_else(|| "Voice uses your free Gemini key. Add it in Settings → AI chat.".to_string())
+}
+
+/// One Gemini call, retried on the lighter model when the free limit is hit.
+/// Returns the text of the first answer.
+async fn generate(model: &str, body: &Value) -> Result<String, String> {
+    let key = gemini_key()?;
+    let model = if model.trim().is_empty() { gemini::DEFAULT_MODEL } else { model.trim() };
+    let response = match gemini::call(&key, model, body).await {
+        Err(e) if e.starts_with(gemini::LIMIT_MESSAGE) && model != gemini::LITE_MODEL => {
+            gemini::call(&key, gemini::LITE_MODEL, body).await?
+        }
+        other => other?,
+    };
+    response
+        .pointer("/candidates/0/content/parts/0/text")
+        .and_then(Value::as_str)
+        .map(|t| t.trim().to_string())
+        .ok_or_else(|| "Emery didn't catch that. Try again.".to_string())
+}
+
+fn strip_fences(text: &str) -> &str {
+    text.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim()
+}
+
+/// Lower-case letters and digits only, for matching names.
+fn norm(s: &str) -> String {
+    s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// The contact meant by `said` ("mum", "Ana Silva", "my mom"): an exact name
+/// or alias first, then one contained in what was said.
+pub fn find_contact<'a>(contacts: &'a [Contact], said: &str) -> Option<&'a Contact> {
+    let said_n = norm(said);
+    if said_n.is_empty() {
+        return None;
+    }
+    let names = |c: &'a Contact| {
+        std::iter::once(c.name.as_str())
+            .chain(c.aliases.split(','))
+            .map(norm)
+            .filter(|n| !n.is_empty())
+            .collect::<Vec<_>>()
+    };
+    contacts
+        .iter()
+        .find(|c| names(c).iter().any(|n| *n == said_n))
+        .or_else(|| contacts.iter().find(|c| names(c).iter().any(|n| n.len() > 2 && said_n.contains(n.as_str()))))
+}
+
+/// Fills in the number or address of the contact the model named.
+fn resolve_contact(parsed: &mut Parsed, contacts: &[Contact]) {
+    let said = arg(&parsed.args, "contact").to_string();
+    let Some(c) = find_contact(contacts, &said) else { return };
+    let args = parsed.args.as_object_mut().expect("args is an object");
+    args.insert("contactName".into(), json!(c.name));
+    if !c.phone.trim().is_empty() {
+        args.insert("phone".into(), json!(c.phone.trim()));
+    }
+    if !c.email.trim().is_empty() {
+        args.insert("to".into(), json!(c.email.trim()));
+    }
+}
+
 /// Audio (WAV, base64) → transcript + action, in one Gemini call.
-pub async fn parse(model: &str, audio_b64: String, now: String, language: String) -> Result<Parsed, String> {
+pub async fn parse(
+    model: &str,
+    audio_b64: String,
+    now: String,
+    language: String,
+    contacts: &[Contact],
+) -> Result<Parsed, String> {
     if audio_b64.len() > MAX_AUDIO_B64 {
         return Err("That recording is too long. Keep it under 30 seconds.".into());
     }
-    let key = secrets::get("gemini-api-key")
-        .ok_or_else(|| "Voice uses your free Gemini key. Add it in Settings → AI chat.".to_string())?;
+    // Names only: numbers and addresses stay on this PC.
+    let known: Vec<String> = contacts
+        .iter()
+        .filter(|c| !c.name.trim().is_empty())
+        .map(|c| {
+            let aliases = c.aliases.trim();
+            if aliases.is_empty() { c.name.trim().to_string() } else { format!("{} ({aliases})", c.name.trim()) }
+        })
+        .collect();
+    let known = if known.is_empty() { "none saved".to_string() } else { known.join("; ") };
     let instructions = format!(
         "You are the voice command reader of Emery, a desktop assistant on Windows. \
 Listen to the audio. The person may speak any language. Local date and time now: {now}. \
+The person's contacts: {known}. For \"contact\", use the matching contact name when there is one. \
 {ACTIONS}\n\nReply with JSON only, no markdown: \
 {{\"transcript\": \"exactly what was said\", \"action\": \"...\", \"args\": {{...}}, \
 \"say\": \"one short sentence in {language} saying what you are doing, or the answer for action answer\"}}. \
@@ -88,23 +174,131 @@ If the audio is silent or unclear, use action \"answer\" and ask them to repeat 
         ]}],
         "generationConfig": { "responseMimeType": "application/json", "temperature": 0.2 },
     });
-    let model = if model.trim().is_empty() { gemini::DEFAULT_MODEL } else { model.trim() };
-    let response = match gemini::call(&key, model, &body).await {
-        Err(e) if e.starts_with(gemini::LIMIT_MESSAGE) && model != "gemini-flash-lite-latest" => {
-            gemini::call(&key, "gemini-flash-lite-latest", &body).await?
-        }
-        other => other?,
-    };
-    let text = response
-        .pointer("/candidates/0/content/parts/0/text")
-        .and_then(Value::as_str)
-        .ok_or("Emery didn't catch that. Try again.")?;
-    let cleaned = text.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
-    let mut parsed: Parsed = serde_json::from_str(cleaned).map_err(|_| "Emery didn't catch that. Try again.".to_string())?;
+    let text = generate(model, &body).await?;
+    let mut parsed: Parsed =
+        serde_json::from_str(strip_fences(&text)).map_err(|_| "Emery didn't catch that. Try again.".to_string())?;
     if !parsed.args.is_object() {
         parsed.args = json!({});
     }
+    resolve_contact(&mut parsed, contacts);
     Ok(parsed)
+}
+
+/// Rewrites a message: "shorter", "polite", "friendly" or "fix" (spelling only).
+pub async fn rewrite(model: &str, text: &str, how: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("There is nothing to rewrite yet.".into());
+    }
+    let ask = match how {
+        "shorter" => "Make it shorter: keep every fact, drop the padding.",
+        "polite" => "Make it more polite and warm, without making it longer than needed.",
+        "friendly" => "Make it more relaxed and friendly.",
+        _ => "Fix the spelling, grammar and punctuation only.",
+    };
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [{ "text": format!(
+            "{ask} Keep the same language and the same meaning. Reply with the new text only, \
+no quotes, no explanation.\n\n{text}"
+        ) }] }],
+        "generationConfig": { "temperature": 0.4 },
+    });
+    generate(model, &body).await
+}
+
+/// About 60 s of 16 kHz mono WAV, base64: dictation may run longer than a command.
+const MAX_DICTATION_B64: usize = 2_800_000;
+
+/// Dictation: the recording → clean written text, ready to paste. A closing
+/// instruction ("…make it shorter", "…in English") is applied, not typed.
+pub async fn dictate(model: &str, audio_b64: String) -> Result<String, String> {
+    if audio_b64.len() > MAX_DICTATION_B64 {
+        return Err("That recording is too long. Keep dictation under a minute.".into());
+    }
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [
+            { "inline_data": { "mime_type": "audio/wav", "data": audio_b64 } },
+            { "text": "Write down what this person dictates, as clean written text in the language they speak: \
+punctuation and capitals, no filler words (um, uh, euh, like), no false starts, keep their own words. \
+If they end with an instruction about the text itself (make it shorter, more polite, more formal, \
+translate it, make it a list), apply it and leave the instruction out. \
+Reply with the text only. If nothing was said, reply with nothing." },
+        ]}],
+        "generationConfig": { "temperature": 0.2 },
+    });
+    let text = generate(model, &body).await?;
+    if text.is_empty() {
+        return Err("Emery didn't hear anything.".into());
+    }
+    Ok(text)
+}
+
+/// Puts `text` on the clipboard and presses Ctrl+V in whatever window has the
+/// focus. Emery's own window never takes the focus, so that is where you were typing.
+#[cfg(windows)]
+pub fn paste(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+        VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+    };
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // The text travels as UTF-8 base64 on stdin: accents and Arabic survive,
+    // and nothing lands on a command line.
+    const SCRIPT: &str = "$b = [Console]::In.ReadLine(); \
+$t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)); Set-Clipboard -Value $t";
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", SCRIPT])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("Could not reach the clipboard: {e}"))?;
+    if let Some(mut input) = child.stdin.take() {
+        let _ = writeln!(input, "{}", crate::claude::base64_for(text.as_bytes()));
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("Windows didn't let Emery use the clipboard.".into());
+    }
+
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    // Let go of anything still held from the shortcut first: Alt held down
+    // would turn Ctrl+V into Ctrl+Alt+V, which is Emery's own voice shortcut.
+    let inputs = [
+        key(VK_MENU, true),
+        key(VK_SHIFT, true),
+        key(VK_LWIN, true),
+        key(VK_RWIN, true),
+        key(VK_CONTROL, false),
+        key(VK_V, false),
+        key(VK_V, true),
+        key(VK_CONTROL, true),
+    ];
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent as usize != inputs.len() {
+        return Err("The text is on the clipboard: press Ctrl+V to paste it.".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn paste(_text: &str) -> Result<(), String> {
+    Err("Typing the text for you works on Windows for now.".into())
 }
 
 fn arg<'a>(args: &'a Value, key: &str) -> &'a str {
@@ -154,8 +348,23 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         )),
         "music" => platform::open_url(&format!("https://music.youtube.com/search?q={}", enc(arg(args, "query")))),
         "whatsapp" => {
-            let phone: String = arg(args, "phone").chars().filter(|c| c.is_ascii_digit()).collect();
-            platform::open_url(&format!("https://wa.me/{phone}?text={}", enc(arg(args, "text"))));
+            let phone = digits(arg(args, "phone"));
+            platform::open_url(&whatsapp_link(&phone, arg(args, "text")));
+        }
+        "call" => {
+            let raw = arg(args, "phone");
+            let phone = digits(raw);
+            if phone.len() < 3 {
+                return Err("Emery needs a number to call. Add it to the contact in Settings.".into());
+            }
+            // Keep the number as written: "+33…" / "0033…" is international,
+            // "06…" is dialled as a local number by the phone.
+            let international = raw.starts_with('+') || raw.starts_with("00");
+            let phone = if raw.starts_with("00") { phone[2..].to_string() } else { phone };
+            let number = if international { format!("+{phone}") } else { phone };
+            // tel: opens Phone Link, which places the call on the paired phone
+            // (Android or iPhone).
+            platform::open_url(&format!("tel:{number}"));
         }
         "email" => {
             let to = arg(args, "to");
@@ -194,11 +403,44 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         "notion" => platform::open_url("https://www.notion.so/new"),
         "open_app" => open_app(arg(args, "app"))?,
         "find_file" => result.files = find_files(arg(args, "query"), arg(args, "kind")),
-        // Sent by the island itself (it knows the last answer).
-        "answer" | "send_to_phone" | "" => {}
+        // Handled by the island itself (it knows the last answer, and keeps reminders).
+        "answer" | "send_to_phone" | "reminder" | "" => {}
         other => return Err(format!("Emery can't do \"{other}\" yet.")),
     }
     Ok(result)
+}
+
+/// "+33 6 12-34" → "33612 34" without the spaces: digits only.
+fn digits(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_digit()).collect()
+}
+
+/// The WhatsApp app when it is installed (it opens straight on the chat),
+/// otherwise wa.me in the browser.
+fn whatsapp_link(phone: &str, text: &str) -> String {
+    if whatsapp_app_installed() {
+        let to = if phone.is_empty() { String::new() } else { format!("phone={phone}&") };
+        format!("whatsapp://send?{to}text={}", enc(text))
+    } else {
+        format!("https://wa.me/{phone}?text={}", enc(text))
+    }
+}
+
+#[cfg(windows)]
+fn whatsapp_app_installed() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    Command::new("reg.exe")
+        .args(["query", r"HKCR\whatsapp"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn whatsapp_app_installed() -> bool {
+    false
 }
 
 /// Only these apps, started by fixed names: the model never names a program.

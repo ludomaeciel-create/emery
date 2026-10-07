@@ -114,7 +114,8 @@ export const Bridge = {
 
   // ── Shortcut ──────────────────────────────────────────────────────────────
   /** Registers the global shortcut; throws with a readable reason if it can't. */
-  setShortcut: (main: string, voice: string) => callOrThrow<void>("set_shortcut", { main, voice }),
+  setShortcut: (main: string, voice: string, dictate: string) =>
+    callOrThrow<void>("set_shortcut", { main, voice, dictate }),
 
   // ── Telegram ──────────────────────────────────────────────────────────────
   telegramFindChat: () => callOrThrow<{ id: string; name: string }>("telegram_find_chat"),
@@ -135,6 +136,21 @@ export const Bridge = {
   voiceRun: (action: string, args: Record<string, unknown>, date: string, time: string) =>
     callOrThrow<VoiceResult>("voice_run", { action, args, date, time }),
   voiceOpenFile: (path: string, reveal: boolean) => callOrThrow<void>("voice_open_file", { path, reveal }),
+  /** "shorter" | "polite" | "friendly" | "fix" */
+  voiceRewrite: (text: string, how: string) => callOrThrow<string>("voice_rewrite", { text, how }),
+  /** Recording → clean text, pasted where the cursor is. Returns the text. */
+  dictate: (audio: string) => callOrThrow<string>("dictate", { audio }),
+
+  // ── Email ─────────────────────────────────────────────────────────────────
+  /** Only ever called by the Send button on the preview card. */
+  emailSend: (to: string, subject: string, body: string) =>
+    callOrThrow<void>("email_send", { to, subject, body }),
+  emailReady: () => call<boolean>("email_ready"),
+
+  // ── Reminders ─────────────────────────────────────────────────────────────
+  reminderAdd: (text: string, atMs: number) => callOrThrow<Reminder>("reminder_add", { text, atMs }),
+  reminderList: () => call<Reminder[]>("reminder_list"),
+  reminderRemove: (id: number) => call<void>("reminder_remove", { id }),
 
   // ── Integrations ──────────────────────────────────────────────────────────
   refreshIntegration: (id: string) => call<void>("refresh_integration", { id }),
@@ -144,6 +160,12 @@ export const Bridge = {
   /** Tray → Pause. Stops the integration pollers, not just the island. */
   setPaused: (paused: boolean) => call<void>("set_paused", { paused }),
 };
+
+export interface Reminder {
+  id: number;
+  text: string;
+  atMs: number;
+}
 
 export interface VoiceParsed {
   transcript: string;

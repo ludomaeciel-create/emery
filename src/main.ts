@@ -12,6 +12,7 @@ import { setPalette } from "./pal/octopus";
 import { setOutfit } from "./pal/outfits";
 import { listenNow } from "./views/chat";
 import { registerPhone } from "./island/phone";
+import { toggleDictation } from "./island/dictation";
 
 async function main() {
   const root = document.getElementById("root");
@@ -62,6 +63,10 @@ async function main() {
         if (State.mode !== "expanded" || State.view !== "prompt") island.alert("prompt");
         window.setTimeout(listenNow, 150);
         break;
+      case "dictate":
+        setPaused(false);
+        void toggleDictation(island);
+        break;
       case "toggle":
         // The global shortcut: open on the chat, ready to type; again to close.
         // An approval card stays put — it is waiting for an answer.
@@ -81,6 +86,23 @@ async function main() {
   });
 
   await onEvent<null>("screen-changed", () => void Bridge.reposition());
+
+  // A reminder came due: it stays on screen until "Got it".
+  const showReminder = (text: string) => {
+    // Never cover a permission card: try again once it has been answered.
+    if (State.pendingApproval) {
+      window.setTimeout(() => showReminder(text), 20_000);
+      return;
+    }
+    setPaused(false);
+    State.noteMessage = `⏰ ${text}`;
+    State.noteSticky = true;
+    State.isPinned = true;
+    island.alert("note");
+    Sound.play("approve");
+    State.notify();
+  };
+  await onEvent<{ text: string }>("reminder", ({ text }) => showReminder(text));
 
   // The settings window writes preferences; apply them here without a restart.
   await onEvent<Settings>("settings-changed", (s) => {
