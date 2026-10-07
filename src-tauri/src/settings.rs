@@ -71,6 +71,21 @@ pub struct Settings {
     /// SMTP server; empty = worked out from the address (Gmail, Yahoo, iCloud).
     #[serde(default)]
     pub smtp_host: String,
+    /// Coding alerts on Telegram ("alerts off" from the phone turns them off).
+    #[serde(default = "default_true")]
+    pub telegram_alerts: bool,
+    /// Read WhatsApp for Windows' notifications (needs Windows' permission).
+    #[serde(default)]
+    pub watch_whatsapp: bool,
+    /// Show a new WhatsApp message on the island.
+    #[serde(default = "default_true")]
+    pub messages_on_screen: bool,
+    /// Send it to Telegram when you're away from the PC.
+    #[serde(default = "default_true")]
+    pub messages_to_telegram: bool,
+    /// Press Enter in WhatsApp after writing a reply (off: you send it yourself).
+    #[serde(default)]
+    pub send_right_away: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -162,6 +177,11 @@ impl Default for Settings {
             contacts: Vec::new(),
             email_from: String::new(),
             smtp_host: String::new(),
+            telegram_alerts: true,
+            watch_whatsapp: false,
+            messages_on_screen: true,
+            messages_to_telegram: true,
+            send_right_away: false,
         }
     }
 }

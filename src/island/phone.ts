@@ -11,6 +11,13 @@ import { Bridge, onEvent } from "../core/bridge";
 import { State } from "../core/state";
 import { t, tMaybe, promptLanguage } from "../core/i18n";
 
+/** "reply to Mum: I'll be late" (any of the five languages). */
+const REPLY_NAMED =
+  /^\s*(?:reply|answer|r[ée]ponds?|r[ée]pondre|responde|responder|رد)\s+(?:to\s+|à\s+|a\s+|على\s+)?([^:：\n]{1,40}?)\s*[:：]\s*([\s\S]+)$/i;
+/** "reply: I'll be late" → the last WhatsApp message. */
+const REPLY_LAST = /^\s*(?:reply|answer|r[ée]ponds?|r[ée]pondre|responde|responder|رد)\s*[:：]\s*([\s\S]+)$/i;
+const ALERTS = /^\s*\/?(?:alerts?|alertes?|alertas?|تنبيهات)\s+(on|off|away|absent|ausente|fora)\s*$/i;
+
 const NOTE = /^\s*(?:\/note|note|nota|notes|ملاحظة)\s*[:：\-]?\s+([\s\S]+)$/i;
 
 function agentName(id: string): string {
@@ -44,9 +51,52 @@ function localDateTime(d: Date) {
   };
 }
 
-async function handle(text: string): Promise<string> {
+/** Answers a WhatsApp message from the phone, and says what happened. */
+async function answerWhatsapp(from: string, incoming: string, instruction: string): Promise<string> {
+  const result = await Bridge.messageReply(from, incoming, instruction, null);
+  return result.status === "sent"
+    ? t("msg.sent", { to: result.to, text: result.text })
+    : t("msg.writtenAway", { to: result.to, text: result.text });
+}
+
+function setAlerts(mode: string): string {
+  const s = State.settings;
+  if (mode === "off") {
+    s.telegramAlerts = false;
+  } else if (mode === "on") {
+    s.telegramAlerts = true;
+    s.telegramOnlyAway = false;
+  } else {
+    s.telegramAlerts = true;
+    s.telegramOnlyAway = true;
+  }
+  void Bridge.saveSettings(s);
+  return t(mode === "off" ? "alerts.off" : mode === "on" ? "alerts.on" : "alerts.away");
+}
+
+async function handle(text: string, replyTo?: { from: string; text: string } | null): Promise<string> {
+  // Telegram's Reply on a forwarded WhatsApp message: that's the answer.
+  if (replyTo) return answerWhatsapp(replyTo.from, replyTo.text, text);
+  const alerts = text.match(ALERTS);
+  if (alerts) {
+    const word = alerts[1].toLowerCase();
+    return setAlerts(word === "on" ? "on" : word === "off" ? "off" : "away");
+  }
+  const last = text.match(REPLY_LAST);
+  if (last) {
+    const msg = State.lastIncoming;
+    if (!msg) return t("msg.noLast");
+    return answerWhatsapp(msg.from, msg.text, last[1].trim());
+  }
+  const named = text.match(REPLY_NAMED);
+  if (named) {
+    const who = named[1].trim();
+    const msg = State.lastIncoming;
+    const incoming = msg && msg.from.toLowerCase().includes(who.toLowerCase()) ? msg.text : "";
+    return answerWhatsapp(who, incoming, named[2].trim());
+  }
   const lower = text.trim().toLowerCase();
-  if (["/start", "/help", "help", "aide", "ayuda", "ajuda"].includes(lower)) return t("phone.help");
+  if (["/start", "/help", "help", "aide", "ayuda", "ajuda"].includes(lower)) return `${t("phone.help")}\n${t("phone.helpMore")}`;
   if (["/status", "status", "statut", "estado"].includes(lower)) return statusText();
   if (lower === "/new") {
     await Bridge.telegramAsk("", true);
@@ -66,10 +116,10 @@ async function handle(text: string): Promise<string> {
 }
 
 export function registerPhone() {
-  void onEvent<{ text: string }>("telegram-message", async ({ text }) => {
+  void onEvent<{ text: string; replyTo?: { from: string; text: string } | null }>("telegram-message", async ({ text, replyTo }) => {
     let answer: string;
     try {
-      answer = await handle(text);
+      answer = await handle(text, replyTo);
     } catch (err) {
       const msg = String(err).replace(/^Error:\s*/, "");
       answer = `⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg}`;

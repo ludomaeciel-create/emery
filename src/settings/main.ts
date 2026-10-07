@@ -695,6 +695,55 @@ function emailSection(hasPassword: boolean): HTMLElement {
   );
 }
 
+// ── WhatsApp messages ─────────────────────────────────────────────────────────
+
+function whatsappSection(): HTMLElement {
+  const state = h("div", {});
+  const showAccess = (status: string | null) => {
+    clear(state);
+    if (!status) return;
+    const ok = status === "allowed";
+    const text = ok ? t("wa.allowed") : status === "unsupported" ? t("wa.unsupported") : t("wa.blocked");
+    state.append(h("div", { class: `notice ${ok ? "ok" : "err"}`, text }));
+  };
+  const allow = h("button", { text: t("wa.allow") }) as HTMLButtonElement;
+  allow.addEventListener("click", async () => {
+    // Opens Windows' notification settings too when access is still off.
+    showAccess((await Bridge.messagesAccess(true)) ?? "unsupported");
+  });
+  if (settings.watchWhatsapp) void Bridge.messagesAccess(false).then(showAccess);
+
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("wa.title") })),
+    h("div", { class: "hint", text: t("wa.hint") }),
+    h("div", { class: "row" },
+      h("label", { text: t("wa.watch") }),
+      toggle(settings.watchWhatsapp, async (v) => {
+        settings.watchWhatsapp = v;
+        await save();
+        if (v) showAccess((await Bridge.messagesAccess(true)) ?? "unsupported");
+        else showAccess(null);
+      }),
+      allow,
+    ),
+    state,
+    h("div", { class: "row" },
+      h("label", { text: t("wa.onScreen") }),
+      toggle(settings.messagesOnScreen, (v) => { settings.messagesOnScreen = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("wa.toPhone") }),
+      toggle(settings.messagesToTelegram, (v) => { settings.messagesToTelegram = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("wa.rightAway") }),
+      toggle(settings.sendRightAway, (v) => { settings.sendRightAway = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: t("wa.rightAwayHint") }),
+    h("div", { class: "hint", text: t("wa.contactsHint") }),
+  );
+}
+
 // ── Reminders ─────────────────────────────────────────────────────────────────
 
 function remindersSection(): HTMLElement {
@@ -779,6 +828,10 @@ function telegramSection(hasToken: boolean): HTMLElement {
     h("div", { class: "row" },
       h("label", { text: t("tg.enabled") }),
       toggle(settings.telegramEnabled, (v) => { settings.telegramEnabled = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("tg.alerts") }),
+      toggle(settings.telegramAlerts, (v) => { settings.telegramAlerts = v; void save(); }),
     ),
     h("div", { class: "row" },
       h("label", { text: t("tg.approve") }),
@@ -994,6 +1047,7 @@ async function main() {
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),
     contactsSection(),
+    whatsappSection(),
     emailSection(hasMailPassword),
     remindersSection(),
     telegramSection(hasTelegram),

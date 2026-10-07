@@ -11,6 +11,7 @@ mod integrations;
 mod island;
 mod log;
 mod mail;
+mod messages;
 mod openai;
 mod pipe;
 mod reminders;
@@ -377,6 +378,33 @@ async fn dictate(shared: State<'_, Shared>, audio: String) -> Result<String, Str
     Ok(text)
 }
 
+// ── WhatsApp messages ─────────────────────────────────────────────────────────
+
+/// Whether Windows lets Emery read notifications; `request` asks for it.
+#[tauri::command]
+async fn messages_access(request: bool) -> String {
+    let status = tauri::async_runtime::spawn_blocking(move || messages::access(request))
+        .await
+        .unwrap_or_else(|_| "unsupported".into());
+    // Windows only asks some apps itself: open the page where it's switched on.
+    if request && status != "allowed" && status != "unsupported" {
+        platform::open_url("ms-settings:privacy-notifications");
+    }
+    status
+}
+
+/// Answers a WhatsApp message: from typed words (`instruction`) or a recording (`audio`).
+#[tauri::command]
+async fn message_reply(
+    app: AppHandle,
+    from: String,
+    incoming: String,
+    instruction: Option<String>,
+    audio: Option<String>,
+) -> Result<messages::ReplyResult, String> {
+    messages::reply(&app, &from, &incoming, instruction, audio).await
+}
+
 // ── Email ─────────────────────────────────────────────────────────────────────
 
 /// Sends the email on the preview card. Only ever called by its Send button.
@@ -699,6 +727,8 @@ pub fn run() {
             voice_rewrite,
             dictate,
             email_send,
+            messages_access,
+            message_reply,
             email_ready,
             reminder_add,
             reminder_list,
@@ -743,6 +773,7 @@ pub fn run() {
             integrations::start(handle.clone());
             telegram::start(handle.clone());
             reminders::start(handle.clone());
+            messages::start(handle.clone());
             shortcut::apply_at_launch(
                 &handle,
                 [&loaded.shortcut, &loaded.voice_shortcut, &loaded.dictate_shortcut],

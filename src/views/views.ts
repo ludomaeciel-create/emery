@@ -9,6 +9,7 @@ import { State, type AgentTask } from "../core/state";
 import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
+import { buildMessage } from "./message";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { t } from "../core/i18n";
 import { renderIntegrationCard, type IntegrationCardHooks } from "./integrations";
@@ -528,6 +529,7 @@ export function buildViews(
   map.set("finished", buildFinished(actions));
   map.set("confused", buildConfused());
   map.set("note", buildNote(actions));
+  map.set("message", buildMessage({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("settings", buildSettings(actions));
   map.set("prompt", buildPrompt(onChatHeightChange));
   map.set("upload", buildUpload(() => actions.pickFile()));

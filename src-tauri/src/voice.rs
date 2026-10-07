@@ -78,7 +78,7 @@ fn gemini_key() -> Result<String, String> {
 
 /// One Gemini call, retried on the lighter model when the free limit is hit.
 /// Returns the text of the first answer.
-async fn generate(model: &str, body: &Value) -> Result<String, String> {
+pub(crate) async fn generate(model: &str, body: &Value) -> Result<String, String> {
     let key = gemini_key()?;
     let model = if model.trim().is_empty() { gemini::DEFAULT_MODEL } else { model.trim() };
     let response = match gemini::call(&key, model, body).await {

@@ -1687,3 +1687,58 @@ input[type="range"]::-webkit-slider-thumb {
   margin-top: 8px;
   align-self: flex-start;
 }
+
+/* ── WhatsApp message on the island ─────────────────────────────────────── */
+
+.msg-stack {
+  padding: 0 18px 0 98px;
+  gap: 6px;
+}
+
+.msg-title {
+  unicode-bidi: plaintext;
+}
+
+.msg-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  unicode-bidi: plaintext;
+  user-select: text;
+}
+
+.msg-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  min-width: 0;
+}
+
+.msg-row .btn {
+  padding: 5px 12px;
+  flex: 0 0 auto;
+}
+
+.msg-row .btn.rec {
+  background: #f4505e;
+  color: #fff;
+  animation: mic-pulse 1.1s ease-in-out infinite;
+}
+
+.msg-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: 400 11.5px var(--font);
+  color: #8fd5a6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  unicode-bidi: plaintext;
+}
+
+.msg-status.err {
+  color: #ff8a8a;
+}

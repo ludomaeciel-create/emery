@@ -111,7 +111,7 @@ pub fn start(app: AppHandle) {
             for r in due {
                 log::line("reminder due");
                 let _ = app.emit_to(WINDOW_LABEL, "reminder", Due { text: r.text.clone() });
-                telegram::notify(&app, format!("⏰ {}", r.text));
+                telegram::notify_personal(&app, format!("⏰ {}", r.text));
             }
         }
     });

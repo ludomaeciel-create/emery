@@ -122,6 +122,22 @@ export interface Settings {
   emailFrom: string;
   /** SMTP server; "" = worked out from the address. */
   smtpHost: string;
+  /** Coding alerts on Telegram. */
+  telegramAlerts: boolean;
+  /** Read WhatsApp for Windows' notifications. */
+  watchWhatsapp: boolean;
+  messagesOnScreen: boolean;
+  messagesToTelegram: boolean;
+  /** Press Enter after writing a WhatsApp reply. */
+  sendRightAway: boolean;
+}
+
+/** A message noticed in WhatsApp for Windows' notifications. */
+export interface IncomingMessage {
+  app: string;
+  from: string;
+  text: string;
+  away: boolean;
 }
 
 export interface Contact {
@@ -162,6 +178,11 @@ export const DEFAULT_SETTINGS: Settings = {
   contacts: [],
   emailFrom: "",
   smtpHost: "",
+  telegramAlerts: true,
+  watchWhatsapp: false,
+  messagesOnScreen: true,
+  messagesToTelegram: true,
+  sendRightAway: false,
 };
 
 type Listener = () => void;
@@ -194,6 +215,9 @@ class AppState {
   noteSticky = false;
   /** A preview card (message, email, call, event, reminder) is waiting for a click. */
   actionCard = false;
+  /** The WhatsApp message on the island, and the last one seen (for "reply: …"). */
+  incoming: IncomingMessage | null = null;
+  lastIncoming: IncomingMessage | null = null;
   searchResult: SearchResult | null = null;
   chatHistory: ChatMessage[] = [];
   pendingApproval: ApprovalInfo | null = null;

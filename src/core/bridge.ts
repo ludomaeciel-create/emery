@@ -141,6 +141,15 @@ export const Bridge = {
   /** Recording → clean text, pasted where the cursor is. Returns the text. */
   dictate: (audio: string) => callOrThrow<string>("dictate", { audio }),
 
+  // ── WhatsApp messages ─────────────────────────────────────────────────────
+  /** "allowed" | "denied" | "unspecified" | "unsupported"; `request` asks Windows. */
+  messagesAccess: (request: boolean) => call<string>("messages_access", { request }),
+  /** Writes the reply in WhatsApp (and sends it when "Send right away" is on). */
+  messageReply: (from: string, incoming: string, instruction: string | null, audio: string | null) =>
+    callOrThrow<{ text: string; to: string; status: "sent" | "written" }>("message_reply", {
+      from, incoming, instruction, audio,
+    }),
+
   // ── Email ─────────────────────────────────────────────────────────────────
   /** Only ever called by the Send button on the preview card. */
   emailSend: (to: string, subject: string, body: string) =>
