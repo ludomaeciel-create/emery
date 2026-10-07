@@ -1,6 +1,4 @@
-// Island views — DOM ports of IslandViewContent.swift. Paddings, font sizes,
-// colours and wording are copied from the Swift views so both platforms read
-// identically.
+// Island views: every card the island can show.
 
 import { h, svg, clear, dot } from "./dom";
 import { ICONS } from "./icons";

@@ -219,7 +219,7 @@ fn read_event() -> Option<(String, String, String)> {
         }
     }
 
-    // Which terminal the session runs in. Unlike macOS, Emery here accepts
+    // Which terminal the session runs in. Emery accepts
     // events from every terminal, so this is context only — never a filter.
     for (key, var) in [
         ("term_program", "TERM_PROGRAM"),

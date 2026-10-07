@@ -1,5 +1,5 @@
 // Emery's character engine: state, tweens, emotes and particles, adapted from
-// Coucou's BotEngine (MIT). The drawing is Emery's octopus (see ./octopus.ts).
+// The drawing is Emery's octopus (see ./octopus.ts).
 
 import { Ease, lerp, type EaseFn } from "../core/anim";
 import { Sound } from "../core/sound";

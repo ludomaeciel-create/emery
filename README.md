@@ -4,8 +4,7 @@ A free pal that lives at the top of your Windows screen. Emery the octopus
 watches your coding agents, lets you approve what they want to run, explains
 what they did, and — soon — handles everyday tasks by voice.
 
-> Status: early development. Built on [Coucou](https://github.com/Louis-CFM/coucou)
-> (MIT) by Louis Raillé. Emery has its own name, character, icon and sounds.
+> Version 2.0 — in development.
 
 ## Run it on your PC (development build)
 
@@ -56,9 +55,8 @@ you confirm. If Emery is closed, Claude Code keeps working as normal.
 - `npm run icons` — redraw the app icon
 - `npm run sounds` — regenerate the sound effects
 
-## Credits and licence
+## Licence
 
-Code: MIT, see [LICENSE](LICENSE). Emery keeps Coucou's copyright notice as
-the MIT licence requires. The Coucou and Mochi names, character, icon, sounds
-and media belong to Louis Raillé and are **not** used here: Emery's octopus,
-icon and sounds are drawn and synthesised in this repository.
+MIT, see [LICENSE](LICENSE). Third-party notices are in
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Emery's octopus, icon and
+sounds are drawn and synthesised in this repository.

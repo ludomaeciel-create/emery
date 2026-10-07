@@ -1,6 +1,5 @@
-// Claude Code hook events → island state.
-// Port of HookServer.processEvent / processPermissionRequest from the macOS app.
-// Difference from macOS: no terminal filter. On Windows the hook fires from any
+// Agent hook events and permission requests → island state.
+// No terminal filter: on Windows the hook fires from any
 // terminal (Windows Terminal, VS Code, PowerShell…) and all of them are handled.
 
 import { Bridge, onEvent } from "../core/bridge";
@@ -73,7 +72,7 @@ function explainFailure(island: Island, agent: string, payload: HookPayload) {
   void askFresh(query, shown, () => island.alert("prompt"), target);
 }
 
-/** Same rule as HookServer.validateAgent on macOS. "claude" is reserved. */
+/** Which agent names are accepted. "claude" is reserved. */
 function validateAgent(raw: string | undefined): string | null {
   if (!raw || raw.length > 24 || raw === "claude") return null;
   if (!/^[a-z0-9-]+$/.test(raw)) return null;
@@ -91,9 +90,6 @@ function agentColor(name: string): string {
 }
 
 const PROJECT_ALIASES: Record<string, string> = {
-  "notch-buddy": "Notch Buddy",
-  notchbuddy: "Notch Buddy",
-  notch_buddy: "Notch Buddy",
 };
 
 function aliasProjectName(name: string): string {

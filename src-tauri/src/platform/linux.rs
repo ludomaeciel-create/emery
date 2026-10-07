@@ -238,7 +238,7 @@ pub fn make_non_activating(win: &WebviewWindow) {
         // Top edge only: the compositor centres the surface horizontally.
         layer::gtk_layer_set_anchor(ptr, layer::EDGE_TOP, 1);
         // -1: sit right against the screen edge, over any top panel, the way
-        // the Mac island sits in the notch.
+        // the island sits at the top edge.
         layer::gtk_layer_set_exclusive_zone(ptr, -1);
         layer::gtk_layer_set_keyboard_mode(ptr, layer::KEYBOARD_NONE);
     }

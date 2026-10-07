@@ -1,0 +1,57 @@
+# Before launch: test everything
+
+Tick each line once it works on a real PC. Anything that fails: screenshot it
+and send it with what you did.
+
+## Already confirmed working
+- [x] Emery builds and starts, always on top
+- [x] Gemini chat, "Look at my screen"
+- [x] Gemini CLI hooks, and the CLI running on Flash-Lite
+- [x] Dropping a picture; "click to choose a file"
+- [x] Telegram both ways (status, questions, notes)
+
+## Coding helper
+- [ ] Claude Code hooks: Settings → Install hooks, then run Claude Code (dot turns green)
+- [ ] An agent command fails → Emery explains the error
+- [ ] "Fix it" sends the fix back to Claude Code and to Gemini CLI
+- [ ] Allow / Deny a permission on the island, and from Telegram
+- [ ] Gemini CLI key box in Settings (separate key from the chat)
+- [ ] Dropping a PDF from File Explorer (known problem — click to choose works)
+
+## Voice and shortcuts
+- [ ] Ctrl+Alt+Space opens and closes the chat
+- [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"
+- [ ] Ctrl+Alt+D dictation: types where the cursor is; "… make it shorter" at the end
+- [ ] Changing a shortcut in Settings
+
+## Everyday actions (preview card first)
+- [ ] Contacts: add Mum with phone (+country code) and email
+- [ ] "Write to Mum that I'm late" → card → Shorter / More polite → Open in WhatsApp
+- [ ] Email: Settings → Email (Gmail app password) → "Send me a test"
+- [ ] "Email Ana that …" → Send (real send) and "Open in mail app"
+- [ ] "Call Ana" → Phone Link places the call (Android, then iPhone)
+- [ ] "Add dentist Friday at 3" → Google Calendar opens filled in
+- [ ] "Remind me in 2 minutes to drink water" → shows on Emery, "Got it" closes it
+- [ ] Reminder while away → arrives on Telegram
+
+## WhatsApp messages
+- [ ] Settings → WhatsApp messages → Watch + Allow in Windows (biggest unknown)
+- [ ] A message from Mum shows on Emery while working in VS Code
+- [ ] 🎤 Reply (or Ctrl+Alt+V) with "Send right away" OFF → written, you press Enter
+- [ ] Same with "Send right away" ON → sent, "✓ Sent to Mum"
+- [ ] Away from the PC → message arrives on Telegram → Telegram "Reply" answers it
+- [ ] "reply to Mum: …" and "reply: …" from Telegram
+- [ ] Telegram "alerts on / away / off"
+
+## Look and feel
+- [ ] The 5 languages (Settings → Language), Arabic right-to-left
+- [ ] Wardrobe: colours and outfits, "auto" by season
+- [ ] Goalkeeper catch when dropping a file
+- [ ] OpenAI as chat provider (needs an OpenAI key)
+- [ ] Notion pill (Integrations → Notion, page shared with the integration)
+
+## Still to build before launch
+- [ ] Installer, auto-update, welcome screen
+- [ ] Reddit (after the questions about how clients use it)
+- [ ] Danger guard, error journal, voice auto-stop
+- [ ] Emery Plus (paid tier through our own server — never ship our API keys)

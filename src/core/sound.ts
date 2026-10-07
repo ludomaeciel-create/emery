@@ -1,4 +1,4 @@
-// SoundEngine — adapted from Coucou's SoundEngine (MIT).
+// Sound engine: plays Emery's sound effects (see /sounds).
 // Emery's 28 WAVs are synthesised by scripts/gen-sounds.mjs (see SOUNDS_DIR in
 // vite.config.ts); they are served at /sounds/<name>.wav. Default volume 0.12, slider range 0–0.2,
 // exactly like the Mac player, and several sounds may overlap.
