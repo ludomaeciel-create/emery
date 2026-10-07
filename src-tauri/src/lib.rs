@@ -432,6 +432,14 @@ async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored
         .map_err(|e| e.to_string())?
 }
 
+/// The agent's last changes as a diff, for "What just happened?".
+#[tauri::command]
+async fn snapshot_patch(cwd: String, id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || snapshots::patch(&cwd, &id, 12_000))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn snapshot_list() -> Vec<snapshots::Snapshot> {
     tauri::async_runtime::spawn_blocking(|| snapshots::list(12)).await.unwrap_or_default()
@@ -763,6 +771,7 @@ pub fn run() {
             guard_allow_once,
             snapshot_restore,
             snapshot_list,
+            snapshot_patch,
             messages_access,
             message_reply,
             email_ready,

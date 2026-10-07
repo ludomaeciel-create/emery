@@ -179,6 +179,33 @@ impl Store {
         }
         Ok(changes)
     }
+
+    /// The changes since snapshot `id` as a unified diff (for "What just happened?").
+    fn patch(&self, id: &str) -> Result<String, String> {
+        self.run(&["add", "--all", "--ignore-errors", "."]);
+        let now = self.run(&["write-tree"]).ok_or("Emery couldn't read the project files.")?;
+        self.run(&["diff-tree", "-r", "-p", "--no-color", "--no-ext-diff", "--unified=2", "--no-renames", id, now.trim()])
+            .ok_or_else(|| "That snapshot is gone.".to_string())
+    }
+}
+
+/// What changed since snapshot `id`, as a diff cut to `max` bytes.
+pub fn patch(cwd: &str, id: &str, max: usize) -> Result<String, String> {
+    if id.len() < 7 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("That snapshot is gone.".into());
+    }
+    let _busy = BUSY.lock().unwrap();
+    let store = Store::open(&root(), cwd)?;
+    let mut text = store.patch(id)?;
+    if text.len() > max {
+        let mut end = max;
+        while end > 0 && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text.push_str("\n… (cut: the change is longer)");
+    }
+    Ok(text)
 }
 
 fn root() -> PathBuf {

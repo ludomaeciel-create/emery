@@ -8,7 +8,8 @@ import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
 import { buildMessage } from "./message";
-import { buildGuard, buildUndoRow } from "./safety";
+import { buildGuard, buildStuck, buildUndoRow } from "./safety";
+import { explainTurn, hasTurn } from "../island/coach";
 import { meterLine } from "../island/hooks";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { t } from "../core/i18n";
@@ -394,9 +395,12 @@ function buildFinished(actions: ViewActions): ViewHost {
   const who = h("div");
   const title = h("div", { class: "title" });
   const undo = buildUndoRow(() => State.notify());
+  // "What just happened?": the turn explained at the student's level.
+  const explain = h("button", { class: "btn primary", text: t("recap.button") }) as HTMLButtonElement;
+  explain.addEventListener("click", () => void explainTurn(State.focusTask?.id));
   const row = h("div", { class: "actions" },
-    btn(t("btn.openTerminal"), "primary", () => actions.openTerminal()),
-    btn(t("btn.ok"), "secondary", () => actions.collapse()),
+    explain,
+    btn(t("btn.openTerminal"), "secondary", () => actions.openTerminal()),
     undo.el,
   );
   const el = h("div", { class: "view" }, card("green", stack(116, 16, who, title, row)));
@@ -404,6 +408,7 @@ function buildFinished(actions: ViewActions): ViewHost {
     el,
     sync() {
       undo.sync();
+      explain.style.display = hasTurn(State.focusTask?.id) ? "" : "none";
       clear(who);
       who.append(agentWho(State.focusTask, t("finished.who", { agent: agentName(State.focusTask) })));
       title.textContent = State.focusTask?.steps.at(-1) ?? t("finished.default");
@@ -539,6 +544,7 @@ export function buildViews(
   map.set("finished", buildFinished(actions));
   map.set("confused", buildConfused());
   map.set("note", buildNote(actions));
+  map.set("stuck", buildStuck({ collapse: () => actions.collapse() }));
   map.set("guard", buildGuard({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("message", buildMessage({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("settings", buildSettings(actions));

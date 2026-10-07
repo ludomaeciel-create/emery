@@ -744,9 +744,20 @@ function safetySection(): HTMLElement {
     }
   };
   void draw();
+  const level = h("select", {}) as HTMLSelectElement;
+  for (const id of ["beginner", "student", "pro"]) {
+    level.append(h("option", { value: id, text: t(`level.${id}`) }));
+  }
+  level.value = settings.learnerLevel ?? "beginner";
+  level.addEventListener("change", () => {
+    settings.learnerLevel = level.value;
+    void save();
+  });
   return h("section", {},
     h("h2", {}, h("span", { text: t("safe.title") })),
     h("div", { class: "hint", text: t("safe.hint") }),
+    h("div", { class: "row" }, h("label", { text: t("level.label") }), level),
+    h("div", { class: "hint", text: t("level.hint") }),
     h("div", { class: "row" },
       h("label", { text: t("safe.danger") }),
       toggle(settings.guardDanger, (v) => { settings.guardDanger = v; void save(); }),

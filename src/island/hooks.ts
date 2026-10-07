@@ -7,7 +7,9 @@ import { Sound } from "../core/sound";
 import { State, type GuardPause, type TurnChanges } from "../core/state";
 import type { Island } from "./island";
 import { askFresh, hasFixOffer } from "../views/chat";
-import { t, tMaybe, promptLanguage } from "../core/i18n";
+import { t, tMaybe } from "../core/i18n";
+import { forReader } from "../core/level";
+import * as coach from "./coach";
 
 const CLAUDE_ID = "integration_claude";
 
@@ -48,7 +50,8 @@ function explainFailure(island: Island, agent: string, payload: HookPayload) {
   if (!error) return;
   const now = Date.now();
   if (now - lastExplainAt < 20_000 || error === lastExplained) return;
-  if (State.view === "approval" || (State.mode === "expanded" && State.view === "prompt")) return;
+  if (State.view === "approval" || State.view === "stuck" || (State.mode === "expanded" && State.view === "prompt")) return;
+  if (coach.isStuck(payload.session_id)) return;
   lastExplainAt = now;
   lastExplained = error;
 
@@ -61,9 +64,9 @@ function explainFailure(island: Island, agent: string, payload: HookPayload) {
     `My coding agent (${agent}) ran this ${tool} step and it failed.\n` +
     `Step: ${what.slice(0, 600)}\n` +
     `Error output:\n${error.slice(0, 1800)}\n\n` +
-    "Explain for a beginner, in 2 to 5 short sentences: what went wrong, and the exact fix " +
+    "Explain in 2 to 5 short sentences: what went wrong, and the exact fix " +
     "(a command to run or what to change). If the agent will probably fix it by itself, say so. " +
-    `Answer in ${promptLanguage()}.`;
+    forReader();
   const shown = t("failed.shown", { tool, what: what.slice(0, 60) });
   Sound.play("error");
   const target = payload.session_id
@@ -184,6 +187,7 @@ function agentNameOf(agent: string): string {
 }
 
 export function registerHookHandlers(island: Island) {
+  coach.setCoachIsland(island);
   void onEvent<HookPayload>("hook", (payload) => handleHook(island, payload));
 
   // Emery paused a risky step or a commit holding a key.
@@ -279,6 +283,7 @@ function handleHook(island: Island, payload: HookPayload) {
       State.updateTask(agentId, "thinking");
       // The field is `prompt`; reading `message` meant this step was always blank.
       const asked = payload.prompt ?? payload.message;
+      coach.onPrompt(payload.session_id ?? "", agentId, agentLabel(validAgent), projectName, asked ?? "");
       if (asked) State.appendStep(agentId, asked.slice(0, 60));
       surface("overview", false);
       break;
@@ -289,6 +294,7 @@ function handleHook(island: Island, payload: HookPayload) {
       State.updateTask(agentId, "working");
       const tool = payload.tool_name ?? "Tool";
       State.appendStep(agentId, stepLabel(tool, payload.tool_input ?? {}));
+      coach.onStep(payload.session_id ?? "", agentId, agentLabel(validAgent), projectName, tool, payload.tool_input ?? {});
       surface("overview", false);
       break;
     }
@@ -300,6 +306,10 @@ function handleHook(island: Island, payload: HookPayload) {
     case "PostToolUseFailure":
       State.updateTask(agentId, "working");
       State.appendStep(agentId, t("step.failed"));
+      coach.onFailure(
+        payload.session_id ?? "", agentId, agentLabel(validAgent), projectName,
+        payload.tool_name ?? "Tool", payload.tool_input ?? {}, payload.error ?? payload.tool_stderr ?? "",
+      );
       explainFailure(island, agentLabel(validAgent), payload);
       break;
 
@@ -319,6 +329,7 @@ function handleHook(island: Island, payload: HookPayload) {
 
     case "Stop": {
       State.updateTask(agentId, "finished");
+      coach.onStop(payload.session_id ?? "");
       if (payload.message) State.appendStep(agentId, payload.message.slice(0, 60));
       const last = State.tasks.find((x) => x.id === agentId)?.steps.at(-1);
       void Bridge.telegramNotify(

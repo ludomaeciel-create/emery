@@ -490,6 +490,22 @@ const T: Record<string, Row> = {
   "safe.restore": ["Restore", "Restaurer", "Restaurar", "Restaurar", "استعادة"],
   "safe.restoreSure": ["Sure? Click again", "Sûr ? Reclique", "¿Seguro? Pulsa otra vez", "Certeza? Clique de novo", "متأكد؟ انقر مجددًا"],
   "safe.restored": ["Restored {count} files. A snapshot of before was kept, so this can be undone too.", "{count} fichiers restaurés. Une copie d'avant a été gardée, donc ça s'annule aussi.", "{count} archivos restaurados. Se guardó una copia de antes, así que también se puede deshacer.", "{count} arquivos restaurados. Uma cópia de antes foi guardada, então dá para desfazer.", "استُعيد {count} ملفات. حُفظت نسخة من قبل، فيمكن التراجع عن هذا أيضًا."],
+  // ── Teacher: level, recap, stuck detector ───────────────────────────────
+  "level.label": ["Explain things for", "Expliquer pour", "Explicar para", "Explicar para", "اشرح لـ"],
+  "level.beginner": ["A beginner", "Un débutant", "Un principiante", "Um iniciante", "مبتدئ"],
+  "level.student": ["A student (knows the basics)", "Un étudiant (connaît les bases)", "Un estudiante (sabe lo básico)", "Um estudante (sabe o básico)", "طالب (يعرف الأساسيات)"],
+  "level.pro": ["A developer", "Un développeur", "Un desarrollador", "Um desenvolvedor", "مطوّر"],
+  "level.hint": ["Every explanation Emery gives — errors, recaps, a stuck agent, your screen — is written for this reader.", "Chaque explication d'Emery — erreurs, résumés, agent bloqué, ton écran — est écrite pour ce lecteur.", "Cada explicación de Emery —errores, resúmenes, agente atascado, tu pantalla— se escribe para este lector.", "Cada explicação do Emery — erros, resumos, agente travado, sua tela — é escrita para este leitor.", "كل شرح يقدمه Emery — الأخطاء، الملخصات، وكيل عالق، شاشتك — يُكتب لهذا القارئ."],
+  "recap.button": ["💡 What happened?", "💡 Qu'est-ce qui s'est passé ?", "💡 ¿Qué pasó?", "💡 O que aconteceu?", "💡 ماذا حدث؟"],
+  "recap.shown": ["💡 What did {agent} just do?", "💡 Qu'a fait {agent} ?", "💡 ¿Qué acaba de hacer {agent}?", "💡 O que o {agent} acabou de fazer?", "💡 ماذا فعل {agent} للتو؟"],
+  "stuck.title": ["🌀 {agent} seems stuck", "🌀 {agent} semble bloqué", "🌀 {agent} parece atascado", "🌀 O {agent} parece travado", "🌀 يبدو أن {agent} عالق"],
+  "stuck.sameError": ["Same error {count} times: {detail}", "Même erreur {count} fois : {detail}", "El mismo error {count} veces: {detail}", "O mesmo erro {count} vezes: {detail}", "الخطأ نفسه {count} مرات: {detail}"],
+  "stuck.sameCommand": ["Same command {count} times: {detail}", "Même commande {count} fois : {detail}", "El mismo comando {count} veces: {detail}", "O mesmo comando {count} vezes: {detail}", "الأمر نفسه {count} مرات: {detail}"],
+  "stuck.manyFailures": ["{count} steps failed. Last: {detail}", "{count} étapes ont échoué. Dernière : {detail}", "Fallaron {count} pasos. Último: {detail}", "{count} passos falharam. Último: {detail}", "فشلت {count} خطوات. آخرها: {detail}"],
+  "stuck.tip": ["It's going in circles. Emery can find the real cause and a different way. To stop it now, press Esc in its terminal.", "Il tourne en rond. Emery peut trouver la vraie cause et une autre méthode. Pour l'arrêter tout de suite, appuie sur Échap dans son terminal.", "Está dando vueltas. Emery puede encontrar la causa real y otro camino. Para detenerlo ya, pulsa Esc en su terminal.", "Está andando em círculos. O Emery pode achar a causa real e outro caminho. Para parar agora, aperte Esc no terminal dele.", "إنه يدور في حلقة. يستطيع Emery إيجاد السبب الحقيقي وطريقة أخرى. لإيقافه الآن اضغط Esc في الطرفية."],
+  "stuck.wayOut": ["💡 Find a way out", "💡 Trouver une solution", "💡 Buscar una salida", "💡 Achar uma saída", "💡 جد مخرجًا"],
+  "stuck.shown": ["🌀 {agent} is stuck. What's going on, and what should it do instead?", "🌀 {agent} est bloqué. Que se passe-t-il, et que devrait-il faire à la place ?", "🌀 {agent} está atascado. ¿Qué pasa y qué debería hacer en su lugar?", "🌀 O {agent} travou. O que está acontecendo e o que ele deveria fazer?", "🌀 {agent} عالق. ماذا يحدث، وماذا يجب أن يفعل بدلًا من ذلك؟"],
+  "stuck.phone": ["🌀 {agent} seems stuck · {project}\n{why}", "🌀 {agent} semble bloqué · {project}\n{why}", "🌀 {agent} parece atascado · {project}\n{why}", "🌀 O {agent} parece travado · {project}\n{why}", "🌀 يبدو أن {agent} عالق · {project}\n{why}"],
 };
 
 let current: Lang = "en";

@@ -21,6 +21,7 @@ export type IslandViewName =
   | "note"
   | "message"
   | "guard"
+  | "stuck"
   | "settings"
   | "greeting";
 
@@ -86,6 +87,7 @@ export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
   note: { height: 160, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
   message: { height: 160, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
   guard: { height: 176, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
+  stuck: { height: 176, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
   settings: { height: 160, botX: 54, botY: null, botDiameter: 46, agentMode: "none" },
   greeting: { height: 150, botX: 320, botY: 90, botDiameter: 0, agentMode: "none" },
 };

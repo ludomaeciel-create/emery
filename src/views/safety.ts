@@ -12,6 +12,7 @@ import { State } from "../core/state";
 import { t } from "../core/i18n";
 import { washRGBA } from "../core/layout";
 import { guardWhy } from "../island/hooks";
+import { findWayOut, stuckWhy } from "../island/coach";
 
 export function buildGuard(hooks: { collapse(): void; notify(): void }): ViewHost {
   const title = h("div", { class: "title" });
@@ -154,6 +155,32 @@ export function buildUndoRow(onChange: () => void): { el: HTMLElement; sync(): v
           button.textContent = t("undo.button", { count: c.count });
           break;
       }
+    },
+  };
+}
+
+/** "🌀 Claude Code seems stuck": what is repeating, and a way out. */
+export function buildStuck(hooks: { collapse(): void }): ViewHost {
+  const title = h("div", { class: "title" });
+  const why = h("div", { class: "code guard-code" });
+  const tip = h("div", { class: "sub guard-why", text: t("stuck.tip") });
+  const help = h("button", { class: "btn primary", text: t("stuck.wayOut") }) as HTMLButtonElement;
+  const ok = h("button", { class: "btn secondary", text: t("btn.ok") }) as HTMLButtonElement;
+  const row = h("div", { class: "msg-row" }, help, ok);
+  const card = h("div", { class: "card wash" }, h("div", { class: "stack msg-stack" }, title, why, tip, row));
+  card.style.setProperty("--wash", washRGBA("amber"));
+  help.addEventListener("click", () => findWayOut());
+  ok.addEventListener("click", () => {
+    State.isPinned = false;
+    hooks.collapse();
+  });
+  return {
+    el: h("div", { class: "view" }, card),
+    sync() {
+      const s = State.stuck;
+      if (!s) return;
+      title.textContent = t("stuck.title", { agent: s.agent });
+      why.textContent = stuckWhy(s);
     },
   };
 }

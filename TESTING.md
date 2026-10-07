@@ -29,6 +29,12 @@ and send it with what you did.
 - [ ] Settings → Safety net → recent snapshots → Restore
 - [ ] Your own git (git status / git log) is unchanged after undo
 
+## Teacher (level, recap, stuck detector)
+- [ ] Settings → Safety net → "Explain things for": Beginner / Student / Developer — explanations change
+- [ ] After an agent finishes: "💡 What happened?" → plain recap with the real changes, file by file
+- [ ] Make the agent fail the same way 3 times → "🌀 seems stuck" card (and Telegram when away)
+- [ ] "💡 Find a way out" → root cause + new approach → "Fix it" sends it to the agent
+
 ## Voice and shortcuts
 - [ ] Ctrl+Alt+Space opens and closes the chat
 - [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"

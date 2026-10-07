@@ -138,6 +138,8 @@ export interface Settings {
   guardDanger: boolean;
   guardSecrets: boolean;
   undoSnapshots: boolean;
+  /** Who explanations are written for: "beginner", "student" or "pro". */
+  learnerLevel: string;
 }
 
 /** The danger meter for one step. `key` reads as t(`risk.${key}`, { file }). */
@@ -225,6 +227,7 @@ export const DEFAULT_SETTINGS: Settings = {
   guardDanger: true,
   guardSecrets: true,
   undoSnapshots: true,
+  learnerLevel: "beginner",
 };
 
 type Listener = () => void;
@@ -264,6 +267,8 @@ class AppState {
   guardPause: GuardPause | null = null;
   /** What the last agent turn changed, for the Undo button. */
   lastChanges: TurnChanges | null = null;
+  /** The agent the stuck card is about. */
+  stuck: import("../island/coach").StuckInfo | null = null;
   /** Which pill each agent session belongs to. */
   sessionAgent: Record<string, string> = {};
   searchResult: SearchResult | null = null;

@@ -95,6 +95,13 @@ pub struct Settings {
     /// Snapshot the project before each request to an agent (Undo).
     #[serde(default = "default_true")]
     pub undo_snapshots: bool,
+    /// Who explanations are written for: "beginner", "student" or "pro".
+    #[serde(default = "default_level")]
+    pub learner_level: String,
+}
+
+fn default_level() -> String {
+    "beginner".into()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -194,6 +201,7 @@ impl Default for Settings {
             guard_danger: true,
             guard_secrets: true,
             undo_snapshots: true,
+            learner_level: default_level(),
         }
     }
 }
