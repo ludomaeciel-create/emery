@@ -206,6 +206,40 @@ no quotes, no explanation.\n\n{text}"
     generate(model, &body).await
 }
 
+/// Three multiple-choice questions on what the agent just built, as JSON text:
+/// [{"q", "options": [4], "answer": 0-3, "why"}]. `reader` says who the
+/// student is and which language to use.
+pub async fn quiz(model: &str, material: &str, reader: &str) -> Result<String, String> {
+    let material: String = material.chars().take(14_000).collect();
+    let body = json!({
+        "contents": [{ "role": "user", "parts": [{ "text": format!(
+            "You are a kind senior engineer checking that a student understands the code their AI agent just wrote. \
+From the material below, write exactly 3 multiple-choice questions about UNDERSTANDING: what a piece of code does, \
+why it is needed, what would happen if it were removed or changed. No trivia (no file names, no line numbers). \
+Each question has 4 short options, exactly one correct. Vary which option is correct. \
+Add a one-sentence explanation of the right answer. {reader}\n\
+Reply with JSON only: [{{\"q\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"], \"answer\": 0, \"why\": \"...\"}}]\n\n\
+MATERIAL:\n{material}"
+        ) }] }],
+        "generationConfig": { "responseMimeType": "application/json", "temperature": 0.5 },
+    });
+    let text = generate(model, &body).await?;
+    let cleaned = strip_fences(&text).to_string();
+    let parsed: Value = serde_json::from_str(&cleaned).map_err(|_| "Emery couldn't write the quiz. Try again.".to_string())?;
+    let ok = parsed.as_array().map(|qs| {
+        !qs.is_empty()
+            && qs.iter().all(|q| {
+                q.get("q").and_then(Value::as_str).is_some()
+                    && q.get("options").and_then(Value::as_array).map(|o| o.len() >= 2).unwrap_or(false)
+                    && q.get("answer").and_then(Value::as_u64).is_some()
+            })
+    });
+    if ok != Some(true) {
+        return Err("Emery couldn't write the quiz. Try again.".into());
+    }
+    Ok(cleaned)
+}
+
 /// About 60 s of 16 kHz mono WAV, base64: dictation may run longer than a command.
 const MAX_DICTATION_B64: usize = 2_800_000;
 

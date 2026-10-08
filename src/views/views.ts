@@ -9,7 +9,8 @@ import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
 import { buildMessage } from "./message";
 import { buildGuard, buildStuck, buildUndoRow } from "./safety";
-import { explainTurn, hasTurn } from "../island/coach";
+import { explainTurn, hasTurn, quizTurn } from "../island/coach";
+import { buildQuiz } from "./quiz";
 import { meterLine } from "../island/hooks";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { t } from "../core/i18n";
@@ -391,24 +392,25 @@ function buildError(actions: ViewActions): ViewHost {
 
 // ── Finished ──────────────────────────────────────────────────────────────────
 
-function buildFinished(actions: ViewActions): ViewHost {
+function buildFinished(_actions: ViewActions): ViewHost {
   const who = h("div");
   const title = h("div", { class: "title" });
   const undo = buildUndoRow(() => State.notify());
   // "What just happened?": the turn explained at the student's level.
   const explain = h("button", { class: "btn primary", text: t("recap.button") }) as HTMLButtonElement;
   explain.addEventListener("click", () => void explainTurn(State.focusTask?.id));
-  const row = h("div", { class: "actions" },
-    explain,
-    btn(t("btn.openTerminal"), "secondary", () => actions.openTerminal()),
-    undo.el,
-  );
+  // "🧠 Quiz me": does the student understand what was just built?
+  const quiz = h("button", { class: "btn secondary", text: t("quiz.button") }) as HTMLButtonElement;
+  quiz.addEventListener("click", () => void quizTurn(State.focusTask?.id));
+  const row = h("div", { class: "actions" }, explain, quiz, undo.el);
   const el = h("div", { class: "view" }, card("green", stack(116, 16, who, title, row)));
   return {
     el,
     sync() {
       undo.sync();
-      explain.style.display = hasTurn(State.focusTask?.id) ? "" : "none";
+      const turn = hasTurn(State.focusTask?.id);
+      explain.style.display = turn ? "" : "none";
+      quiz.style.display = turn ? "" : "none";
       clear(who);
       who.append(agentWho(State.focusTask, t("finished.who", { agent: agentName(State.focusTask) })));
       title.textContent = State.focusTask?.steps.at(-1) ?? t("finished.default");
@@ -544,6 +546,7 @@ export function buildViews(
   map.set("finished", buildFinished(actions));
   map.set("confused", buildConfused());
   map.set("note", buildNote(actions));
+  map.set("quiz", buildQuiz({ collapse: () => actions.collapse() }));
   map.set("stuck", buildStuck({ collapse: () => actions.collapse() }));
   map.set("guard", buildGuard({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("message", buildMessage({ collapse: () => actions.collapse(), notify: () => State.notify() }));

@@ -29,7 +29,7 @@ export function stopListening() {
 }
 
 /** Set by the prompt view so other views can start a question in it. */
-let askInPrompt: ((query: string, shown: string) => void) | null = null;
+let askInPrompt: ((query: string, shown: string, onReply?: (text: string) => void) => void) | null = null;
 /** Set by the island: runs lookAtScreen with its own collapse/open. */
 let lookHooks: (() => void) | null = null;
 export function setLookHandler(fn: () => void) {
@@ -77,7 +77,13 @@ function fixInstruction(target: FixTarget, explanation: string): string {
  * follow-up questions keep the context. With a `target`, a Fix it button
  * follows the answer, and the agent's next stop waits briefly for it.
  */
-export async function askFresh(query: string, shown: string, open: () => void, target?: FixTarget) {
+export async function askFresh(
+  query: string,
+  shown: string,
+  open: () => void,
+  target?: FixTarget,
+  onReply?: (text: string) => void,
+) {
   releaseFix();
   if (target?.session) {
     fix = { target, status: "idle" };
@@ -87,7 +93,7 @@ export async function askFresh(query: string, shown: string, open: () => void, t
   await Bridge.chatReset();
   State.droppedFile = null;
   open();
-  askInPrompt?.(query, shown);
+  askInPrompt?.(query, shown, onReply);
 }
 
 /** The question sent along with a screenshot. */
@@ -334,7 +340,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   let sending = false;
   let renderedCount = -1;
 
-  async function submit(override?: { query: string; shown: string }) {
+  async function submit(override?: { query: string; shown: string; onReply?: (text: string) => void }) {
     const query = override?.query ?? input.value.trim();
     if (!query || sending) return;
     if (!override) input.value = "";
@@ -354,6 +360,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     try {
       const reply = await Bridge.chatSend(query, context);
       State.chatHistory.push({ id: nextId++, role: "assistant", content: reply.text });
+      override?.onReply?.(reply.text);
       State.stateOverride = null;
       Sound.play("finish");
     } catch (err) {
@@ -491,7 +498,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   };
 
   send.addEventListener("click", () => void submit());
-  askInPrompt = (query, shown) => void submit({ query, shown });
+  askInPrompt = (query, shown, onReply) => void submit({ query, shown, onReply });
   look.addEventListener("click", () => {
     if (sending) return;
     lookHooks?.();

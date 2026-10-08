@@ -267,6 +267,8 @@ class AppState {
   guardPause: GuardPause | null = null;
   /** What the last agent turn changed, for the Undo button. */
   lastChanges: TurnChanges | null = null;
+  /** The quiz on screen. */
+  quiz: import("../island/coach").QuizState | null = null;
   /** The agent the stuck card is about. */
   stuck: import("../island/coach").StuckInfo | null = null;
   /** Which pill each agent session belongs to. */

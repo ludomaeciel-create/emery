@@ -35,6 +35,13 @@ and send it with what you did.
 - [ ] Make the agent fail the same way 3 times → "🌀 seems stuck" card (and Telegram when away)
 - [ ] "💡 Find a way out" → root cause + new approach → "Fix it" sends it to the agent
 
+## Error journal and quiz
+- [ ] An agent step fails → explained → Settings → Error journal lists it
+- [ ] The agent fixes it → the journal shows "✓ fixed by: …"
+- [ ] The same (or a similar) error later, even in another project → "📓 You've seen this error before" + what fixed it
+- [ ] Finished card → "🧠 Quiz me" → 3 questions on what was built → score saved in the journal stats
+- [ ] Settings → Error journal → Clear the journal (two clicks)
+
 ## Voice and shortcuts
 - [ ] Ctrl+Alt+Space opens and closes the chat
 - [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"
@@ -68,6 +75,8 @@ and send it with what you did.
 - [ ] Notion pill (Integrations → Notion, page shared with the integration)
 
 ## Still to build before launch
+- [ ] Octopus design: replace the white flash when Emery opens with our own (a star burst or a small glow, our colours)
+- [ ] Octopus design: when a file is dropped, Emery swims to catch it (octopus style) instead of running
 - [ ] Installer, auto-update, welcome screen
 - [ ] Reddit (after the questions about how clients use it)
 - [ ] Danger guard, error journal, voice auto-stop

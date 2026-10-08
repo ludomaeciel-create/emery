@@ -14,6 +14,7 @@ import { listenNow } from "./views/chat";
 import { registerPhone } from "./island/phone";
 import { toggleDictation } from "./island/dictation";
 import { replyByVoice } from "./views/message";
+import { loadJournal, watchJournal } from "./core/journal";
 import type { IncomingMessage } from "./core/state";
 
 async function main() {
@@ -28,6 +29,8 @@ async function main() {
     State.settings = { ...State.settings, ...boot.settings };
   }
   setLanguage(State.settings.language);
+  await loadJournal();
+  watchJournal();
   setPalette(State.settings.palette);
   setOutfit(State.settings.outfit);
 

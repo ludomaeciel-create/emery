@@ -11,6 +11,7 @@ mod guard_rules;
 mod hooks;
 mod integrations;
 mod island;
+mod journal;
 mod log;
 mod mail;
 mod messages;
@@ -432,6 +433,24 @@ async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored
         .map_err(|e| e.to_string())?
 }
 
+/// The error journal and quiz scores (journal.json).
+#[tauri::command]
+fn journal_read() -> String {
+    journal::read()
+}
+
+#[tauri::command]
+fn journal_write(app: AppHandle, text: String) -> Result<(), String> {
+    journal::write(&app, &text)
+}
+
+/// Three questions on what the agent just built, at the student's level.
+#[tauri::command]
+async fn quiz_make(shared: State<'_, Shared>, material: String, reader: String) -> Result<String, String> {
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    voice::quiz(&model, &material, &reader).await
+}
+
 /// The agent's last changes as a diff, for "What just happened?".
 #[tauri::command]
 async fn snapshot_patch(cwd: String, id: String) -> Result<String, String> {
@@ -772,6 +791,9 @@ pub fn run() {
             snapshot_restore,
             snapshot_list,
             snapshot_patch,
+            journal_read,
+            journal_write,
+            quiz_make,
             messages_access,
             message_reply,
             email_ready,

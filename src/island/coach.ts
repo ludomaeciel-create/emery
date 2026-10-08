@@ -15,6 +15,7 @@ import { State } from "../core/state";
 import { t } from "../core/i18n";
 import { forReader } from "../core/level";
 import { askFresh } from "../views/chat";
+import * as journal from "../core/journal";
 import type { Island } from "./island";
 
 interface Turn {
@@ -23,7 +24,7 @@ interface Turn {
   project: string;
   prompt: string;
   steps: string[];
-  failures: { step: string; error: string; sig: string }[];
+  failures: { step: string; error: string; sig: string; journalId: string; after: string[] }[];
   commands: Record<string, number>;
   errors: Record<string, number>;
   /** The stuck card was shown for this turn already. */
@@ -96,8 +97,11 @@ function turnFor(session: string, agentId: string, agent: string, project: strin
 export function onStep(session: string, agentId: string, agent: string, project: string, tool: string, input: Record<string, unknown>) {
   const turn = turnFor(session, agentId, agent, project);
   if (!turn) return;
-  turn.steps.push(describe(tool, input));
+  const step = describe(tool, input);
+  turn.steps.push(step);
   if (turn.steps.length > 40) turn.steps.shift();
+  // What the agent does after an error is, if it works, how the error got fixed.
+  for (const f of turn.failures) if (f.after.length < 6) f.after.push(step);
   const cmd = typeof input.command === "string" ? input.command.trim() : "";
   if (cmd) {
     turn.commands[cmd] = (turn.commands[cmd] ?? 0) + 1;
@@ -107,11 +111,24 @@ export function onStep(session: string, agentId: string, agent: string, project:
   }
 }
 
-export function onFailure(session: string, agentId: string, agent: string, project: string, tool: string, input: Record<string, unknown>, error: string) {
+export interface FailureInfo {
+  journalId: string;
+  /** An earlier time this error (or one like it) was explained or fixed. */
+  seen: journal.Seen | null;
+}
+
+export function onFailure(session: string, agentId: string, agent: string, project: string, tool: string, input: Record<string, unknown>, error: string): FailureInfo | null {
   const turn = turnFor(session, agentId, agent, project);
-  if (!turn || !error.trim()) return;
+  if (!turn || !error.trim()) return null;
   const sig = signature(error);
-  turn.failures.push({ step: describe(tool, input), error: error.slice(0, 1500), sig });
+  const step = describe(tool, input);
+  // Look before recording, so "seen before" means an earlier time.
+  const seen = journal.seenBefore(error);
+  const journalId = journal.recordError(error, step, agent, project);
+  // The same error again: what came after the last one didn't fix it.
+  for (const f of turn.failures) if (f.journalId === journalId) f.after = [];
+  // The failing step itself was the last one logged; the fix comes after it.
+  turn.failures.push({ step, error: error.slice(0, 1500), sig, journalId, after: [] });
   if (turn.failures.length > 15) turn.failures.shift();
   turn.errors[sig] = (turn.errors[sig] ?? 0) + 1;
   if (turn.errors[sig] >= SAME_ERROR) {
@@ -119,11 +136,19 @@ export function onFailure(session: string, agentId: string, agent: string, proje
   } else if (turn.failures.length >= MANY_FAILURES) {
     stuck(session, turn, "manyFailures", firstLine(error), turn.failures.length);
   }
+  return { journalId, seen };
 }
 
 export function onStop(session: string) {
   const turn = turns.get(session);
-  if (turn) turn.finished = true;
+  if (!turn) return;
+  turn.finished = true;
+  // Errors the agent got past: remember how, for next time.
+  const last = new Map<string, string[]>();
+  for (const f of turn.failures) last.set(f.journalId, f.after);
+  for (const [id, after] of last) {
+    if (after.length > 0) journal.markFixed(id, after);
+  }
 }
 
 /** True when the stuck card is about to show for this session (explainers stand back). */
@@ -210,4 +235,92 @@ export async function explainTurn(agentId: string | undefined) {
 /** True when there is a turn to explain for this agent. */
 export function hasTurn(agentId: string | undefined): boolean {
   return [...turns.values()].some((tn) => (!agentId || tn.agentId === agentId) && (tn.steps.length > 0 || !!tn.prompt));
+}
+
+// ── Understand-your-code quiz ─────────────────────────────────────────────────
+
+export interface QuizQuestion {
+  q: string;
+  options: string[];
+  answer: number;
+  why: string;
+}
+
+export interface QuizState {
+  project: string;
+  questions: QuizQuestion[];
+  index: number;
+  /** The option picked for the current question, or -1. */
+  picked: number;
+  score: number;
+  done: boolean;
+}
+
+/** "🧠 Quiz me": three questions on what the agent just built. */
+export async function quizTurn(agentId: string | undefined) {
+  if (!island) return;
+  const entries = [...turns.entries()].filter(([, tn]) => !agentId || tn.agentId === agentId);
+  const [session, turn] = entries.at(-1) ?? [];
+  if (!turn || !session) return;
+  State.noteMessage = t("quiz.writing");
+  State.noteSticky = false;
+  State.isPinned = true;
+  island.alert("note");
+  State.stateOverride = "thinking";
+  State.notify();
+  try {
+    let diff = "";
+    const changes = State.lastChanges;
+    if (changes && changes.session === session) {
+      diff = (await Bridge.snapshotPatch(changes.cwd, changes.snapshot).catch(() => "")) ?? "";
+    }
+    const material =
+      (turn.prompt ? `What the student asked the agent: ${turn.prompt}\n` : "") +
+      (turn.steps.length ? `What the agent did:\n${turn.steps.slice(-20).map((x) => `- ${x}`).join("\n")}\n` : "") +
+      (diff ? `The code changes:\n${diff}\n` : "");
+    const raw = await Bridge.quizMake(material, forReader());
+    const questions = (JSON.parse(raw) as QuizQuestion[])
+      .filter((q) => q.q && Array.isArray(q.options) && q.options.length >= 2)
+      .slice(0, 3)
+      .map((q) => ({ ...q, answer: Math.min(Math.max(0, Number(q.answer) || 0), q.options.length - 1) }));
+    if (questions.length === 0) throw new Error(t("quiz.failed"));
+    State.quiz = { project: turn.project, questions, index: 0, picked: -1, score: 0, done: false };
+    State.stateOverride = null;
+    island.alert("quiz");
+    State.isPinned = true;
+    Sound.play("question");
+  } catch (err) {
+    State.stateOverride = null;
+    State.isPinned = false;
+    State.noteMessage = String(err).replace(/^Error:\s*/, "");
+    Sound.play("error");
+    island.setView("note");
+  }
+  State.notify();
+}
+
+/** An answer was picked on the quiz card. */
+export function quizPick(option: number) {
+  const quiz = State.quiz;
+  if (!quiz || quiz.done || quiz.picked >= 0) return;
+  quiz.picked = option;
+  const right = option === quiz.questions[quiz.index].answer;
+  if (right) quiz.score += 1;
+  Sound.play(right ? "proud" : "blip");
+  State.notify();
+}
+
+/** Next question, or the score at the end. */
+export function quizNext() {
+  const quiz = State.quiz;
+  if (!quiz) return;
+  if (quiz.index + 1 < quiz.questions.length) {
+    quiz.index += 1;
+    quiz.picked = -1;
+  } else if (!quiz.done) {
+    quiz.done = true;
+    journal.recordQuiz(quiz.project, quiz.score, quiz.questions.length);
+    Sound.play(quiz.score === quiz.questions.length ? "love" : "finish");
+  }
+  State.notify();
 }

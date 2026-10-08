@@ -7,7 +7,8 @@ import { Sound } from "../core/sound";
 import { State, type GuardPause, type TurnChanges } from "../core/state";
 import type { Island } from "./island";
 import { askFresh, hasFixOffer } from "../views/chat";
-import { t, tMaybe } from "../core/i18n";
+import { t, tMaybe, lang } from "../core/i18n";
+import * as journal from "../core/journal";
 import { forReader } from "../core/level";
 import * as coach from "./coach";
 
@@ -45,7 +46,7 @@ let lastExplained = "";
  * explanation every 20 s, never the same error twice in a row, and never while
  * the user is answering a permission request or typing in the chat.
  */
-function explainFailure(island: Island, agent: string, payload: HookPayload) {
+function explainFailure(island: Island, agent: string, payload: HookPayload, info: coach.FailureInfo | null) {
   const error = (payload.error ?? payload.tool_stderr ?? "").trim();
   if (!error) return;
   const now = Date.now();
@@ -66,13 +67,38 @@ function explainFailure(island: Island, agent: string, payload: HookPayload) {
     `Error output:\n${error.slice(0, 1800)}\n\n` +
     "Explain in 2 to 5 short sentences: what went wrong, and the exact fix " +
     "(a command to run or what to change). If the agent will probably fix it by itself, say so. " +
+    pastNote(info) +
     forReader();
-  const shown = t("failed.shown", { tool, what: what.slice(0, 60) });
+  const seen = info?.seen;
+  const shown = seen
+    ? `📓 ${t(seen.how === "same" ? "journal.seenSame" : "journal.seenSimilar", { when: seenWhen(seen.entry.lastAt) })}\n${t("failed.shown", { tool, what: what.slice(0, 60) })}`
+    : t("failed.shown", { tool, what: what.slice(0, 60) });
   Sound.play("error");
   const target = payload.session_id
     ? { session: payload.session_id, agent, step: what, error }
     : undefined;
-  void askFresh(query, shown, () => island.alert("prompt"), target);
+  const remember = info ? (text: string) => journal.attachExplanation(info.journalId, text) : undefined;
+  void askFresh(query, shown, () => island.alert("prompt"), target, remember);
+}
+
+/** "today", "yesterday", "Tue 7 Oct". */
+function seenWhen(ms: number): string {
+  return journal.whenWords(ms, lang(), t("journal.today"), t("journal.yesterday"));
+}
+
+/** What the journal knows about this error, for the explanation prompt. */
+function pastNote(info: coach.FailureInfo | null): string {
+  const seen = info?.seen;
+  if (!seen) return "";
+  const e = seen.entry;
+  return (
+    `\n\nThe student met ${seen.how === "same" ? "this same error" : "a very similar error"} before ` +
+    `(${new Date(e.lastAt).toDateString()}, project "${e.project}", ${e.count} time${e.count > 1 ? "s" : ""}). ` +
+    (e.fixedBy?.length ? `That time it was fixed by these steps: ${e.fixedBy.join(" → ")}. ` : "") +
+    (e.explanation ? `What you told them then: "${e.explanation.slice(0, 600)}". ` : "") +
+    "Start by reminding them in one short sentence that they've seen this before and what fixed it, " +
+    "so they learn to recognise it. Then explain this case.\n"
+  );
 }
 
 /** Which agent names are accepted. "claude" is reserved. */
@@ -306,11 +332,11 @@ function handleHook(island: Island, payload: HookPayload) {
     case "PostToolUseFailure":
       State.updateTask(agentId, "working");
       State.appendStep(agentId, t("step.failed"));
-      coach.onFailure(
+      const info = coach.onFailure(
         payload.session_id ?? "", agentId, agentLabel(validAgent), projectName,
         payload.tool_name ?? "Tool", payload.tool_input ?? {}, payload.error ?? payload.tool_stderr ?? "",
       );
-      explainFailure(island, agentLabel(validAgent), payload);
+      explainFailure(island, agentLabel(validAgent), payload, info);
       break;
 
     case "Notification": {

@@ -147,6 +147,10 @@ export const Bridge = {
   guardAllowOnce: (command: string) => call<void>("guard_allow_once", { command }),
   snapshotRestore: (cwd: string, id: string) =>
     callOrThrow<{ restored: number; redo: string }>("snapshot_restore", { cwd, id }),
+  journalRead: () => call<string>("journal_read"),
+  journalWrite: (text: string) => callOrThrow<void>("journal_write", { text }),
+  /** Three questions (JSON text) on what the agent built. */
+  quizMake: (material: string, reader: string) => callOrThrow<string>("quiz_make", { material, reader }),
   snapshotPatch: (cwd: string, id: string) => callOrThrow<string>("snapshot_patch", { cwd, id }),
   snapshotList: () =>
     call<{ id: string; cwd: string; project: string; label: string; atMs: number }[]>("snapshot_list"),

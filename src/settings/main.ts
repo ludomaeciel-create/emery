@@ -5,6 +5,7 @@
 import "./settings.css";
 import { Bridge, onEvent, type HookPreview, type HookStatus } from "../core/bridge";
 import { DEFAULT_SETTINGS, type Contact, type Settings } from "../core/state";
+import type { JournalEntry } from "../core/journal";
 import { h, clear } from "../views/dom";
 import { t, setLanguage, lang, LANGS, LANG_NAMES } from "../core/i18n";
 import { MODELS as CHAT_MODELS } from "../core/models";
@@ -776,6 +777,77 @@ function safetySection(): HTMLElement {
   );
 }
 
+// ── Error journal ─────────────────────────────────────────────────────────────
+
+function journalSection(): HTMLElement {
+  const stats = h("div", { class: "hint" });
+  const list = h("div", { class: "contacts" });
+  const draw = async () => {
+    let data: { errors: JournalEntry[]; quizzes: { score: number; total: number }[] } = { errors: [], quizzes: [] };
+    try {
+      const raw = JSON.parse((await Bridge.journalRead()) ?? "{}");
+      data = { errors: raw.errors ?? [], quizzes: raw.quizzes ?? [] };
+    } catch {
+      /* empty journal */
+    }
+    const right = data.quizzes.reduce((n, q) => n + q.score, 0);
+    const asked = data.quizzes.reduce((n, q) => n + q.total, 0);
+    stats.textContent = t("journal.stats", {
+      errors: data.errors.length,
+      fixed: data.errors.filter((e) => e.resolvedAt).length,
+      quizzes: data.quizzes.length,
+      right,
+      asked,
+    });
+    clear(list);
+    if (data.errors.length === 0) {
+      list.append(h("div", { class: "hint", text: t("journal.none") }));
+      return;
+    }
+    for (const e of data.errors.slice(0, 15)) {
+      const when = new Date(e.lastAt).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      const status = e.fixedBy?.length && e.resolvedAt
+        ? t("journal.fixed", { how: e.fixedBy.slice(0, 2).join(" → ") })
+        : t("journal.open");
+      const item = h("details", { class: "journal-item" },
+        h("summary", {},
+          h("span", { class: "reminder-when", text: `${when} · ${e.project} · ${t("journal.times", { count: e.count })}` }),
+          h("span", { class: "journal-error", text: e.error.split("\n").find((l: string) => /error|cannot|failed|not found/i.test(l)) ?? e.error.slice(0, 120) }),
+        ),
+        h("div", { class: "hint", text: status }),
+        e.explanation ? h("div", { class: "journal-expl", text: e.explanation }) : h("span", {}),
+      );
+      list.append(item);
+    }
+  };
+  const clearBtn = h("button", { class: "danger", text: t("journal.clear") }) as HTMLButtonElement;
+  let armed = false;
+  clearBtn.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      clearBtn.textContent = t("journal.clearSure");
+      window.setTimeout(() => {
+        armed = false;
+        clearBtn.textContent = t("journal.clear");
+      }, 4000);
+      return;
+    }
+    await Bridge.journalWrite(JSON.stringify({ errors: [], quizzes: [] }));
+    armed = false;
+    clearBtn.textContent = t("journal.clear");
+    void draw();
+  });
+  void draw();
+  void onEvent<null>("journal-changed", () => void draw());
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("journal.title") })),
+    h("div", { class: "hint", text: t("journal.hint") }),
+    stats,
+    list,
+    h("div", { class: "row" }, clearBtn),
+  );
+}
+
 // ── WhatsApp messages ─────────────────────────────────────────────────────────
 
 function whatsappSection(): HTMLElement {
@@ -1125,6 +1197,7 @@ async function main() {
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
     safetySection(),
+    journalSection(),
     generalSection(),
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),
