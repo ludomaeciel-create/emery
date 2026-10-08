@@ -309,15 +309,17 @@ export class UploadCanvas {
     ];
     const fill = bodyFill(ctx, R, g, null);
     const sc = suckerColors(null);
+    // Jetting, the tentacles stream straight out behind the body.
+    const st = f.stream;
     drawTentacles(ctx, R, g, {
       ...REST,
       t: now,
       speed: f.gaitSpeed,
-      amp: f.gaitAmp,
-      curl: 1.25 - 0.45 * f.crouch - 0.6 * s,
-      tip: 0.9 - 0.4 * s,
-      raise,
-      flare: Math.max(s * 0.9, f.crouch * 0.45),
+      amp: f.gaitAmp * (1 - 0.6 * st),
+      curl: (1.25 - 0.45 * f.crouch - 0.6 * s) * (1 - st) + 0.12 * st,
+      tip: (0.9 - 0.4 * s) * (1 - st) + 0.15 * st,
+      raise: raise.map((v) => v * (1 - st)),
+      flare: Math.max(s * 0.9, f.crouch * 0.45) * (1 - st),
       // While hugging, the front pair is busy holding the file.
       typing: 0,
     }, { fill, sucker: sc.sucker, suckerCore: sc.core, detailed: R > 14 });
@@ -367,41 +369,52 @@ export class UploadCanvas {
     if (f.sparkle >= 0 && f.sparkle < 1) this.drawSparkles(ctx, f);
   }
 
-  /** 💨 Lines streaming behind a dash. */
+  /** 🫧 A trail of bubbles behind a swim. */
   private drawSpeedLines(ctx: CanvasRenderingContext2D, f: UploadFrame, now: number) {
     const R = f.R;
+    // Behind Emery: opposite to where it swims, from the tentacle end.
+    const bx = -f.headX;
+    const by = -f.headY;
+    const px = -by;
+    const py = bx;
     ctx.save();
-    ctx.lineCap = "round";
-    for (let i = 0; i < 4; i++) {
-      const yy = f.y - R * 0.7 + i * R * 0.5;
-      const phase = (now * 3.2 + i * 0.37) % 1;
-      const len = R * (0.7 + 0.5 * ((i * 7) % 3) / 2) * f.speedLines;
-      const start = f.x - f.runDir * (R * 1.05 + phase * R * 0.8);
+    for (let i = 0; i < 7; i++) {
+      const phase = (now * 2.6 + i * 0.143) % 1;
+      const dist = R * (0.9 + phase * 2.2);
+      const side = Math.sin(i * 2.3 + now * 3) * R * 0.35;
+      const x = f.x + bx * dist + px * side;
+      const y = f.y + by * dist + py * side - phase * R * 0.5;
+      const r = Math.max(1, R * (0.07 + 0.06 * ((i * 5) % 3)) * (1 - phase * 0.4));
+      const a = 0.6 * f.speedLines * (1 - phase);
+      ctx.strokeStyle = `rgba(214,240,255,${a})`;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(start, yy);
-      ctx.lineTo(start - f.runDir * len, yy);
-      ctx.strokeStyle = `rgba(255,255,255,${0.42 * f.speedLines * (1 - phase)})`;
-      ctx.lineWidth = Math.max(1, R * 0.07);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.fillStyle = `rgba(255,255,255,${a * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(x - r * 0.35, y - r * 0.35, Math.max(0.4, r * 0.3), 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }
 
-  /** A puff of dust either side when Emery lands. */
+  /** A puff of bubbles rising where Emery caught the file. */
   private drawDust(ctx: CanvasRenderingContext2D, f: UploadFrame) {
     const k = f.dust / 0.55;
-    const gy = f.y + f.R * 1.05;
     ctx.save();
-    for (let i = 0; i < 6; i++) {
-      const side = i % 2 ? 1 : -1;
-      const n = Math.floor(i / 2);
-      const dx = side * (f.R * 0.7 + eOut(k) * f.R * (0.7 + n * 0.45));
-      const dy = -eOut(k) * (4 + n * 3);
-      const rad = f.R * (0.1 + 0.12 * k) * (1 - n * 0.2);
+    for (let i = 0; i < 9; i++) {
+      const a = -Math.PI / 2 + (i - 4) * 0.42;
+      const d = f.R * (0.7 + eOut(k) * (0.6 + (i % 3) * 0.35));
+      const x = f.fileX + Math.cos(a) * d;
+      const y = f.fileY + Math.sin(a) * d - eOut(k) * f.R * 0.5;
+      const r = Math.max(1, f.R * (0.06 + 0.05 * (i % 3)));
+      const alpha = 0.7 * (1 - k);
+      ctx.strokeStyle = `rgba(214,240,255,${alpha})`;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.arc(f.x + dx, gy + dy, rad, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(214,206,220,${0.45 * (1 - k)})`;
-      ctx.fill();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
     }
     ctx.restore();
   }

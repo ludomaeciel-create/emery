@@ -483,7 +483,7 @@ export class Island {
     const dur = State.uploadDuration;
     if (!this.uploadCaught && since >= CATCH_AT) {
       this.uploadCaught = true;
-      Sound.play("slap");
+      Sound.play("pop");
     }
     const p = Math.max(0, Math.min(1, (since - PRE_PROGRESS) / dur));
 

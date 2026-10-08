@@ -1,11 +1,12 @@
-// The drop choreography: Emery the goalkeeper.
+// The drop choreography: Emery swims for it, the way a real octopus moves.
 //
-// While you drag a file over the island, Emery crouches into a keeper's stance
-// and shuffles left and right to stay under it, eyes locked on the file. When
-// you let go the file pops up out of your hand; Emery dashes after it (speed
-// lines), dives with all its tentacles spread, catches it, wraps it in its arms
-// and lands with a puff of dust. Then it carries the file along the upload bar
-// and comes back holding it for the "what now?" card.
+// While you drag a file over the island, Emery floats under it, bobbing and
+// drifting left and right to stay below it, eyes locked on the file. When you
+// let go the file pops up out of your hand; Emery fills its body with water,
+// then squeezes and jets after it — head first, tentacles streaming behind,
+// a trail of bubbles — opens all its arms to grab it, wraps it up, and drifts
+// back down like a parachute. Then it swims the file along the upload bar in
+// little jet pulses and comes back holding it for the "what now?" card.
 //
 // The engine is pure arithmetic: it owns no DOM and draws nothing. `frame()`
 // hands the canvas everything it needs for one frame. All coordinates are
@@ -137,9 +138,14 @@ export interface UploadFrame {
   /** Carried above the head like a trophy (on the upload bar). */
   fileOverhead: boolean;
   fileVisible: boolean;
-  /** Speed lines behind a dash: strength and direction (-1 left, 1 right). */
+  /** Bubble trail behind a swim: strength, and the way Emery is heading. */
   speedLines: number;
   runDir: number;
+  /** Unit vector Emery swims along (the trail goes the other way). */
+  headX: number;
+  headY: number;
+  /** 0…1 tentacles streamlined behind the body (the jet). */
+  stream: number;
   /** Seconds since landing (dust puff), or -1. */
   dust: number;
   /** Sparkles after the catch, 0…1 through their life, or -1. */
@@ -188,6 +194,9 @@ function restFrame(): UploadFrame {
     fileVisible: true,
     speedLines: 0,
     runDir: 1,
+    headX: 1,
+    headY: 0,
+    stream: 0,
     dust: -1,
     sparkle: -1,
     zoneOver: false,
@@ -369,21 +378,26 @@ class UploadSequence {
     const entered = this.entered >= 0 ? this.entered : 1e9;
 
     if (isDragging) {
-      // Keeper's stance: low, wide, ready, tracking the file.
+      // Floating under the file: a slow bob, drifting after it, tentacles
+      // rippling; moving fast, it leans into the swim and leaves bubbles.
       const k = eBack(seg(t, entered, entered + 0.35));
       const run = clamp(Math.abs(this.bx.vel) / 260, 0, 1);
       f.x = this.bx.v;
-      f.crouch = clamp(k, 0, 1);
-      f.y = USC.REST_Y + 4 * f.crouch - 3 * Math.abs(Math.sin(t * 16)) * run;
-      f.sy = 1 - 0.08 * f.crouch;
-      f.sx = 1 + 0.06 * f.crouch;
-      f.tilt = this.lean;
-      f.reach = this.locked ? 0.55 + 0.1 * Math.sin(t * 7) : 0.25;
-      f.gaitSpeed = lerp(2.5, 8, run);
-      f.gaitAmp = lerp(0.22, 0.42, run);
+      f.crouch = 0;
+      f.y = USC.REST_Y - 4 * clamp(k, 0, 1) + 3 * Math.sin(t * 2.4);
+      const breathe = Math.sin(t * 2.4 + 0.8);
+      f.sy = 1 + 0.03 * breathe;
+      f.sx = 1 - 0.02 * breathe;
+      f.tilt = this.lean * 1.6;
+      f.reach = this.locked ? 0.45 + 0.1 * Math.sin(t * 5) : 0.15;
+      f.gaitSpeed = lerp(2.2, 5, run);
+      f.gaitAmp = lerp(0.3, 0.42, run);
+      f.stream = run * 0.6;
       f.eye = this.locked ? "focus" : "pill";
-      f.speedLines = run > 0.55 ? (run - 0.55) / 0.45 : 0;
+      f.speedLines = run > 0.45 ? (run - 0.45) / 0.55 : 0;
       f.runDir = Math.sign(this.bx.vel) || 1;
+      f.headX = f.runDir;
+      f.headY = 0;
       f.fileX = this.cursorX;
       f.fileY = this.cursorY + 14;
       f.lookX = clamp((f.fileX - f.x) / 200, -1, 1);
@@ -411,71 +425,68 @@ class UploadSequence {
     }
 
     // Emery.
+    const startY = USC.REST_Y - 4;
+    const endY = cy + USC.R * 0.75;
+    // Head first towards the file: the body turns so its top faces the way it
+    // swims. The file is always caught up in the card, so the swim always has
+    // some upward push — without it, a file dropped right above Emery would
+    // send it tumbling sideways.
+    const dxSwim = cx - fromX;
+    const dySwim = Math.min(endY - startY, -36);
+    const lean = clamp(Math.atan2(dxSwim, -dySwim), -0.8, 0.8);
+    const len = Math.hypot(dxSwim, dySwim) || 1;
+    f.headX = dxSwim / len;
+    f.headY = dySwim / len;
     let x: number = fromX;
-    let y: number = USC.REST_Y + 4;
-    let sx = 1.06;
-    let sy = 0.92;
+    let y: number = startY;
+    let sx = 1;
+    let sy = 1;
     let tilt = 0;
     if (t < USC.T_DASH) {
-      // Anticipation: a deeper crouch.
+      // Filling up: the body swells with water, arms gather in.
       const k = eOut(seg(t, USC.T_DROP, USC.T_DASH));
-      sy = lerp(0.92, 0.8, k);
-      sx = lerp(1.06, 1.16, k);
-      y = USC.REST_Y + 4 + 6 * k;
-      f.crouch = 1;
-      f.reach = 0.3;
-      f.eye = "focus";
-    } else if (t < USC.T_DIVE) {
-      // The dash 💨
-      const k = eInOut(seg(t, USC.T_DASH, USC.T_DIVE));
-      x = lerp(fromX, lerp(fromX, cx, 0.7), k);
-      y = USC.REST_Y + 6;
-      sx = 1.14;
-      sy = 0.86;
-      tilt = 0.28 * dir;
-      f.crouch = 0.6;
+      sx = lerp(1, 1.12, k);
+      sy = lerp(1, 1.12, k);
+      tilt = lean * 0.4 * k;
       f.reach = 0.2;
-      f.gaitSpeed = 10;
-      f.gaitAmp = 0.5;
-      f.speedLines = Math.abs(cx - fromX) > 24 ? 1 : 0.5;
+      f.crouch = 0.35 * k;
       f.eye = "focus";
     } else if (t < USC.T_CATCH) {
-      // The dive: up and across, everything spread wide.
-      const k = seg(t, USC.T_DIVE, USC.T_CATCH);
-      x = lerp(lerp(fromX, cx, 0.7), cx, eOut(k));
-      y = lerp(USC.REST_Y + 6, cy + USC.R * 0.75, eOut(k));
-      sx = lerp(0.9, 1.05, k);
-      sy = lerp(1.18, 1.0, k);
-      tilt = lerp(0.28 * dir, 0.45 * dir, k);
-      f.spread = eOut(k);
-      f.reach = 1;
-      f.speedLines = 1 - k;
-      f.eye = "wide";
-    } else if (t < USC.T_LAND) {
-      // Caught! Arms close round the file, Emery falls back down.
-      const k = seg(t, USC.T_CATCH, USC.T_LAND);
+      // The jet: squeeze, shoot head first, tentacles streaming, bubbles behind.
+      const k = seg(t, USC.T_DASH, USC.T_CATCH);
+      const along = eOut(k);
+      x = lerp(fromX, cx, along);
+      // A slight curve up, like a real push through water.
+      y = lerp(startY, endY, along) - 10 * Math.sin(Math.PI * along);
+      // Two pulses: the big squeeze, then a smaller one halfway.
+      const pulse = Math.max(Math.sin(Math.PI * seg(k, 0, 0.45)), 0.55 * Math.sin(Math.PI * seg(k, 0.5, 0.85)));
+      sx = lerp(1, 0.76, pulse);
+      sy = lerp(1, 1.24, pulse);
+      // Upright again just before the catch.
+      tilt = lean * (1 - seg(k, 0.7, 1));
+      f.stream = 1 - seg(k, 0.65, 0.95);
+      f.spread = eOut(seg(k, 0.7, 1));
+      f.reach = 0.5 + 0.5 * seg(k, 0.7, 1);
+      f.gaitSpeed = 9;
+      f.gaitAmp = 0.12;
+      f.speedLines = 1 - seg(k, 0.7, 1);
+      f.eye = k > 0.7 ? "wide" : "focus";
+    } else if (t < USC.T_SETTLE) {
+      // Caught! Arms wrap round the file and Emery drifts down like a parachute.
+      const k = seg(t, USC.T_CATCH, USC.T_SETTLE);
       x = cx;
-      y = lerp(cy + USC.R * 0.75, USC.REST_Y, eIn(k));
-      tilt = lerp(0.45 * dir, 0, eOut(k));
-      sx = 1;
-      sy = 1.04;
-      f.spread = 1 - eOut(k);
-      f.hug = eOut(seg(k, 0, 0.6));
-      f.reach = 0.4 * (1 - k);
+      y = lerp(endY, USC.REST_Y - 4, eInOut(k));
+      const flutter = Math.sin(t * 14) * (1 - k);
+      sx = 1 + 0.05 * flutter;
+      sy = 1 - 0.04 * flutter;
+      f.spread = 0.55 * (1 - eOut(k));
+      f.hug = eOut(seg(k, 0, 0.4));
+      f.reach = 0.3 * (1 - k);
+      f.gaitSpeed = 4;
+      f.gaitAmp = 0.35;
       f.eye = "content";
-      f.sparkle = 0;
-    } else {
-      // Landing squash, then a happy little settle.
-      const k = seg(t, USC.T_LAND, USC.T_SETTLE);
-      x = cx;
-      y = USC.REST_Y + 4 * Math.sin(Math.PI * seg(k, 0, 0.3));
-      const sq = Math.sin(Math.PI * seg(k, 0, 0.35));
-      const rb = Math.sin(Math.PI * seg(k, 0.35, 0.75)) * 0.5;
-      sy = 1 - 0.2 * sq + 0.06 * rb;
-      sx = 1 + 0.18 * sq - 0.04 * rb;
-      f.hug = 1;
-      f.eye = "content";
-      f.dust = t - USC.T_LAND;
+      // A puff of bubbles where the catch happened.
+      f.dust = t - USC.T_CATCH;
     }
     if (t >= USC.T_CATCH) f.sparkle = seg(t, USC.T_CATCH, USC.T_CATCH + 0.7);
 
@@ -494,15 +505,23 @@ class UploadSequence {
         const p = progressAt(t, USC.T_PROG_START, progEnd);
         const v = (progressAt(t + 0.01, USC.T_PROG_START, progEnd) - p) / 0.01;
         x = lerp(USC.BAR_X0, USC.BAR_X1, p);
-        y = barStandY - 2.5 * Math.abs(Math.sin(t * 18)) * clamp(v * 2, 0, 1);
-        f.gaitSpeed = lerp(2, 11, clamp(v * 1.5, 0, 1));
-        f.gaitAmp = lerp(0.2, 0.5, clamp(v * 1.5, 0, 1));
-        f.speedLines = clamp((v - 0.35) * 2, 0, 1) * 0.6;
+        // Swimming along the bar in little jet pulses.
+        const speed = clamp(v * 1.5, 0, 1);
+        const pulse = Math.max(0, Math.sin(t * 9));
+        y = barStandY - 2 - 2 * pulse * speed;
+        sx = 1 - 0.12 * pulse * speed;
+        sy = 1 + 0.12 * pulse * speed;
+        f.gaitSpeed = lerp(2, 7, speed);
+        f.gaitAmp = lerp(0.25, 0.18, speed);
+        f.stream = 0.7 * speed;
+        f.speedLines = clamp((v - 0.3) * 2, 0, 1) * 0.7;
         f.runDir = 1;
-        tilt = 0.12 * clamp(v, 0, 1);
+        f.headX = 1;
+        f.headY = 0;
+        tilt = 0.5 * speed;
       }
       if (t >= progEnd) {
-        // Made it: a little victory hop at the end of the bar.
+        // Made it: a happy little twirl up at the end of the bar.
         x = USC.BAR_X1;
         y = barStandY - 10 * Math.sin(Math.PI * seg(t, progEnd, progEnd + 0.3));
         f.reach = Math.sin(Math.PI * seg(t, progEnd, progEnd + 0.4));

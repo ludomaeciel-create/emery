@@ -70,13 +70,12 @@ and send it with what you did.
 ## Look and feel
 - [ ] The 5 languages (Settings → Language), Arabic right-to-left
 - [ ] Wardrobe: colours and outfits, "auto" by season
-- [ ] Goalkeeper catch when dropping a file
+- [ ] Opening: ink puff, glow ripples and bubbles in Emery's colour (no white flash) — try 2 colours
+- [ ] Dropping a file: Emery floats under it, then jets up head first with a bubble trail, hugs it, drifts down, swims along the bar
 - [ ] OpenAI as chat provider (needs an OpenAI key)
 - [ ] Notion pill (Integrations → Notion, page shared with the integration)
 
 ## Still to build before launch
-- [ ] Octopus design: replace the white flash when Emery opens with our own (a star burst or a small glow, our colours)
-- [ ] Octopus design: when a file is dropped, Emery swims to catch it (octopus style) instead of running
 - [ ] Installer, auto-update, welcome screen
 - [ ] Reddit (after the questions about how clients use it)
 - [ ] Danger guard, error journal, voice auto-stop

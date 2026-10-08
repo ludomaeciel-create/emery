@@ -3,7 +3,7 @@
 
 import { Sound } from "../core/sound";
 import { COMPACT_W, BAR_H, HIDDEN_W } from "../core/layout";
-import { drawSimpleOctopus, geometry, type RGB } from "./octopus";
+import { drawSimpleOctopus, geometry, PALETTE, type RGB } from "./octopus";
 
 const hexToRGB = (hex: string): RGB => {
   const n = parseInt(hex.slice(1), 16);
@@ -209,37 +209,43 @@ function pose(t: number, tc: number): Pose {
   return p;
 }
 
-// ── Particles (seeded LCG, seed = 7) ──
+// ── Ocean effects (seeded LCG, seed = 7) ─────────────────────────────────────
+//
+// Emery arrives the way an octopus would: out of a puff of its own ink, with a
+// soft bioluminescent ripple and a few bubbles rising — all in Emery's current
+// colours, nothing white and flashy.
 
-interface RingDot { a: number; j: number; s: number; al: number }
-interface Ring { t0: number; dots: RingDot[] }
-interface Streak { a: number; sp: number; len: number; t0: number; col: string }
+interface Blob { a: number; d: number; r: number; t0: number }
+interface Bubble { x: number; r: number; t0: number; dur: number; wob: number; ph: number }
 
-const PARTICLES = (() => {
+const OCEAN = (() => {
   let seed = 7;
   const rnd = () => {
     seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
     return seed / 0x7fffffff;
   };
-  const rings: Ring[] = [0.1, 0.2, 0.3, 0.45, 0.6].map((t0) => ({
-    t0,
-    dots: Array.from({ length: 170 }, () => ({
-      a: rnd() * Math.PI * 2,
-      j: (rnd() - 0.5) * 0.22,
-      s: 0.7 + rnd() * 0.9,
-      al: 0.45 + rnd() * 0.55,
-    })),
+  const ink: Blob[] = Array.from({ length: 11 }, (_, i) => ({
+    a: (i / 11) * Math.PI * 2 + (rnd() - 0.5) * 0.5,
+    d: 6 + rnd() * 18,
+    r: 16 + rnd() * 18,
+    t0: rnd() * 0.12,
   }));
-  const cols = ["#3B9EFF", "#F29B38", "#FF5A4E", "#2EC4A0", "#A78BFA"];
-  const streaks: Streak[] = Array.from({ length: 16 }, (_, i) => ({
-    a: (i / 16) * Math.PI * 2 + (rnd() - 0.5) * 0.3,
-    sp: 230 + rnd() * 260,
-    len: 6 + rnd() * 9,
-    t0: 0.08 + rnd() * 0.14,
-    col: cols[i % 5],
+  const bubbles: Bubble[] = Array.from({ length: 16 }, () => ({
+    x: (rnd() - 0.5) * 150,
+    r: 1.4 + rnd() * 3.2,
+    t0: 0.25 + rnd() * 1.9,
+    dur: 1.1 + rnd() * 0.9,
+    wob: 3 + rnd() * 6,
+    ph: rnd() * Math.PI * 2,
   }));
-  return { rings, streaks };
+  return { ink, bubbles };
 })();
+
+/** "#FF8E92" → "255,142,146" */
+function rgb255(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+}
 
 // ── Drawing ───────────────────────────────────────────────────────────────────
 
@@ -259,16 +265,13 @@ function drawEmery(x: CanvasRenderingContext2D, p: Pose) {
   const hw = hh * ASP;
   if (hh <= 0.4) return;
 
-  // Halo: golden → blue, two passes for a soft aura
+  // Halo: a soft glow in Emery's own colour, two passes.
   if (p.halo > 0) {
-    const bl = p.haloBlue;
-    const cr = Math.round(lerp(232, 59, bl));
-    const cg = Math.round(lerp(195, 158, bl));
-    const cb = Math.round(lerp(154, 255, bl));
-    for (const [R, alpha] of [[hw * 2.6, 0.18], [hw * 4.2, 0.07]] as const) {
+    const c = rgb255(PALETTE.mid);
+    for (const [R, alpha] of [[hw * 2.4, 0.16], [hw * 4.0, 0.06]] as const) {
       const g = x.createRadialGradient(p.x, p.y, 0, p.x, p.y, R);
-      g.addColorStop(0, `rgba(${cr},${cg},${cb},${alpha * p.halo})`);
-      g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      g.addColorStop(0, `rgba(${c},${alpha * p.halo})`);
+      g.addColorStop(1, `rgba(${c},0)`);
       x.fillStyle = g;
       x.beginPath();
       x.arc(p.x, p.y, R, 0, Math.PI * 2);
@@ -329,30 +332,61 @@ function drawEmery(x: CanvasRenderingContext2D, p: Pose) {
 
 function drawParticles(x: CanvasRenderingContext2D, t: number, p: Pose) {
   if (!(p.card > 0 || p.fx < 1)) return;
-  for (const ring of PARTICLES.rings) {
-    const k = seg(t, ring.t0, ring.t0 + 1.35);
+  const fade = p.fx * Math.max(p.card, p.fx < 1 ? p.fx : 0);
+
+  // 1. Ink puff: Emery comes out of its own ink, which spreads and thins out.
+  const deep = rgb255(PALETTE.deep);
+  for (const b of OCEAN.ink) {
+    const k = seg(t, b.t0, b.t0 + 1.0);
     if (k <= 0 || k >= 1) continue;
-    const rx = lerp(14, 380, E.out(k));
-    const ry = rx * 0.34;
-    const fade = (1 - k) * (k < 0.08 ? k / 0.08 : 1) * p.fx * p.card;
-    for (const dot of ring.dots) {
-      const r = 1 + dot.j;
-      x.fillStyle = `rgba(255,255,255,${dot.al * fade})`;
-      x.fillRect(C0.x + Math.cos(dot.a) * rx * r, C0.y + Math.sin(dot.a) * ry * r, dot.s, dot.s);
-    }
-  }
-  for (const s of PARTICLES.streaks) {
-    const k = seg(t, s.t0, s.t0 + 0.6);
-    if (k <= 0 || k >= 1) continue;
-    const dist = s.sp * E.out(k) * 0.9 + 10;
-    const alpha = (1 - k) * p.fx;
-    x.strokeStyle = s.col + Math.round(alpha * 255).toString(16).padStart(2, "0");
-    x.lineWidth = 1.6;
-    x.lineCap = "round";
+    const spread = E.out(k);
+    const cx = C0.x + Math.cos(b.a) * (b.d + spread * 60);
+    const cy = C0.y + Math.sin(b.a) * (b.d + spread * 60) * 0.45;
+    const r = b.r * (0.6 + spread * 1.6);
+    const alpha = 0.32 * (1 - k) * (k < 0.1 ? k / 0.1 : 1) * fade;
+    const g = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, `rgba(${deep},${alpha})`);
+    g.addColorStop(1, `rgba(${deep},0)`);
+    x.fillStyle = g;
     x.beginPath();
-    x.moveTo(C0.x + Math.cos(s.a) * (dist - s.len), C0.y + Math.sin(s.a) * (dist - s.len) * 0.42);
-    x.lineTo(C0.x + Math.cos(s.a) * dist, C0.y + Math.sin(s.a) * dist * 0.42);
+    x.arc(cx, cy, r, 0, Math.PI * 2);
+    x.fill();
+  }
+
+  // 2. A bioluminescent ripple: three soft rings in Emery's colour.
+  const mid = rgb255(PALETTE.mid);
+  for (const t0 of [0.18, 0.4, 0.62]) {
+    const k = seg(t, t0, t0 + 1.2);
+    if (k <= 0 || k >= 1) continue;
+    const rx = lerp(30, 300, E.out(k));
+    const alpha = 0.38 * (1 - k) * (k < 0.08 ? k / 0.08 : 1) * fade;
+    x.strokeStyle = `rgba(${mid},${alpha})`;
+    x.lineWidth = lerp(3, 1, k);
+    x.beginPath();
+    x.ellipse(C0.x, C0.y + 6, rx, rx * 0.3, 0, 0, Math.PI * 2);
     x.stroke();
+  }
+
+  // 3. Bubbles rising past Emery.
+  const top = rgb255(PALETTE.top);
+  for (const b of OCEAN.bubbles) {
+    const k = seg(t, b.t0, b.t0 + b.dur);
+    if (k <= 0 || k >= 1) continue;
+    const by = lerp(150, 20, E.out(k));
+    const bx = C0.x + b.x + Math.sin(b.ph + k * 7) * b.wob;
+    const alpha = 0.7 * (k < 0.15 ? k / 0.15 : 1) * (1 - Math.max(0, k - 0.75) / 0.25) * fade;
+    x.strokeStyle = `rgba(${top},${alpha})`;
+    x.lineWidth = 1;
+    x.beginPath();
+    x.arc(bx, by, b.r, 0, Math.PI * 2);
+    x.stroke();
+    x.fillStyle = `rgba(${top},${alpha * 0.18})`;
+    x.fill();
+    // The little shine every bubble has.
+    x.fillStyle = `rgba(255,255,255,${alpha * 0.55})`;
+    x.beginPath();
+    x.arc(bx - b.r * 0.35, by - b.r * 0.35, Math.max(0.5, b.r * 0.28), 0, Math.PI * 2);
+    x.fill();
   }
 }
 
