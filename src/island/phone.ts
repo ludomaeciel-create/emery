@@ -12,6 +12,7 @@ import { State } from "../core/state";
 import { t, tMaybe, promptLanguage } from "../core/i18n";
 import { forReader } from "../core/level";
 import { checkPromise, reminderTime, splitLetter } from "./everyday";
+import { agentNameById } from "../core/agents";
 
 /** The deadline of the last letter explained on the phone, for "remind". */
 let lastDeadline: { at: string; what: string } | null = null;
@@ -28,9 +29,7 @@ const ALERTS = /^\s*\/?(?:alerts?|alertes?|alertas?|تنبيهات)\s+(on|off|aw
 const NOTE = /^\s*(?:\/note|note|nota|notes|ملاحظة)\s*[:：\-]?\s+([\s\S]+)$/i;
 
 function agentName(id: string): string {
-  if (id === "agent_gemini") return "Gemini CLI";
-  if (id.startsWith("agent_")) return id.slice(6);
-  return "Claude Code";
+  return agentNameById(id);
 }
 
 /** Plain-words status of every coding agent Emery is watching. */

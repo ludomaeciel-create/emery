@@ -43,7 +43,7 @@ const GUARD_BUDGET: Duration = Duration::from_millis(3_200);
 
 /// Fields that are pointless to forward and can be enormous (a whole file read,
 /// a full command output). The island never shows them.
-const DROPPED_FIELDS: &[&str] = &["tool_response", "transcript_path"];
+const DROPPED_FIELDS: &[&str] = &["tool_response", "transcript_path", "transcriptPath", "tool_output"];
 /// Longest string forwarded for any single field; the island truncates to far
 /// less than this anyway.
 const MAX_FIELD_LEN: usize = 2_000;
@@ -59,7 +59,8 @@ mod unix;
 use unix::connect;
 
 fn main() {
-    let Some((payload, event, agent)) = read_event() else { std::process::exit(0) };
+    let (agent, arg_event) = parse_args();
+    let Some((payload, event)) = read_event(&agent, &arg_event) else { finish(&agent, &arg_event, None) };
 
     let shell_step = event == "PreToolUse" && runs_a_command(&payload);
     let budget = match event.as_str() {
@@ -80,22 +81,70 @@ fn main() {
         let _ = tx.send(talk(&payload, waits_for_answer));
     });
 
-    if let Ok(Some(answer)) = rx.recv_timeout(budget) {
-        let json = if event == "PermissionRequest" {
-            decision_json(&answer)
-        } else if event == "PreToolUse" {
-            guard_json(&agent, &answer)
-        } else {
-            fix_json(&event, &agent, &answer)
-        };
-        if let Some(json) = json {
-            let mut out = std::io::stdout();
-            let _ = writeln!(out, "{json}");
-            let _ = out.flush();
+    let json = match rx.recv_timeout(budget) {
+        Ok(Some(answer)) => {
+            if event == "PermissionRequest" {
+                decision_json(&answer)
+            } else if event == "PreToolUse" {
+                guard_json(&agent, &answer)
+            } else {
+                fix_json(&event, &agent, &answer)
+            }
+        }
+        _ => None,
+    };
+    finish(&agent, &arg_event, json)
+}
+
+/// Prints Emery's answer, or the agent's "no opinion", and exits.
+/// Claude Code and Gemini CLI: nothing printed means "carry on as usual".
+/// Antigravity and Cursor need an answer every time (see `default_answer`).
+fn finish(agent: &str, native_event: &str, json: Option<String>) -> ! {
+    let (json, code) = match json {
+        Some(j) => (Some(j), 0),
+        None => default_answer(agent, native_event),
+    };
+    if let Some(json) = json {
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "{json}");
+        let _ = out.flush();
+    }
+    std::process::exit(code);
+}
+
+/// What an agent gets when Emery has nothing to say — closed, slow, or happy.
+///   Antigravity: every hook prints JSON; PreToolUse must carry a decision.
+///     "ask" lets Antigravity's own permission rules decide (an earlier
+///     "Always allow" still counts). Never "allow": that would skip them.
+///   Cursor: a safety hook that prints nothing or bad JSON *blocks* the
+///     command, so beforeShellExecution exits 1 instead — Cursor's documented
+///     "hook failed, carry on" (fail-open). Other hooks get valid JSON.
+fn default_answer(agent: &str, native_event: &str) -> (Option<String>, i32) {
+    match (agent, native_event) {
+        ("antigravity", "PreToolUse") => (Some(r#"{"decision":"ask"}"#.into()), 0),
+        ("antigravity", _) => (Some("{}".into()), 0),
+        ("cursor", "beforeShellExecution") => (None, 1),
+        ("cursor", "beforeSubmitPrompt") => (Some(r#"{"continue":true}"#.into()), 0),
+        ("cursor", _) => (Some("{}".into()), 0),
+        _ => (None, 0),
+    }
+}
+
+/// "emery-hook.exe [--agent <name>] [<EventName>]". --agent tags the payload
+/// with emery_agent so the app routes to the right pill; absent means Claude
+/// Code, so existing hook commands keep working unchanged.
+fn parse_args() -> (String, String) {
+    let mut agent = String::new();
+    let mut event = String::new();
+    let mut it = std::env::args().skip(1);
+    while let Some(arg) = it.next() {
+        if arg == "--agent" {
+            agent = it.next().unwrap_or_default();
+        } else if event.is_empty() {
+            event = arg;
         }
     }
-    // Nothing printed: Claude Code asks in the terminal, as if we were not here.
-    std::process::exit(0);
+    (agent, event)
 }
 
 /// The documented PermissionRequest output. Anything we do not recognise prints
@@ -120,21 +169,28 @@ fn decision_json(decision: &str) -> Option<String> {
 ///   Claude Code prompt      → hookSpecificOutput.additionalContext
 ///   Gemini CLI AfterAgent   → {"decision":"deny","reason":…} (retry with reason)
 ///   Gemini CLI BeforeAgent  → hookSpecificOutput.additionalContext
+///   Antigravity Stop        → {"decision":"continue","reason":…}
+///   Cursor stop             → {"followup_message":…}
 fn fix_json(event: &str, agent: &str, answer: &str) -> Option<String> {
     let raw = answer.trim().strip_prefix("fix ")?;
     let text: String = serde_json::from_str(raw).ok()?;
     if text.trim().is_empty() {
         return None;
     }
-    let gemini = agent == "gemini";
-    let value = match (event, gemini) {
-        ("Stop", false) => serde_json::json!({ "decision": "block", "reason": text }),
-        ("Stop", true) => serde_json::json!({ "decision": "deny", "reason": text }),
-        ("UserPromptSubmit", false) => serde_json::json!({
-            "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": text }
-        }),
-        ("UserPromptSubmit", true) => serde_json::json!({
+    let value = match (event, agent) {
+        ("Stop", "gemini") => serde_json::json!({ "decision": "deny", "reason": text }),
+        // Antigravity: "continue" keeps the agent going, the reason is its next note.
+        ("Stop", "antigravity") => serde_json::json!({ "decision": "continue", "reason": text }),
+        // Cursor sends followup_message as the user's next message.
+        ("Stop", "cursor") => serde_json::json!({ "followup_message": text }),
+        ("Stop", _) => serde_json::json!({ "decision": "block", "reason": text }),
+        ("UserPromptSubmit", "gemini") => serde_json::json!({
             "hookSpecificOutput": { "hookEventName": "BeforeAgent", "additionalContext": text }
+        }),
+        // Cursor's prompt hook can't add text; the app keeps the fix for the stop.
+        ("UserPromptSubmit", "cursor" | "antigravity") => return None,
+        ("UserPromptSubmit", _) => serde_json::json!({
+            "hookSpecificOutput": { "hookEventName": "UserPromptSubmit", "additionalContext": text }
         }),
         _ => return None,
     };
@@ -153,28 +209,31 @@ fn runs_a_command(payload: &str) -> bool {
 ///   Claude Code → permissionDecision "ask": the user decides, with the reason
 ///   Gemini CLI  → {"decision":"deny","reason":…}: the agent is told why, and
 ///                 the island offers "Allow once" for its next try
+///   Antigravity → {"decision":"force_ask"}; Cursor → {"permission":"ask"}
 fn guard_json(agent: &str, answer: &str) -> Option<String> {
     let raw = answer.trim().strip_prefix("guard ")?;
     let reason: String = serde_json::from_str(raw).ok()?;
     if reason.trim().is_empty() {
         return None;
     }
-    let value = if agent == "gemini" {
-        serde_json::json!({ "decision": "deny", "reason": reason })
-    } else {
-        serde_json::json!({
+    let value = match agent {
+        "gemini" => serde_json::json!({ "decision": "deny", "reason": reason }),
+        // force_ask: asked every time, even after an earlier "Always allow".
+        "antigravity" => serde_json::json!({ "decision": "force_ask", "reason": reason }),
+        "cursor" => serde_json::json!({ "permission": "ask", "user_message": reason, "agent_message": reason }),
+        _ => serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "ask",
                 "permissionDecisionReason": reason,
             }
-        })
+        }),
     };
     Some(value.to_string())
 }
 
-/// Reads stdin and returns the payload to forward, the event name and the agent.
-fn read_event() -> Option<(String, String, String)> {
+/// Reads stdin and returns the payload to forward and the event name.
+fn read_event(agent: &str, arg_event: &str) -> Option<(String, String)> {
     let mut raw = Vec::new();
     if std::io::stdin().read_to_end(&mut raw).is_err() || raw.is_empty() {
         return None;
@@ -187,26 +246,16 @@ fn read_event() -> Option<(String, String, String)> {
     let mut payload = serde_json::from_slice::<serde_json::Value>(&raw).ok()?;
     let map = payload.as_object_mut()?;
 
-    // Parse argv: "emery-hook.exe [--agent <name>] [<EventName>]"
-    // --agent tags the payload with emery_agent so the app routes to the right pill.
-    // Absent or invalid names are validated and discarded by the app, not here.
-    let mut agent = String::new();
-    let mut arg_event = String::new();
-    {
-        let mut it = std::env::args().skip(1);
-        while let Some(arg) = it.next() {
-            if arg == "--agent" {
-                agent = it.next().unwrap_or_default();
-            } else if arg_event.is_empty() {
-                arg_event = arg;
-            }
-        }
-    }
-    // Which agent this hook was installed for. Absent means Claude Code,
-    // so existing hook commands keep working unchanged.
+    // Absent or invalid agent names are validated and discarded by the app.
     if !agent.is_empty() {
-        map.insert("emery_agent".into(), serde_json::Value::String(agent.clone()));
+        map.insert("emery_agent".into(), serde_json::Value::String(agent.to_string()));
     }
+    match agent {
+        "antigravity" => reshape_antigravity(map),
+        "cursor" => reshape_cursor(map),
+        _ => {}
+    }
+    let arg_event = arg_event.to_string();
     let raw_event = map
         .get("hook_event_name")
         .and_then(|v| v.as_str())
@@ -240,6 +289,11 @@ fn read_event() -> Option<(String, String, String)> {
                 map.insert("tool_stderr".into(), serde_json::Value::String(stderr.to_string()));
             }
         }
+    }
+    // Antigravity puts a failed tool's message straight in "error".
+    let has_error = map.get("error").and_then(|e| e.as_str()).map(|e| !e.trim().is_empty()).unwrap_or(false);
+    if has_error && event == "PostToolUse" {
+        event = "PostToolUseFailure".into();
     }
     map.insert("hook_event_name".into(), serde_json::Value::String(event.clone()));
 
@@ -280,7 +334,76 @@ fn read_event() -> Option<(String, String, String)> {
 
     let mut line = payload.to_string();
     line.push('\n');
-    Some((line, event, agent))
+    Some((line, event))
+}
+
+/// First string among `keys` in `obj`.
+fn first_str(obj: &serde_json::Map<String, serde_json::Value>, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|k| obj.get(*k).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string))
+}
+
+/// Antigravity's camelCase payload → the Claude Code shape.
+///   toolCall { name, args } → tool_name, tool_input (+ command, file_path)
+///   conversationId → session_id, workspacePaths[0] → cwd
+fn reshape_antigravity(map: &mut serde_json::Map<String, serde_json::Value>) {
+    if let Some(call) = map.remove("toolCall") {
+        if let Some(name) = call.get("name").and_then(|v| v.as_str()) {
+            map.insert("tool_name".into(), name.into());
+        }
+        let mut input = call.get("args").and_then(|a| a.as_object()).cloned().unwrap_or_default();
+        if !input.contains_key("command") {
+            if let Some(c) = first_str(&input, &["CommandLine", "commandLine", "command_line", "cmd"]) {
+                input.insert("command".into(), c.into());
+            }
+        }
+        if !input.contains_key("file_path") {
+            if let Some(f) = first_str(&input, &["TargetFile", "targetFile", "AbsolutePath", "absolutePath", "filePath", "path"]) {
+                input.insert("file_path".into(), f.into());
+            }
+        }
+        map.insert("tool_input".into(), serde_json::Value::Object(input));
+    }
+    if let Some(id) = first_str(map, &["conversationId"]) {
+        map.insert("session_id".into(), id.into());
+    }
+    if !map.contains_key("cwd") {
+        if let Some(dir) = map.get("workspacePaths").and_then(|w| w.get(0)).and_then(|v| v.as_str()).map(str::to_string) {
+            map.insert("cwd".into(), dir.into());
+        }
+    }
+    // An error may come as an object; the island wants text.
+    if let Some(msg) = map.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()).map(str::to_string) {
+        map.insert("error".into(), msg.into());
+    }
+}
+
+/// Cursor's payload → the Claude Code shape.
+///   conversation_id → session_id, workspace_roots[0] → cwd
+///   beforeShellExecution { command } → tool_name "Shell", tool_input.command
+///   postToolUseFailure { error_message } → error
+fn reshape_cursor(map: &mut serde_json::Map<String, serde_json::Value>) {
+    // Not needed by Emery, and personal.
+    map.remove("user_email");
+    if let Some(id) = first_str(map, &["conversation_id"]) {
+        map.insert("session_id".into(), id.into());
+    }
+    if first_str(map, &["cwd"]).is_none() {
+        if let Some(dir) = map.get("workspace_roots").and_then(|w| w.get(0)).and_then(|v| v.as_str()).map(str::to_string) {
+            map.insert("cwd".into(), dir.into());
+        }
+    }
+    let event = map.get("hook_event_name").and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    if event == "beforeShellExecution" {
+        if let Some(command) = first_str(map, &["command"]) {
+            map.insert("tool_name".into(), "Shell".into());
+            map.insert("tool_input".into(), serde_json::json!({ "command": command }));
+        }
+    }
+    if let Some(err) = first_str(map, &["error_message"]) {
+        if !map.contains_key("error") {
+            map.insert("error".into(), err.into());
+        }
+    }
 }
 
 /// The text of a tool response: a string, or an array of `{ text }` parts.
@@ -336,13 +459,22 @@ fn failed_command_output(resp: &serde_json::Value) -> Option<String> {
     Some(if body.is_empty() { format!("Exit code {code}") } else { format!("{body}\n(exit code {code})") })
 }
 
-/// Gemini CLI event names → the Claude Code names the island understands.
+/// Gemini CLI and Cursor event names → the Claude Code names the island
+/// understands. Antigravity already uses PreToolUse / PostToolUse / Stop;
+/// its PreInvocation (every model call) is sorted out by the app.
 fn normalize_event(name: &str) -> &str {
     match name {
         "BeforeTool" | "BeforeToolSelection" => "PreToolUse",
         "AfterTool" => "PostToolUse",
         "BeforeAgent" => "UserPromptSubmit",
         "AfterAgent" => "Stop",
+        "sessionStart" => "SessionStart",
+        "sessionEnd" => "SessionEnd",
+        "beforeSubmitPrompt" => "UserPromptSubmit",
+        "beforeShellExecution" => "PreToolUse",
+        "postToolUse" => "PostToolUse",
+        "postToolUseFailure" => "PostToolUseFailure",
+        "stop" => "Stop",
         other => other,
     }
 }
@@ -467,5 +599,74 @@ mod tests {
         let s = v["tool_input"]["content"].as_str().unwrap();
         assert!(s.len() <= MAX_FIELD_LEN + 4);
         assert!(s.ends_with('…'));
+    }
+
+    #[test]
+    fn antigravity_and_cursor_always_get_an_answer() {
+        // Emery closed or silent: Antigravity's PreToolUse needs a decision,
+        // and never "allow" (that would skip the user's own rules).
+        assert_eq!(default_answer("antigravity", "PreToolUse"), (Some(r#"{"decision":"ask"}"#.into()), 0));
+        assert_eq!(default_answer("antigravity", "Stop"), (Some("{}".into()), 0));
+        // Cursor blocks a shell command on empty output: fail open with exit 1.
+        assert_eq!(default_answer("cursor", "beforeShellExecution"), (None, 1));
+        assert_eq!(default_answer("cursor", "beforeSubmitPrompt").0.unwrap(), r#"{"continue":true}"#);
+        assert_eq!(default_answer("cursor", "stop").0.unwrap(), "{}");
+        // Claude Code and Gemini CLI: unchanged, silence.
+        assert_eq!(default_answer("", "PreToolUse"), (None, 0));
+        assert_eq!(default_answer("gemini", "PreToolUse"), (None, 0));
+    }
+
+    #[test]
+    fn guard_and_fix_speak_each_agents_language() {
+        let ag = guard_json("antigravity", r#"guard "deletes files""#).unwrap();
+        assert!(ag.contains(r#""decision":"force_ask""#) && ag.contains("deletes files"));
+        let cu = guard_json("cursor", r#"guard "deletes files""#).unwrap();
+        assert!(cu.contains(r#""permission":"ask""#) && cu.contains("agent_message"));
+        let ag_fix = fix_json("Stop", "antigravity", r#"fix "run npm i""#).unwrap();
+        assert_eq!(ag_fix, r#"{"decision":"continue","reason":"run npm i"}"#);
+        let cu_fix = fix_json("Stop", "cursor", r#"fix "run npm i""#).unwrap();
+        assert_eq!(cu_fix, r#"{"followup_message":"run npm i"}"#);
+        assert!(fix_json("UserPromptSubmit", "cursor", r#"fix "x""#).is_none());
+    }
+
+    #[test]
+    fn antigravity_payload_is_reshaped() {
+        let mut v = serde_json::json!({
+            "conversationId": "c1",
+            "workspacePaths": ["C:/code/robot"],
+            "toolCall": { "name": "run_command", "args": { "CommandLine": "rm -rf build", "Cwd": "C:/code/robot" } },
+            "stepIdx": 3,
+        });
+        reshape_antigravity(v.as_object_mut().unwrap());
+        assert_eq!(v["session_id"], "c1");
+        assert_eq!(v["cwd"], "C:/code/robot");
+        assert_eq!(v["tool_name"], "run_command");
+        assert_eq!(v["tool_input"]["command"], "rm -rf build");
+        assert!(runs_a_command(&v.to_string()));
+        let mut e = serde_json::json!({ "error": { "message": "file not found" }, "toolCall": { "name": "view_file", "args": {} } });
+        reshape_antigravity(e.as_object_mut().unwrap());
+        assert_eq!(e["error"], "file not found");
+        assert!(!runs_a_command(&e.to_string()));
+    }
+
+    #[test]
+    fn cursor_payload_is_reshaped() {
+        let mut v = serde_json::json!({
+            "hook_event_name": "beforeShellExecution",
+            "conversation_id": "k9",
+            "workspace_roots": ["/home/a/app"],
+            "command": "git push --force",
+            "user_email": "someone@example.com",
+        });
+        reshape_cursor(v.as_object_mut().unwrap());
+        assert_eq!(v["session_id"], "k9");
+        assert_eq!(v["cwd"], "/home/a/app");
+        assert_eq!(v["tool_input"]["command"], "git push --force");
+        assert!(v.get("user_email").is_none());
+        assert_eq!(normalize_event("beforeShellExecution"), "PreToolUse");
+        assert_eq!(normalize_event("stop"), "Stop");
+        let mut f = serde_json::json!({ "hook_event_name": "postToolUseFailure", "error_message": "exit 1" });
+        reshape_cursor(f.as_object_mut().unwrap());
+        assert_eq!(f["error"], "exit 1");
     }
 }

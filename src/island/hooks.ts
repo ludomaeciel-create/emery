@@ -12,6 +12,7 @@ import * as journal from "../core/journal";
 import { forReader } from "../core/level";
 import { hardwareContext } from "../core/arduino";
 import * as coach from "./coach";
+import { AGENT_COLORS, agentDisplayName } from "../core/agents";
 
 const CLAUDE_ID = "integration_claude";
 
@@ -113,6 +114,7 @@ function validateAgent(raw: string | undefined): string | null {
 const FALLBACK_COLORS = ["#22C55E", "#EAB308", "#60A5FA", "#E879F9"];
 
 function agentColor(name: string): string {
+  if (AGENT_COLORS[name]) return AGENT_COLORS[name];
   let h = 0;
   for (let i = 0; i < name.length; i++) {
     h = (Math.imul(31, h) + name.charCodeAt(i)) | 0;
@@ -211,7 +213,7 @@ export function meterLine(level: string, key: string, file: string): string {
 }
 
 function agentNameOf(agent: string): string {
-  return !agent ? "Claude Code" : agent === "gemini" ? "Gemini CLI" : agent;
+  return agentDisplayName(agent);
 }
 
 export function registerHookHandlers(island: Island) {
@@ -252,8 +254,7 @@ export function registerHookHandlers(island: Island) {
 
 /** Agent name for alerts. */
 function agentLabel(validAgent: string | null): string {
-  if (!validAgent) return "Claude Code";
-  return validAgent === "gemini" ? "Gemini CLI" : validAgent;
+  return agentDisplayName(validAgent);
 }
 
 function handleHook(island: Island, payload: HookPayload) {
@@ -294,7 +295,7 @@ function handleHook(island: Island, payload: HookPayload) {
   /** Ensure the agent pill exists (no-op for Claude Code). */
   const ensurePill = () => {
     if (isExternalAgent) {
-      State.upsertExternalAgent(agentId, validAgent!, agentColor(validAgent!));
+      State.upsertExternalAgent(agentId, agentDisplayName(validAgent), agentColor(validAgent!));
     } else {
       upsert(projectName, cwd);
     }

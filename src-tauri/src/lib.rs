@@ -10,6 +10,7 @@ mod focus;
 mod fix;
 mod gemini;
 mod gemini_hooks;
+mod agent_hooks;
 mod guard;
 mod guard_rules;
 mod hooks;
@@ -233,6 +234,23 @@ async fn gemini_cli_key_clear() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(cli_key::clear)
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Antigravity and Cursor: same three steps as Gemini CLI, by agent name.
+#[tauri::command]
+fn agent_hooks_status(agent: String) -> Result<HookStatus, String> {
+    Ok(agent_hooks::status(agent_hooks::Agent::parse(&agent)?))
+}
+
+#[tauri::command]
+fn agent_hooks_preview(agent: String, install: bool) -> Result<HookPreview, String> {
+    agent_hooks::preview(agent_hooks::Agent::parse(&agent)?, install)
+}
+
+/// Only ever called from an explicit click in the settings window.
+#[tauri::command]
+fn agent_hooks_apply(agent: String, install: bool, fingerprint: String) -> Result<String, String> {
+    agent_hooks::write(agent_hooks::Agent::parse(&agent)?, install, &fingerprint)
 }
 
 /// Only ever called from an explicit click in the settings window.
@@ -910,6 +928,9 @@ pub fn run() {
             gemini_hooks_status,
             gemini_hooks_preview,
             gemini_hooks_apply,
+            agent_hooks_status,
+            agent_hooks_preview,
+            agent_hooks_apply,
             gemini_cli_key_present,
             gemini_cli_key_set,
             gemini_cli_key_clear,

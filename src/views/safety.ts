@@ -13,6 +13,7 @@ import { t } from "../core/i18n";
 import { washRGBA } from "../core/layout";
 import { guardWhy } from "../island/hooks";
 import { findWayOut, improvePrompt, stuckWhy } from "../island/coach";
+import { agentDisplayName } from "../core/agents";
 
 export function buildGuard(hooks: { collapse(): void; notify(): void }): ViewHost {
   const title = h("div", { class: "title" });
@@ -44,7 +45,7 @@ export function buildGuard(hooks: { collapse(): void; notify(): void }): ViewHos
     sync() {
       const g = State.guardPause;
       if (!g) return;
-      const agent = !g.agent ? "Claude Code" : g.agent === "gemini" ? "Gemini CLI" : g.agent;
+      const agent = agentDisplayName(g.agent);
       title.textContent = t("guard.paused", { agent });
       code.textContent = g.pause.command;
       why.textContent = guardWhy(g);

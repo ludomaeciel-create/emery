@@ -35,6 +35,8 @@ windows = { version = "0.61", features = [
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_WindowsAndMessaging",
   "Win32_System_Com",
+  # Short 8.3 path of the hook relay for agents whose shell is unknown.
+  "Win32_Storage_FileSystem",
   # Reading WhatsApp's notifications (only when "Watch WhatsApp" is on).
   "Foundation",
   "Foundation_Collections",

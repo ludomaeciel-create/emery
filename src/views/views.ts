@@ -16,6 +16,7 @@ import { meterLine } from "../island/hooks";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { t } from "../core/i18n";
 import { renderIntegrationCard, type IntegrationCardHooks } from "./integrations";
+import { agentNameById } from "../core/agents";
 
 export interface ViewActions {
   setView(v: IslandViewName): void;
@@ -71,9 +72,7 @@ function btn(
 /** The coding agent behind a pill, by name. */
 function agentName(task: AgentTask | null): string {
   if (!task) return "Claude Code";
-  if (task.id === "agent_gemini") return "Gemini CLI";
-  if (task.id.startsWith("agent_")) return task.name;
-  return "Claude Code";
+  return agentNameById(task.id);
 }
 
 /** AgentWho — coloured dot + task name + grey label. */

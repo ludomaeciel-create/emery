@@ -199,6 +199,23 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
     let cwd = payload.get("cwd").and_then(Value::as_str).unwrap_or_default().to_string();
     let agent = payload.get("emery_agent").and_then(Value::as_str).unwrap_or_default().to_string();
 
+    // Antigravity has no "new prompt" event, only PreInvocation before every
+    // model call. The first one of a turn is the turn starting (undo snapshot,
+    // "working" on the island); the rest are ignored until its Stop.
+    let mut event = event;
+    if event == "PreInvocation" {
+        let new_turn = !session.is_empty() && starts_turn(&session);
+        if !new_turn {
+            pipe.finish();
+            return;
+        }
+        event = "UserPromptSubmit".into();
+        payload["hook_event_name"] = json!("UserPromptSubmit");
+    }
+    if event == "Stop" && !session.is_empty() {
+        open_turns().remove(&session);
+    }
+
     // A shell command is about to run: the danger meter and the secret guard
     // get a quick look (guard.rs). Silence lets it run.
     if event == "PreToolUse" {
@@ -251,8 +268,12 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
             }
         }
         let _ = app.emit_to(WINDOW_LABEL, "hook", payload);
+        // Cursor and Antigravity can only take a fix at the stop: don't spend
+        // a queued one on a prompt hook that can't deliver it.
+        let prompt_only = event == "UserPromptSubmit" && matches!(agent.as_str(), "cursor" | "antigravity");
         let fixes = app.state::<crate::fix::Fixes>();
-        if let Some(text) = fixes.answer(&session, event == "Stop").await {
+        let answer = if prompt_only { None } else { fixes.answer(&session, event == "Stop").await };
+        if let Some(text) = answer {
             // One line: the word, then the text as a JSON string.
             let line = format!("fix {}\n", Value::String(text));
             let _ = pipe.write_all(line.as_bytes()).await;
@@ -289,6 +310,23 @@ async fn handle(app: AppHandle, mut pipe: impl Relay) {
         let _ = pipe.flush().await;
     }
     pipe.finish();
+}
+
+/// Antigravity sessions in the middle of a turn (see PreInvocation above),
+/// with the time of their last model call.
+fn open_turns() -> std::sync::MutexGuard<'static, HashMap<String, std::time::Instant>> {
+    static OPEN: std::sync::OnceLock<Mutex<HashMap<String, std::time::Instant>>> = std::sync::OnceLock::new();
+    OPEN.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A model call starts a new turn unless the same session made one in the
+/// last 30 minutes without stopping. The gap covers a Stop that never came
+/// (agent closed mid-turn); within a turn even a long npm install is shorter.
+fn starts_turn(session: &str) -> bool {
+    let now = std::time::Instant::now();
+    let mut open = open_turns();
+    open.retain(|_, last| now.duration_since(*last) < Duration::from_secs(1800));
+    open.insert(session.to_string(), now).is_none()
 }
 
 /// Two waits: a short one for "the card is up", then the long one for a human.

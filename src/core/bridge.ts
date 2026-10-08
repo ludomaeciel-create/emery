@@ -78,6 +78,12 @@ export const Bridge = {
   geminiHooksPreview: (install: boolean) => callOrThrow<HookPreview>("gemini_hooks_preview", { install }),
   geminiHooksApply: (install: boolean, fingerprint: string) =>
     callOrThrow<string>("gemini_hooks_apply", { install, fingerprint }),
+  // ── Antigravity / Cursor hooks (same rules, by agent name) ───────────────
+  agentHooksStatus: (agent: string) => call<HookStatus>("agent_hooks_status", { agent }),
+  agentHooksPreview: (agent: string, install: boolean) =>
+    callOrThrow<HookPreview>("agent_hooks_preview", { agent, install }),
+  agentHooksApply: (agent: string, install: boolean, fingerprint: string) =>
+    callOrThrow<string>("agent_hooks_apply", { agent, install, fingerprint }),
   /** Gemini CLI's own key (GEMINI_API_KEY for this Windows user). */
   geminiCliKeyPresent: () => call<boolean>("gemini_cli_key_present"),
   geminiCliKeySet: (value: string) => callOrThrow<void>("gemini_cli_key_set", { value }),

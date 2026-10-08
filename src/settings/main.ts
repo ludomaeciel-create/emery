@@ -46,10 +46,12 @@ function renderDiff(text: string): HTMLElement {
   return box;
 }
 
-// ── Coding agent sections (Claude Code, Gemini CLI) ───────────────────────────
+// ── Coding agent sections (Claude Code, Gemini CLI, Antigravity, Cursor) ───────────────────────────
 
 interface AgentHooks {
   name: string;
+  /** i18n key of a line under the title (what it covers, what to do after). */
+  hint?: string;
   status: () => Promise<HookStatus | null>;
   preview: (install: boolean) => Promise<HookPreview>;
   apply: (install: boolean, fingerprint: string) => Promise<string>;
@@ -68,6 +70,27 @@ const GEMINI_HOOKS: AgentHooks = {
   preview: (i) => Bridge.geminiHooksPreview(i),
   apply: (i, f) => Bridge.geminiHooksApply(i, f),
 };
+
+const ANTIGRAVITY_HOOKS: AgentHooks = {
+  name: "Antigravity",
+  hint: "s.antigravityHint",
+  status: () => Bridge.agentHooksStatus("antigravity"),
+  preview: (i) => Bridge.agentHooksPreview("antigravity", i),
+  apply: (i, f) => Bridge.agentHooksApply("antigravity", i, f),
+};
+
+const CURSOR_HOOKS: AgentHooks = {
+  name: "Cursor",
+  hint: "s.cursorHint",
+  status: () => Bridge.agentHooksStatus("cursor"),
+  preview: (i) => Bridge.agentHooksPreview("cursor", i),
+  apply: (i, f) => Bridge.agentHooksApply("cursor", i, f),
+};
+
+/** "C:\Users\a\.cursor\hooks.json" → "hooks.json". */
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || "settings.json";
+}
 
 function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
   const body = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
@@ -97,7 +120,7 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
           : t("s.notInstalled", { agent: agent.name }),
       }),
       h("div", { class: "row" },
-        h("label", { text: "settings.json" }),
+        h("label", { text: fileName(status.settingsPath) }),
         h("span", { class: "path", text: status.settingsPath }),
       ),
       h("div", { class: "row" },
@@ -107,6 +130,7 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
       ),
     );
 
+    if (agent.hint) body.append(h("div", { class: "hint", text: t(agent.hint) }));
     if (agent.name === "Gemini CLI") body.append(cliKeyRow());
 
     if (!status.hookReady) {
@@ -1251,6 +1275,9 @@ async function main() {
   const geminiStatus = (await Bridge.geminiHooksStatus()) ?? {
     installed: false, settingsPath: "", hookPath: "", hookReady: false,
   };
+  const noHooks = { installed: false, settingsPath: "", hookPath: "", hookReady: false };
+  const antigravityStatus = (await Bridge.agentHooksStatus("antigravity")) ?? { ...noHooks };
+  const cursorStatus = (await Bridge.agentHooksStatus("cursor")) ?? { ...noHooks };
   const hasClaude = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
   const hasTelegram = (await Bridge.secretPresent("telegram-token")) ?? false;
@@ -1269,6 +1296,8 @@ async function main() {
     h("h1", {}, h("span", { text: "Emery" }), h("span", { class: "version", text: version })),
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
+    agentSection(antigravityStatus, ANTIGRAVITY_HOOKS),
+    agentSection(cursorStatus, CURSOR_HOOKS),
     safetySection(),
     journalSection(),
     arduinoSection(),

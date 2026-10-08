@@ -45,6 +45,30 @@ closed, also send `%LOCALAPPDATA%\Emery\emery.log`.
 - [ ] 3.8 The Gemini CLI key box in Settings works (it is a separate key from the chat one)
 - [ ] 3.9 Drop a PDF from File Explorer. This is a known problem; "click to choose" works instead
 
+### 3A. Antigravity (new; Google's replacement for Gemini CLI)
+Install the Antigravity CLI (`agy`) and/or the Antigravity 2.0 app first.
+- [ ] 3A.1 Settings → Antigravity → Install. You see the change to `.gemini\config\hooks.json` and a backup is made. Restart Antigravity
+- [ ] 3A.2 In `agy`, type `/hooks`. Emery's hook ("emery") is listed. **If it isn't, stop and tell me**
+- [ ] 3A.3 Give `agy` a task. An "Antigravity" pill appears on Emery and shows it working, then finished
+- [ ] 3A.4 Make a command fail. Emery explains the error. "Fix it" makes Antigravity continue with the fix
+- [ ] 3A.5 Ask it to run `rm -rf build`. Emery shows the red card, and Antigravity asks you before running it
+- [ ] 3A.6 A normal command (`npm test`). Antigravity behaves as it did before Emery: **tell me if it now asks you more often than before**
+- [ ] 3A.7 Let it change files → the finished card shows "↩ Undo" → it works
+- [ ] 3A.8 Close Emery and use Antigravity. Nothing is blocked; it just asks you before commands as usual
+- [ ] 3A.9 Try the Antigravity 2.0 app too (same hooks file). Does the pill appear?
+- [ ] 3A.10 Settings → Antigravity → Uninstall. Only Emery's part is removed from the file
+
+### 3B. Cursor (new)
+- [ ] 3B.1 Settings → Cursor → Install. You see the change to `.cursor\hooks.json` and a backup is made. Restart Cursor
+- [ ] 3B.2 Use Cursor's agent. A "Cursor" pill appears on Emery and shows it working, then finished
+- [ ] 3B.3 Make a command fail. Emery explains it. "Fix it" sends the fix as your next message in Cursor
+- [ ] 3B.4 Ask it to run `rm -rf build`. Emery's red card shows, and Cursor asks you before running it
+- [ ] 3B.5 A normal command. Cursor runs it as before. **Tell me if Cursor shows "hook failed" warnings**
+- [ ] 3B.6 Close Emery and use Cursor. Commands still run (nothing blocked)
+- [ ] 3B.7 A vague request ("fix it") gives the prompt tip card, like with Claude Code
+- [ ] 3B.8 Settings → Cursor → Uninstall. Only Emery's lines are removed; your other Cursor hooks stay
+- [ ] 3B.9 If your Windows user name has a space in it (e.g. "Ana Lima"), do 3A.3 and 3B.2 on that account too
+
 ## 4. Safety net (danger meter, secret guard, undo)
 - [ ] 4.1 The approval card shows 🟢 / 🟠 / 🔴 with one plain line, both on the island and on Telegram
 - [ ] 4.2 Ask the agent to run `rm -rf build`. It is paused, the reason is shown, and you decide
