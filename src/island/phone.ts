@@ -10,6 +10,13 @@
 import { Bridge, onEvent } from "../core/bridge";
 import { State } from "../core/state";
 import { t, tMaybe, promptLanguage } from "../core/i18n";
+import { forReader } from "../core/level";
+import { checkPromise, reminderTime, splitLetter } from "./everyday";
+
+/** The deadline of the last letter explained on the phone, for "remind". */
+let lastDeadline: { at: string; what: string } | null = null;
+const REMIND = /^\s*\/?(remind|rappelle|rappel|recuérdame|recuerdame|lembra|lembrete|ذكرني)\b/i;
+const SCAM_ASK = /^\s*\/?(scam|arnaque|estafa|golpe|احتيال)\b\s*[:?]?\s*/i;
 
 /** "reply to Mum: I'll be late" (any of the five languages). */
 const REPLY_NAMED =
@@ -54,6 +61,7 @@ function localDateTime(d: Date) {
 /** Answers a WhatsApp message from the phone, and says what happened. */
 async function answerWhatsapp(from: string, incoming: string, instruction: string): Promise<string> {
   const result = await Bridge.messageReply(from, incoming, instruction, null);
+  checkPromise(result.text, result.to);
   return result.status === "sent"
     ? t("msg.sent", { to: result.to, text: result.text })
     : t("msg.writtenAway", { to: result.to, text: result.text });
@@ -74,7 +82,40 @@ function setAlerts(mode: string): string {
   return t(mode === "off" ? "alerts.off" : mode === "on" ? "alerts.on" : "alerts.away");
 }
 
-async function handle(text: string, replyTo?: { from: string; text: string } | null): Promise<string> {
+/** A photo or PDF from the phone: a letter to explain, or a possible scam. */
+async function handleFile(file: { name: string; path: string }, note: string, forwarded: boolean): Promise<string> {
+  const scam = forwarded || SCAM_ASK.test(note);
+  const raw = await Bridge.assistFile(file.path, scam ? "scam" : "letter", note.replace(SCAM_ASK, ""), forReader());
+  if (scam) return raw;
+  const { shown, facts } = splitLetter(raw);
+  const at = facts?.deadline ? reminderTime(facts.deadline) : null;
+  lastDeadline = at ? { at, what: facts?.what || facts?.subject || t("ev.letterDefault") } : null;
+  return lastDeadline
+    ? `${shown}\n\n${t("ev.phoneRemindOffer", { date: facts?.deadline ?? "" })}`
+    : shown;
+}
+
+async function handle(
+  text: string,
+  replyTo?: { from: string; text: string } | null,
+  file?: { name: string; path: string } | null,
+  forwarded = false,
+): Promise<string> {
+  if (file) return handleFile(file, text, forwarded);
+  // "remind": the deadline of the letter just explained.
+  if (REMIND.test(text) && lastDeadline) {
+    await Bridge.reminderAdd(lastDeadline.what, new Date(lastDeadline.at).getTime());
+    const done = t("ev.phoneReminded", { when: lastDeadline.at.replace("T", " ") });
+    lastDeadline = null;
+    return done;
+  }
+  // A message forwarded from someone else, or "scam: …": is it a scam?
+  if (forwarded || SCAM_ASK.test(text)) {
+    return Bridge.telegramAsk(
+      `Is this a scam? Start with "🚩 Very likely a scam", "⚠️ Suspicious" or "✅ Looks genuine", then the red flags in short bullets and what to do. Never tell me to open the link. The message: «${text.replace(SCAM_ASK, "")}»\n${forReader()}`,
+      true,
+    );
+  }
   // Telegram's Reply on a forwarded WhatsApp message: that's the answer.
   if (replyTo) return answerWhatsapp(replyTo.from, replyTo.text, text);
   const alerts = text.match(ALERTS);
@@ -116,10 +157,15 @@ async function handle(text: string, replyTo?: { from: string; text: string } | n
 }
 
 export function registerPhone() {
-  void onEvent<{ text: string; replyTo?: { from: string; text: string } | null }>("telegram-message", async ({ text, replyTo }) => {
+  void onEvent<{
+    text: string;
+    replyTo?: { from: string; text: string } | null;
+    file?: { name: string; path: string } | null;
+    forwarded?: boolean;
+  }>("telegram-message", async ({ text, replyTo, file, forwarded }) => {
     let answer: string;
     try {
-      answer = await handle(text, replyTo);
+      answer = await handle(text, replyTo, file, forwarded ?? false);
     } catch (err) {
       const msg = String(err).replace(/^Error:\s*/, "");
       answer = `⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg}`;

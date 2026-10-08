@@ -74,6 +74,40 @@ fn deliver(app: &AppHandle, from: String, text: String) {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Unread {
+    pub from: String,
+    /// When Emery first saw the oldest still-unread message from them.
+    pub since_ms: u64,
+    pub count: usize,
+}
+
+/// Tells the island who has unread WhatsApp messages, when that changes.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn report_unread(app: &AppHandle, unread: &std::collections::HashMap<u32, (String, u64)>, last: &mut String) {
+    let mut by: std::collections::BTreeMap<String, (u64, usize)> = std::collections::BTreeMap::new();
+    for (from, at) in unread.values() {
+        let e = by.entry(from.clone()).or_insert((*at, 0));
+        e.0 = e.0.min(*at);
+        e.1 += 1;
+    }
+    let list: Vec<Unread> = by.into_iter().map(|(from, (since_ms, count))| Unread { from, since_ms, count }).collect();
+    let key = list.iter().map(|u| format!("{}:{}:{}", u.from, u.since_ms, u.count)).collect::<Vec<_>>().join("|");
+    if &key != last {
+        *last = key;
+        let _ = app.emit_to(WINDOW_LABEL, "whatsapp-unread", list);
+    }
+}
+
 /// Splits a notification's text lines into (sender, message).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn split_texts(texts: &[String]) -> Option<(String, String)> {
@@ -142,6 +176,10 @@ mod imp {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         }
         let mut seen: HashSet<u32> = HashSet::new();
+        // WhatsApp notifications still in the Action Center: id → (sender, first seen).
+        // Still there = still unread (opening the chat clears them).
+        let mut unread: std::collections::HashMap<u32, (String, u64)> = std::collections::HashMap::new();
+        let mut last_report = String::new();
         // The first pass after switching on only notes what is already there:
         // old messages are not announced again.
         let mut primed = false;
@@ -151,6 +189,7 @@ mod imp {
             if !enabled {
                 primed = false;
                 seen.clear();
+                unread.clear();
                 std::thread::sleep(Duration::from_secs(3));
                 continue;
             }
@@ -180,7 +219,7 @@ mod imp {
                 for n in list {
                     let Ok(id) = n.Id() else { continue };
                     current.insert(id);
-                    if !primed || seen.contains(&id) {
+                    if seen.contains(&id) {
                         continue;
                     }
                     let Ok((app_name, texts)) = read(&n) else { continue };
@@ -188,12 +227,18 @@ mod imp {
                         continue;
                     }
                     if let Some((from, text)) = split_texts(&texts) {
-                        deliver(&app, from, text);
+                        unread.entry(id).or_insert_with(|| (from.clone(), now_ms()));
+                        // Old ones from before switching on are counted, not announced.
+                        if primed {
+                            deliver(&app, from, text);
+                        }
                     }
                 }
                 // Forget the ones that are gone from the Action Center.
                 seen = current;
+                unread.retain(|id, _| seen.contains(id));
                 primed = true;
+                report_unread(&app, &unread, &mut last_report);
             }
             std::thread::sleep(Duration::from_secs(2));
         }

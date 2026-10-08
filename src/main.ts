@@ -16,6 +16,7 @@ import { toggleDictation } from "./island/dictation";
 import { replyByVoice } from "./views/message";
 import { loadJournal, watchJournal } from "./core/journal";
 import { registerBoards } from "./core/arduino";
+import { registerEveryday, onIncoming } from "./island/everyday";
 import { t as tr } from "./core/i18n";
 import type { IncomingMessage } from "./core/state";
 
@@ -120,6 +121,8 @@ async function main() {
   // there (a permission card, the chat you're typing in, a dictation, a reminder).
   await onEvent<IncomingMessage>("incoming-message", (msg) => {
     State.lastIncoming = msg;
+    // Scam flags, and held quietly during a focus session.
+    if (onIncoming(msg)) return;
     if (!State.settings.messagesOnScreen || State.paused) return;
     const busy =
       !!State.pendingApproval ||
@@ -162,6 +165,7 @@ async function main() {
     State.notify();
   });
 
+  registerEveryday(island);
   registerHookHandlers(island);
   registerPhone();
   registerIntegrationHandlers(island);

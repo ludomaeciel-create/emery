@@ -257,6 +257,10 @@ export interface QuizState {
   picked: number;
   score: number;
   done: boolean;
+  /** Right or wrong, per question answered. */
+  results?: boolean[];
+  /** Called once at the end (study decks reschedule their cards). */
+  onDone?: (results: boolean[]) => void;
 }
 
 /** "🧠 Quiz me": three questions on what the agent just built. */
@@ -309,6 +313,7 @@ export function quizPick(option: number) {
   quiz.picked = option;
   const right = option === quiz.questions[quiz.index].answer;
   if (right) quiz.score += 1;
+  (quiz.results ??= []).push(right);
   Sound.play(right ? "proud" : "blip");
   State.notify();
 }
@@ -323,6 +328,7 @@ export function quizNext() {
   } else if (!quiz.done) {
     quiz.done = true;
     journal.recordQuiz(quiz.project, quiz.score, quiz.questions.length);
+    quiz.onDone?.(quiz.results ?? []);
     Sound.play(quiz.score === quiz.questions.length ? "love" : "finish");
   }
   State.notify();

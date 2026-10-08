@@ -30,7 +30,8 @@ export function stopListening() {
 }
 
 /** Set by the prompt view so other views can start a question in it. */
-let askInPrompt: ((query: string, shown: string, onReply?: (text: string) => void) => void) | null = null;
+type ReplyHook = (text: string) => string | void;
+let askInPrompt: ((query: string, shown: string, onReply?: ReplyHook) => void) | null = null;
 /** Set by the island: explains a project folder. */
 let mapHook: (() => void) | null = null;
 export function setMapHandler(fn: () => void) {
@@ -38,8 +39,13 @@ export function setMapHandler(fn: () => void) {
 }
 
 /** Set by the island: runs lookAtScreen with its own collapse/open. */
-let lookHooks: (() => void) | null = null;
-export function setLookHandler(fn: () => void) {
+let lookHooks: ((mode?: "explain" | "homework") => void) | null = null;
+/** "Look at my screen" from anywhere, in either mode. */
+export function lookNow(mode: "explain" | "homework" = "explain") {
+  lookHooks?.(mode);
+}
+
+export function setLookHandler(fn: (mode?: "explain" | "homework") => void) {
   lookHooks = fn;
 }
 
@@ -98,7 +104,8 @@ export async function askFresh(
   shown: string,
   open: () => void,
   target?: FixTarget,
-  onReply?: (text: string) => void,
+  onReply?: ReplyHook,
+  file?: { name: string; path: string } | null,
 ) {
   releaseFix();
   if (target?.session) {
@@ -107,9 +114,42 @@ export async function askFresh(
   }
   State.chatHistory = [];
   await Bridge.chatReset();
-  State.droppedFile = null;
+  // A file goes with the first message, so follow-up questions keep it in mind.
+  State.droppedFile = file ?? null;
   open();
   askInPrompt?.(query, shown, onReply);
+}
+
+/** Set by the prompt view: shows a preview card (one at a time, queued). */
+let cardHook: ((action: CardAction, args: Record<string, unknown>) => void) | null = null;
+export function showActionCard(action: CardAction, args: Record<string, unknown>) {
+  cardHook?.(action, args);
+}
+
+/** Quick actions shown on an empty chat (set by the everyday helpers). */
+export interface QuickAction {
+  label: string;
+  run: () => void;
+}
+let quickActions: (() => QuickAction[]) | null = null;
+/** Voice actions handled by the everyday helpers (focus, homework…): the reply, or null. */
+let voiceExtra: ((action: string, args: Record<string, unknown>) => string | null) | null = null;
+export function setVoiceExtras(fn: (action: string, args: Record<string, unknown>) => string | null) {
+  voiceExtra = fn;
+}
+export function setQuickActions(fn: () => QuickAction[]) {
+  quickActions = fn;
+}
+
+/** Homework: hints and questions, never the answer straight away. */
+function homeworkQuestion(): string {
+  return (
+    "This is a screenshot of my homework or exercise. Be my tutor, not my answer sheet: say in one line what the " +
+    "exercise asks, then give me ONLY the first hint or the first step, and ask me a question that makes me think " +
+    "about the next step. Don't give the final answer unless I ask for it twice. If it's a test or exam that is " +
+    "being graded right now, say kindly that you can help me revise instead. " +
+    forReader()
+  );
 }
 
 /** The question sent along with a screenshot. */
@@ -135,7 +175,10 @@ function readableError(err: unknown): string {
  * "Look at my screen": hides the island for a moment, captures the window you
  * are working in, starts a fresh chat about it and asks Emery to explain it.
  */
-export async function lookAtScreen(hooks: { collapse: () => void; open: (view: "prompt" | "note") => void }) {
+export async function lookAtScreen(
+  hooks: { collapse: () => void; open: (view: "prompt" | "note") => void },
+  mode: "explain" | "homework" = "explain",
+) {
   hooks.collapse();
   await new Promise((r) => setTimeout(r, 380));
   try {
@@ -146,7 +189,7 @@ export async function lookAtScreen(hooks: { collapse: () => void; open: (view: "
     await Bridge.chatReset();
     State.droppedFile = { name: shot.name, path: shot.path };
     hooks.open("prompt");
-    askInPrompt?.(screenQuestion(), t("look.title"));
+    askInPrompt?.(mode === "homework" ? homeworkQuestion() : screenQuestion(), mode === "homework" ? t("ev.homeworkShown") : t("look.title"));
   } catch (err) {
     State.noteMessage = readableError(err);
     Sound.play("error");
@@ -274,6 +317,9 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
 
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
   const bar = h("div", { class: "chat-bar" }, input, mic, build, map, look, send);
+  // Quick actions on an empty chat: what Emery can do right now.
+  const quickRow = h("div", { class: "quick-row" });
+  let quickKey = "";
 
   // Files a voice search found: click to open, or show in the folder.
   const filesRow = h("div", { class: "voice-files" });
@@ -301,6 +347,11 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     State.actionCard = false;
     State.isPinned = false;
   }
+  const cardQueue: [CardAction, Record<string, unknown>][] = [];
+  cardHook = (action, args) => {
+    if (State.actionCard) cardQueue.push([action, args]);
+    else void showCard(action, args);
+  };
   async function showCard(action: CardAction, args: Record<string, unknown>) {
     closeCard();
     const card = await buildActionCard(action, args, {
@@ -310,6 +361,9 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         Sound.play(ok ? "send" : "blip");
         State.notify();
         onHeightChange();
+        // The next card waiting (a reply draft after a reminder…).
+        const next = cardQueue.shift();
+        if (next) window.setTimeout(() => void showCard(next[0], next[1]), 250);
       },
       failed(err) {
         Sound.play("error");
@@ -359,14 +413,14 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const el = h(
     "div",
     { class: "view" },
-    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, phoneBtn, modelSelect), log, filesRow, cardSlot, fixRow, bar)),
+    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, phoneBtn, modelSelect), log, quickRow, filesRow, cardSlot, fixRow, bar)),
   );
   (el.querySelector(".card") as HTMLElement).style.setProperty("--wash", "rgba(99,102,241,0.5)");
 
   let sending = false;
   let renderedCount = -1;
 
-  async function submit(override?: { query: string; shown: string; onReply?: (text: string) => void }) {
+  async function submit(override?: { query: string; shown: string; onReply?: ReplyHook }) {
     const query = override?.query ?? input.value.trim();
     if (!query || sending) return;
     if (!override) input.value = "";
@@ -385,8 +439,8 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
 
     try {
       const reply = await Bridge.chatSend(query, context);
-      State.chatHistory.push({ id: nextId++, role: "assistant", content: reply.text });
-      override?.onReply?.(reply.text);
+      const replaced = override?.onReply?.(reply.text);
+      State.chatHistory.push({ id: nextId++, role: "assistant", content: typeof replaced === "string" ? replaced : reply.text });
       State.stateOverride = null;
       Sound.play("finish");
     } catch (err) {
@@ -483,6 +537,12 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         Sound.play("send");
         return;
       }
+      const extra = voiceExtra?.(parsed.action, parsed.args ?? {});
+      if (extra != null) {
+        if (extra || parsed.say) State.chatHistory.push({ id: nextId++, role: "assistant", content: extra || parsed.say });
+        Sound.play("finish");
+        return;
+      }
       if (CARD_ACTIONS.includes(parsed.action)) {
         // Shown first, sent only on a click.
         if (parsed.say) State.chatHistory.push({ id: nextId++, role: "assistant", content: parsed.say });
@@ -565,6 +625,17 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         ? t("voice.listening")
         : State.chatHistory.length === 0 ? t("chat.placeholder") : t("chat.continue");
       input.disabled = sending;
+      const quick = State.chatHistory.length === 0 && !sending && !State.actionCard && quickActions ? quickActions() : [];
+      const key = quick.map((q) => q.label).join("|");
+      if (key !== quickKey) {
+        quickKey = key;
+        clear(quickRow);
+        for (const q of quick) {
+          const b = h("button", { class: "quick-chip", text: q.label });
+          b.addEventListener("click", () => q.run());
+          quickRow.append(b);
+        }
+      }
       bar.style.display = State.actionCard ? "none" : "";
 
       // The button only makes sense once Emery has answered.

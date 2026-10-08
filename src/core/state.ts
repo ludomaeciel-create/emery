@@ -144,6 +144,9 @@ export interface Settings {
   promptTips: boolean;
   /** Notice boards being plugged in; hardware-aware explanations. */
   arduinoHelper: boolean;
+  scamGuard: boolean;
+  forgetNudges: boolean;
+  studyReminders: boolean;
 }
 
 /** The danger meter for one step. `key` reads as t(`risk.${key}`, { file }). */
@@ -183,9 +186,31 @@ export interface IncomingMessage {
   from: string;
   text: string;
   away: boolean;
+  /** Red flags found by the scam guard. */
+  scam?: import("./scam").ScamCheck;
+}
+
+/** A small card the everyday helpers use: a title, a line, one or two buttons. */
+export interface Nudge {
+  title: string;
+  text: string;
+  wash: "green" | "amber" | "cyan" | "indigo" | "red" | "pink";
+  primary?: { label: string; run: () => void };
+  secondary?: { label: string; run: () => void };
+}
+
+/** A focus session in progress. */
+export interface FocusSession {
+  label: string;
+  startedAt: number;
+  until: number;
+  /** WhatsApp messages held until the break. */
+  held: IncomingMessage[];
 }
 
 export interface Contact {
+  /** Gets through a focus session. */
+  important?: boolean;
   name: string;
   /** Other names, comma separated ("mum, maman"). */
   aliases: string;
@@ -234,6 +259,9 @@ export const DEFAULT_SETTINGS: Settings = {
   learnerLevel: "beginner",
   promptTips: true,
   arduinoHelper: true,
+  scamGuard: true,
+  forgetNudges: false,
+  studyReminders: true,
 };
 
 type Listener = () => void;
@@ -273,6 +301,12 @@ class AppState {
   guardPause: GuardPause | null = null;
   /** What the last agent turn changed, for the Undo button. */
   lastChanges: TurnChanges | null = null;
+  /** The nudge card on screen. */
+  nudge: Nudge | null = null;
+  /** The focus session in progress. */
+  focus: FocusSession | null = null;
+  /** The last WhatsApp message from each sender. */
+  lastBySender: Record<string, IncomingMessage> = {};
   /** Microcontroller boards plugged in right now. */
   boards: import("./arduino").Board[] = [];
   /** The prompt tip on screen. */

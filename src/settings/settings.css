@@ -390,3 +390,11 @@ select option {
   font-size: 12.5px;
   unicode-bidi: plaintext;
 }
+
+.star {
+  min-width: 34px;
+}
+
+.star.on {
+  border-color: #f5b301;
+}

@@ -155,6 +155,11 @@ export const Bridge = {
     callOrThrow<{ sketch: string; folder: string }>("builder_save", { title, code, plan, svg }),
   builderOpen: (path: string, folder: boolean) => callOrThrow<void>("builder_open", { path, folder }),
   openBuilderWindow: () => call<void>("open_builder_window"),
+  activeWindow: () => call<{ title: string; exe: string }>("active_window"),
+  /** "letter" or "scam" about a file (photos from the phone). */
+  assistFile: (path: string, task: string, note: string, reader: string) =>
+    callOrThrow<string>("assist_file", { path, task, note, reader }),
+  studyMake: (path: string, reader: string) => callOrThrow<string>("study_make", { path, reader }),
   boardsList: () => call<import("./arduino").Board[]>("boards_list"),
   projectOverview: (cwd: string) => callOrThrow<string>("project_overview", { cwd }),
   pickFolder: () => callOrThrow<string | null>("pick_folder"),

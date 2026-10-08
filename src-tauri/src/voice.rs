@@ -41,6 +41,9 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "new_doc": start a new Google Doc. args: {}
 - "notion": open a new Notion page. args: {}
 - "send_to_phone": send something to the user's own phone over Telegram. args: {"text": "what to send, or empty to send Emery's last answer"}
+- "focus": start a focus session (messages held, distractions noticed). args: {"minutes": 25, "label": "what they will work on"}
+- "stop_focus": end the focus session. args: {}
+- "homework": help with the homework or exercise on screen, with hints. args: {}
 - "open_app": open an app on this PC. args: {"app": "calculator|notepad|paint|files|settings|vscode|terminal|browser"}
 - "answer": anything else, or a question: answer it in "say". args: {}"#;
 
@@ -438,7 +441,7 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         "open_app" => open_app(arg(args, "app"))?,
         "find_file" => result.files = find_files(arg(args, "query"), arg(args, "kind")),
         // Handled by the island itself (it knows the last answer, and keeps reminders).
-        "answer" | "send_to_phone" | "reminder" | "" => {}
+        "answer" | "send_to_phone" | "reminder" | "focus" | "stop_focus" | "homework" | "" => {}
         other => return Err(format!("Emery can't do \"{other}\" yet.")),
     }
     Ok(result)

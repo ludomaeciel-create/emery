@@ -4,7 +4,7 @@
 
 import "./settings.css";
 import { Bridge, onEvent, type HookPreview, type HookStatus } from "../core/bridge";
-import { DEFAULT_SETTINGS, type Contact, type Settings } from "../core/state";
+import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import type { JournalEntry } from "../core/journal";
 import { h, clear } from "../views/dom";
 import { t, setLanguage, lang, LANGS, LANG_NAMES } from "../core/i18n";
@@ -609,7 +609,7 @@ function contactsSection(): HTMLElement {
     clear(list);
     settings.contacts = settings.contacts ?? [];
     settings.contacts.forEach((c, i) => {
-      const input = (key: keyof Contact, placeholder: string, width: string, type = "text") => {
+      const input = (key: "name" | "aliases" | "phone" | "email", placeholder: string, width: string, type = "text") => {
         const el = h("input", { type, value: c[key] ?? "", placeholder, spellcheck: "false", style: `width:${width}` }) as HTMLInputElement;
         el.addEventListener("change", () => {
           // By index: the island may have replaced the list since it was drawn.
@@ -620,6 +620,15 @@ function contactsSection(): HTMLElement {
         });
         return el;
       };
+      // ⭐ Important: gets through a focus session.
+      const star = h("button", { class: c.important ? "star on" : "star", title: t("ct.important"), text: c.important ? "⭐" : "☆" }) as HTMLButtonElement;
+      star.addEventListener("click", () => {
+        const current = settings.contacts?.[i];
+        if (!current) return;
+        current.important = !current.important;
+        star.textContent = current.important ? "⭐" : "☆";
+        void save();
+      });
       const remove = h("button", { class: "danger", text: t("ct.remove") });
       remove.addEventListener("click", () => {
         settings.contacts.splice(i, 1);
@@ -632,6 +641,7 @@ function contactsSection(): HTMLElement {
           input("aliases", t("ct.aliases"), "150px"),
           input("phone", t("ct.phone"), "140px", "tel"),
           input("email", t("ct.email"), "170px", "email"),
+          star,
           remove,
         ),
       );
@@ -778,6 +788,29 @@ function safetySection(): HTMLElement {
     h("h3", { text: t("safe.recent") }),
     list,
     feedback,
+  );
+}
+
+// ── Everyday helpers ──────────────────────────────────────────────────────────
+
+function everydaySection(): HTMLElement {
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("ev.title") })),
+    h("div", { class: "hint", text: t("ev.hint") }),
+    h("div", { class: "row" },
+      h("label", { text: t("ev.scamToggle") }),
+      toggle(settings.scamGuard ?? true, (v) => { settings.scamGuard = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("ev.studyToggle") }),
+      toggle(settings.studyReminders ?? true, (v) => { settings.studyReminders = v; void save(); }),
+    ),
+    h("div", { class: "row" },
+      h("label", { text: t("ev.forgetToggle") }),
+      toggle(settings.forgetNudges ?? false, (v) => { settings.forgetNudges = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: t("ev.forgetHint") }),
+    h("div", { class: "hint", text: t("ev.focusHint") }),
   );
 }
 
@@ -1243,6 +1276,7 @@ async function main() {
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),
     contactsSection(),
+    everydaySection(),
     whatsappSection(),
     emailSection(hasMailPassword),
     remindersSection(),

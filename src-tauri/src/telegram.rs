@@ -326,13 +326,37 @@ async fn on_message(app: &AppHandle, token: &str, chat: i64, msg: &Value) {
         log::line("telegram: ignored a message from another chat");
         return;
     }
-    let Some(text) = msg.get("text").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty()) else {
+    // A photo or a PDF (a letter, a screenshot of a suspicious message…).
+    let file = attached_file(msg);
+    let text = msg
+        .get("text")
+        .or_else(|| msg.get("caption"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
+    if text.is_empty() && file.is_none() {
         let _ = api(token, "sendMessage", &json!({
             "chat_id": chat,
-            "text": "🐙 Emery reads text messages for now.",
+            "text": "🐙 Emery reads text, photos and PDFs.",
         }), 10).await;
         return;
+    }
+    let saved = match file {
+        Some((file_id, name)) => match download(token, &file_id, &name).await {
+            Ok(path) => Some(json!({ "name": name, "path": path })),
+            Err(err) => {
+                log::line(format!("telegram: file not downloaded: {err}"));
+                let _ = api(token, "sendMessage", &json!({ "chat_id": chat, "text": format!("⚠️ {err}") }), 10).await;
+                return;
+            }
+        },
+        None => None,
     };
+    // Forwarded from someone else: a good moment for the scam check.
+    let forwarded = msg.get("forward_origin").is_some() || msg.get("forward_from").is_some()
+        || msg.get("forward_sender_name").is_some() || msg.get("forward_date").is_some();
+    let text = text.as_str();
     log::line("telegram: message from your phone");
     let _ = api(token, "sendChatAction", &json!({ "chat_id": chat, "action": "typing" }), 10).await;
     // Telegram's "Reply" on a forwarded WhatsApp message answers that person.
@@ -343,7 +367,66 @@ async fn on_message(app: &AppHandle, token: &str, chat: i64, msg: &Value) {
         .and_then(|id| {
             FORWARDED.lock().unwrap().iter().find(|(m, _, _)| *m == id).map(|(_, from, text)| json!({ "from": from, "text": text }))
         });
-    let _ = app.emit_to(WINDOW_LABEL, "telegram-message", json!({ "text": text, "replyTo": replied }));
+    let _ = app.emit_to(
+        WINDOW_LABEL,
+        "telegram-message",
+        json!({ "text": text, "replyTo": replied, "file": saved, "forwarded": forwarded }),
+    );
+}
+
+/// The photo (largest size) or the PDF / image document in a message.
+fn attached_file(msg: &Value) -> Option<(String, String)> {
+    if let Some(sizes) = msg.get("photo").and_then(Value::as_array) {
+        let best = sizes.iter().max_by_key(|p| p.get("file_size").and_then(Value::as_u64).unwrap_or(0))?;
+        let id = best.get("file_id")?.as_str()?.to_string();
+        return Some((id, "photo.jpg".into()));
+    }
+    let doc = msg.get("document")?;
+    let mime = doc.get("mime_type").and_then(Value::as_str).unwrap_or("");
+    if !(mime.starts_with("image/") || mime == "application/pdf") {
+        return None;
+    }
+    let id = doc.get("file_id")?.as_str()?.to_string();
+    let name = doc.get("file_name").and_then(Value::as_str).unwrap_or("document.pdf").to_string();
+    Some((id, name))
+}
+
+/// Downloads a file the user sent to the bot into Emery's inbox.
+async fn download(token: &str, file_id: &str, name: &str) -> Result<String, String> {
+    let info = api(token, "getFile", &json!({ "file_id": file_id }), 15).await?;
+    let size = info.get("file_size").and_then(Value::as_u64).unwrap_or(0);
+    if size > 14 * 1024 * 1024 {
+        return Err("That file is too big (over 14 MB).".into());
+    }
+    let remote = info.get("file_path").and_then(Value::as_str).ok_or("Telegram didn't give the file.")?;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.without_url().to_string())?;
+    let bytes = client
+        .get(format!("https://api.telegram.org/file/bot{token}/{remote}"))
+        .send()
+        .await
+        .map_err(|e| format!("network error: {}", e.without_url()))?
+        .bytes()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
+    let dir = crate::files::inbox_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Only a safe file name of our own: never a path from outside.
+    let ext = std::path::Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_lowercase())
+        .filter(|e| matches!(e.as_str(), "jpg" | "jpeg" | "png" | "webp" | "heic" | "pdf"))
+        .unwrap_or_else(|| "jpg".into());
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let path = dir.join(format!("phone-{stamp}.{ext}"));
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// Writes to your chat whatever Emery wants to tell you, split into

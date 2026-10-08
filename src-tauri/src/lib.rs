@@ -1,10 +1,12 @@
 // Emery for Windows — app wiring and the commands the island calls.
 
+mod assist;
 mod boards;
 mod builder;
 mod claude;
 mod cli_key;
 mod files;
+mod focus;
 mod fix;
 mod gemini;
 mod gemini_hooks;
@@ -436,6 +438,34 @@ async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored
         .map_err(|e| e.to_string())?
 }
 
+// ── Everyday helpers ──────────────────────────────────────────────────────────
+
+/// The window in front right now (focus guardian).
+#[tauri::command]
+fn active_window() -> focus::ActiveWindow {
+    focus::active_window()
+}
+
+/// "Explain this letter" / "is this a scam?" about a file (Telegram photos).
+#[tauri::command]
+async fn assist_file(
+    shared: State<'_, Shared>,
+    path: String,
+    task: String,
+    note: String,
+    reader: String,
+) -> Result<String, String> {
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    assist::about_file(&model, &path, &task, &note, &reader).await
+}
+
+/// Ten study questions from course notes.
+#[tauri::command]
+async fn study_make(shared: State<'_, Shared>, path: String, reader: String) -> Result<String, String> {
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    assist::study_cards(&model, &path, &reader).await
+}
+
 // ── Project Builder ───────────────────────────────────────────────────────────
 
 /// One round of the builder conversation (with photos); Emery's JSON reply.
@@ -860,6 +890,9 @@ pub fn run() {
             journal_read,
             project_overview,
             boards_list,
+            active_window,
+            assist_file,
+            study_make,
             builder_ask,
             builder_save,
             builder_preview,

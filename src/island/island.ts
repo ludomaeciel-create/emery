@@ -109,7 +109,7 @@ export class Island {
   // ── DOM ─────────────────────────────────────────────────────────────────────
 
   private build() {
-    setLookHandler(() => this.lookAtScreen());
+    setLookHandler((mode) => this.lookAtScreen(mode));
     const actions: ViewActions = {
       setView: (v) => this.setView(v),
       collapse: () => this.collapse(),
@@ -327,8 +327,8 @@ export class Island {
   }
 
   /** "Look at my screen" from any view, or from the chat's eye button. */
-  lookAtScreen() {
-    void lookAtScreen({ collapse: () => this.collapse(), open: (v) => this.setView(v) });
+  lookAtScreen(mode: "explain" | "homework" = "explain") {
+    void lookAtScreen({ collapse: () => this.collapse(), open: (v) => this.setView(v) }, mode);
   }
 
   collapse() {

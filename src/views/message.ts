@@ -13,6 +13,7 @@ import { State } from "../core/state";
 import { t } from "../core/i18n";
 import { washRGBA } from "../core/layout";
 import { isRecording, startRecording, stopRecording, cancelRecording } from "../core/recorder";
+import { checkPromise, scamCheckText, scamLine } from "../island/everyday";
 
 type Phase = "idle" | "listening" | "writing" | "done" | "failed";
 
@@ -32,11 +33,18 @@ export function stopMessageReply() {
 export function buildMessage(hooks: { collapse(): void; notify(): void }): ViewHost {
   const title = h("div", { class: "title msg-title" });
   const body = h("div", { class: "sub msg-text" });
+  // 🚩 Red flags from the scam guard, with "Why?".
+  const scam = h("div", { class: "msg-scam" });
+  const why = h("button", { class: "btn secondary", text: "?" }) as HTMLButtonElement;
   const status = h("div", { class: "msg-status" });
   const reply = h("button", { class: "btn primary" }) as HTMLButtonElement;
   const dismiss = h("button", { class: "btn secondary", text: t("msg.dismiss") }) as HTMLButtonElement;
-  const row = h("div", { class: "msg-row" }, reply, dismiss, status);
-  const card = h("div", { class: "card wash" }, h("div", { class: "stack msg-stack" }, title, body, row));
+  const row = h("div", { class: "msg-row" }, reply, dismiss, why, status);
+  const card = h("div", { class: "card wash" }, h("div", { class: "stack msg-stack" }, title, scam, body, row));
+  why.addEventListener("click", () => {
+    const msg = State.incoming;
+    if (msg) scamCheckText(msg.text, msg.from);
+  });
   card.style.setProperty("--wash", washRGBA("green"));
 
   let phase: Phase = "idle";
@@ -64,6 +72,8 @@ export function buildMessage(hooks: { collapse(): void; notify(): void }): ViewH
       }
       const result = await Bridge.messageReply(msg.from, msg.text, null, audio);
       Sound.play("send");
+      // "I'll send it tomorrow": offer a reminder (when the helper is on).
+      window.setTimeout(() => checkPromise(result.text, result.to), 2500);
       setPhase(
         "done",
         result.status === "sent"
@@ -126,6 +136,10 @@ export function buildMessage(hooks: { collapse(): void; notify(): void }): ViewH
         }
       }
       title.textContent = msg ? t("msg.from", { from: msg.from, app: msg.app }) : "";
+      scam.textContent = msg ? scamLine(msg) : "";
+      why.textContent = t("scam.why");
+      why.style.display = msg?.scam?.level ? "" : "none";
+      card.style.setProperty("--wash", washRGBA(msg?.scam?.level === 2 ? "red" : "green"));
       body.textContent = msg?.text ?? "";
       reply.textContent = phase === "listening" ? t("msg.stop") : t("msg.reply");
       reply.classList.toggle("rec", phase === "listening");

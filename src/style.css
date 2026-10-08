@@ -1869,3 +1869,46 @@ input[type="range"]::-webkit-slider-thumb {
 .quiz-why:empty {
   display: none;
 }
+
+/* ── Quick actions on an empty chat ─────────────────────────────────────── */
+
+.quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.quick-row:empty {
+  display: none;
+}
+
+.quick-chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-2);
+  font: 500 11.5px var(--font);
+  cursor: pointer;
+  unicode-bidi: plaintext;
+}
+
+.quick-chip:hover {
+  background: rgba(255, 255, 255, 0.13);
+  color: var(--ink);
+}
+
+.nudge-text {
+  -webkit-line-clamp: 3;
+}
+
+.msg-scam {
+  font: 600 11.5px var(--font);
+  color: #ff8a8a;
+  unicode-bidi: plaintext;
+}
+
+.msg-scam:empty {
+  display: none;
+}

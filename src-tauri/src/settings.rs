@@ -104,6 +104,15 @@ pub struct Settings {
     /// Notice microcontroller boards being plugged in (Arduino, ESP32, Pico…).
     #[serde(default = "default_true")]
     pub arduino_helper: bool,
+    /// Red flags on incoming messages (links, money, codes, urgency).
+    #[serde(default = "default_true")]
+    pub scam_guard: bool,
+    /// "Mum wrote 3 h ago and it's still unread" and promise reminders (opt-in).
+    #[serde(default)]
+    pub forget_nudges: bool,
+    /// Spaced-repetition questions when they are due.
+    #[serde(default = "default_true")]
+    pub study_reminders: bool,
 }
 
 fn default_level() -> String {
@@ -119,6 +128,8 @@ pub struct Contact {
     /// With the country code, e.g. +33 6 12 34 56 78.
     pub phone: String,
     pub email: String,
+    /// Gets through a focus session.
+    pub important: bool,
 }
 
 fn default_dictate_shortcut() -> String {
@@ -210,6 +221,9 @@ impl Default for Settings {
             learner_level: default_level(),
             prompt_tips: true,
             arduino_helper: true,
+            scam_guard: true,
+            forget_nudges: false,
+            study_reminders: true,
         }
     }
 }
