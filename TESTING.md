@@ -1,105 +1,218 @@
-# Before launch: test everything
+# Emery 2.0 — full test plan before launch
 
-Tick each line once it works on a real PC. Anything that fails: screenshot it
-and send it with what you did.
+None of this has been tried on a real Windows PC yet, except the lines already
+ticked. Work through it **in order**, because later sections need the earlier ones to work.
 
-## Already confirmed working
-- [x] Emery builds and starts, always on top
-- [x] Gemini chat, "Look at my screen"
-- [x] Gemini CLI hooks, and the CLI running on Flash-Lite
-- [x] Dropping a picture; "click to choose a file"
-- [x] Telegram both ways (status, questions, notes)
+**How to report a problem:** send the test number (for example "13B.4 failed"),
+what you did, what you expected, what happened, and a screenshot. If Emery froze or
+closed, also send `%LOCALAPPDATA%\Emery\emery.log`.
 
-## Coding helper
-- [ ] Claude Code hooks: Settings → Install hooks, then run Claude Code (dot turns green)
-- [ ] An agent command fails → Emery explains the error
-- [ ] "Fix it" sends the fix back to Claude Code and to Gemini CLI
-- [ ] Allow / Deny a permission on the island, and from Telegram
-- [ ] Gemini CLI key box in Settings (separate key from the chat)
-- [ ] Dropping a PDF from File Explorer (known problem — click to choose works)
+**Have these ready before you start:**
+- A Windows 10 or 11 PC with VS Code, plus Claude Code and/or Gemini CLI
+- Your phone with WhatsApp (linked to WhatsApp Desktop on the PC) and Telegram
+- A Gemini API key, a Telegram bot token and a Gmail app password
+- An Arduino (if you have them, an original Uno, a CH340 clone and an ESP32)
+- A paper letter (a bill or a letter from an administration), a page of school notes and a photo of a homework exercise
+- A second phone, or a friend, to send you WhatsApp messages
 
-## Safety net (danger meter, secret guard, undo)
-- [ ] Approval card shows 🟢 / 🟠 / 🔴 with one plain line, on the island and on Telegram
-- [ ] Ask the agent to run `rm -rf build` → paused, reason shown, you decide
-- [ ] Put a fake key `AIza…` in a file, ask the agent to commit → paused with the file name
-- [ ] A `.env` not in .gitignore → paused before commit
-- [ ] Gemini CLI: paused step → "Allow once" → agent retries and it goes through
-- [ ] Ask the agent to change files → finished card shows "↩ Undo (n files)" → click twice → files back
-- [ ] "Redo" brings the agent's version back
-- [ ] Settings → Safety net → recent snapshots → Restore
-- [ ] Your own git (git status / git log) is unchanged after undo
+---
 
-## Teacher (level, recap, stuck detector)
-- [ ] Settings → Safety net → "Explain things for": Beginner / Student / Developer — explanations change
-- [ ] After an agent finishes: "💡 What happened?" → plain recap with the real changes, file by file
-- [ ] Make the agent fail the same way 3 times → "🌀 seems stuck" card (and Telegram when away)
-- [ ] "💡 Find a way out" → root cause + new approach → "Fix it" sends it to the agent
+## 1. Start-up and basics
+- [x] 1.1 Run "Start Emery.bat". Emery starts and the island stays on top of other windows
+- [x] 1.2 Gemini chat answers, and "Look at my screen" describes what is on the screen
+- [x] 1.3 Dropping a picture on Emery works, and so does "click to choose a file"
+- [ ] 1.4 Close Emery and start it again. Your settings, contacts and colour are still there
+- [ ] 1.5 Unplug the internet and ask something. You get a clear "no connection" message and nothing freezes. Plug it back in and it works again
+- [ ] 1.6 Use Emery for 1 hour with Task Manager open. Note its memory at the start and at the end: it should stay roughly the same
+- [ ] 1.7 With two screens, Emery stays on the right screen and moving it works
+- [ ] 1.8 Open every section of Settings. None of them shows a blank window
 
-## Error journal and quiz
-- [ ] An agent step fails → explained → Settings → Error journal lists it
-- [ ] The agent fixes it → the journal shows "✓ fixed by: …"
-- [ ] The same (or a similar) error later, even in another project → "📓 You've seen this error before" + what fixed it
-- [ ] Finished card → "🧠 Quiz me" → 3 questions on what was built → score saved in the journal stats
-- [ ] Settings → Error journal → Clear the journal (two clicks)
+## 2. Privacy and keys (all of these must pass)
+- [ ] 2.1 Paste the Gemini key in Settings, then close Emery. Open Windows "Credential Manager": the key is listed there under Emery
+- [ ] 2.2 Search `%APPDATA%\Emery` and `%LOCALAPPDATA%\Emery` for your key's text (`AIza…`). It must **not** appear in any file
+- [ ] 2.3 Do the same search for the Telegram token and the Gmail app password
+- [ ] 2.4 Remove the key in Settings. The chat says it needs a key, and nothing crashes
+- [ ] 2.5 Message your bot from **another** Telegram account. Emery ignores it completely
 
-## Prompt coach and project map
-- [ ] Ask the agent just "fix it" → "💬 A tip for your request" card (not shown for Developer level)
-- [ ] "✍️ Help me say it better" → clearer request in the chat → "Send it to Claude Code" → the agent follows it
-- [ ] Settings → Safety net → turn the tips off
-- [ ] Chat → 🗺 → explains the project the agent works in (or asks you to pick a folder)
-- [ ] Try 🗺 on an Arduino / PlatformIO folder: it reads the .ino sketch
+## 3. Coding helper (Claude Code / Gemini CLI)
+- [x] 3.1 Gemini CLI hooks work, and the CLI runs on Flash-Lite
+- [ ] 3.2 Settings → Install hooks. Emery makes a dated backup of your old settings and shows you the change. Nothing changes until you confirm
+- [ ] 3.3 Run Claude Code. The status dot turns green
+- [ ] 3.4 Make an agent command fail. Emery explains the error in plain words
+- [ ] 3.5 "Fix it" sends the fix back to Claude Code, and also to Gemini CLI
+- [ ] 3.6 Allow and Deny a permission on the island, and again from Telegram
+- [ ] 3.7 Close Emery while the agent is running. The agent keeps working and is never blocked
+- [ ] 3.8 The Gemini CLI key box in Settings works (it is a separate key from the chat one)
+- [ ] 3.9 Drop a PDF from File Explorer. This is a known problem; "click to choose" works instead
 
-## Arduino & robotics
-- [ ] Plug in an Arduino → "🔌 Arduino Uno plugged in on COM5" (try a clone and an ESP32 too)
-- [ ] A clone with no driver → "⚠️ … no working driver" card
-- [ ] Settings → Arduino & robotics lists the boards plugged in
-- [ ] Arduino IDE upload with the Serial Monitor open → "Look at my screen" → explains the port is busy
-- [ ] A missing library / missing ; / ESP32 "Wrong boot mode" → the explanation gives the real fix
-- [ ] Ask an agent to compile/upload with arduino-cli or PlatformIO and fail → hardware-aware explanation
+## 4. Safety net (danger meter, secret guard, undo)
+- [ ] 4.1 The approval card shows 🟢 / 🟠 / 🔴 with one plain line, both on the island and on Telegram
+- [ ] 4.2 Ask the agent to run `rm -rf build`. It is paused, the reason is shown, and you decide
+- [ ] 4.3 Put a fake key `AIza…` in a file and ask the agent to commit. It is paused, and the card names the file
+- [ ] 4.4 Add a `.env` file that is not in .gitignore. The commit is paused before it happens
+- [ ] 4.5 In Gemini CLI, when a step is paused, click "Allow once". The agent retries and the step goes through
+- [ ] 4.6 Ask the agent to change files. The finished card shows "↩ Undo (n files)". Click it twice and the files are back
+- [ ] 4.7 "Redo" brings back the agent's version
+- [ ] 4.8 Settings → Safety net → recent snapshots → Restore works
+- [ ] 4.9 After an undo, your own git (`git status`, `git log`) is unchanged
 
-## Project Builder (tray → "Build a project…", 🛠 in the chat, or Settings → Arduino)
-- [ ] Write a goal + add 2–3 photos of real parts (drag them in, or "Add a photo") → Emery names what it sees
-- [ ] It asks questions if needed, then shows the plan: safety box first, parts (🛒 = to buy), wiring diagram, steps, code
-- [ ] Tick the steps; "Save & open in Arduino IDE" → the sketch opens; "Show folder" → Documents\Emery Projects
-- [ ] Wire it, add a photo of the breadboard → "Check my wiring" → it says what is right and what to move
-- [ ] Try in another language (French / Arabic) — the plan comes back in that language
-- [ ] Ask for something with wall power (230 V) → Emery refuses the wiring and explains why
+## 5. Teacher (level, recap, stuck detector)
+- [ ] 5.1 Settings → "Explain things for": switch between Beginner, Student and Developer. The explanations change
+- [ ] 5.2 After an agent finishes, click "💡 What happened?". You get a plain recap of the real changes, file by file
+- [ ] 5.3 Make the agent fail the same way 3 times. A "🌀 seems stuck" card appears (also on Telegram when you're away)
+- [ ] 5.4 Click "💡 Find a way out". You get the root cause and a new approach, and "Fix it" sends it to the agent
 
-## Voice and shortcuts
-- [ ] Ctrl+Alt+Space opens and closes the chat
-- [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"
-- [ ] Ctrl+Alt+D dictation: types where the cursor is; "… make it shorter" at the end
-- [ ] Changing a shortcut in Settings
+## 6. Error journal and quiz
+- [ ] 6.1 Make an agent step fail. After it is explained, Settings → Error journal lists it
+- [ ] 6.2 When the agent fixes it, the journal shows "✓ fixed by: …"
+- [ ] 6.3 Later, trigger the same (or a similar) error, even in another project. You see "📓 You've seen this error before" plus what fixed it
+- [ ] 6.4 On the finished card, click "🧠 Quiz me". You get 3 questions about what was built, and the score is saved in the journal stats
+- [ ] 6.5 Settings → Error journal → Clear the journal (it takes two clicks)
 
-## Everyday actions (preview card first)
-- [ ] Contacts: add Mum with phone (+country code) and email
-- [ ] "Write to Mum that I'm late" → card → Shorter / More polite → Open in WhatsApp
-- [ ] Email: Settings → Email (Gmail app password) → "Send me a test"
-- [ ] "Email Ana that …" → Send (real send) and "Open in mail app"
-- [ ] "Call Ana" → Phone Link places the call (Android, then iPhone)
-- [ ] "Add dentist Friday at 3" → Google Calendar opens filled in
-- [ ] "Remind me in 2 minutes to drink water" → shows on Emery, "Got it" closes it
-- [ ] Reminder while away → arrives on Telegram
+## 7. Prompt coach and project map
+- [ ] 7.1 Ask the agent just "fix it". A "💬 A tip for your request" card appears (not at Developer level)
+- [ ] 7.2 Click "✍️ Help me say it better". A clearer request appears in the chat. "Send it to Claude Code" sends it, and the agent follows it
+- [ ] 7.3 Turn the tips off in Settings. No more tip cards appear
+- [ ] 7.4 In the chat, click 🗺. Emery explains the project the agent works in, or asks you to pick a folder
+- [ ] 7.5 Use 🗺 on an Arduino or PlatformIO folder. It reads the .ino sketch
 
-## WhatsApp messages
-- [ ] Settings → WhatsApp messages → Watch + Allow in Windows (biggest unknown)
-- [ ] A message from Mum shows on Emery while working in VS Code
-- [ ] 🎤 Reply (or Ctrl+Alt+V) with "Send right away" OFF → written, you press Enter
-- [ ] Same with "Send right away" ON → sent, "✓ Sent to Mum"
-- [ ] Away from the PC → message arrives on Telegram → Telegram "Reply" answers it
-- [ ] "reply to Mum: …" and "reply: …" from Telegram
-- [ ] Telegram "alerts on / away / off"
+## 8. Arduino and robotics
+- [ ] 8.1 Plug in an Arduino. You see "🔌 Arduino Uno plugged in on COM5" (try a clone and an ESP32 too)
+- [ ] 8.2 Plug in a clone with no driver. A "⚠️ … no working driver" card appears
+- [ ] 8.3 Settings → Arduino & robotics lists the boards that are plugged in
+- [ ] 8.4 Upload from the Arduino IDE with the Serial Monitor open, then use "Look at my screen". Emery explains that the port is busy
+- [ ] 8.5 Cause a missing library, a missing `;` and the ESP32 "Wrong boot mode" error. Each explanation gives the real fix
+- [ ] 8.6 Have an agent compile or upload with arduino-cli or PlatformIO and fail. The explanation takes the hardware into account
 
-## Look and feel
-- [ ] The 5 languages (Settings → Language), Arabic right-to-left
-- [ ] Wardrobe: colours and outfits, "auto" by season
-- [ ] Opening: ink puff, glow ripples and bubbles in Emery's colour (no white flash) — try 2 colours
-- [ ] Dropping a file: Emery floats under it, then jets up head first with a bubble trail, hugs it, drifts down, swims along the bar
-- [ ] OpenAI as chat provider (needs an OpenAI key)
-- [ ] Notion pill (Integrations → Notion, page shared with the integration)
+## 9. Project Builder (tray → "Build a project…", 🛠 in the chat, or Settings → Arduino)
+- [ ] 9.1 Write a goal and add 2–3 photos of real parts. Emery names what it sees
+- [ ] 9.2 It asks questions if needed, then shows the plan: the safety box first, then parts (🛒 = to buy), wiring diagram, steps and code
+- [ ] 9.3 Tick the steps. "Save & open in Arduino IDE" opens the sketch, and "Show folder" opens Documents\Emery Projects
+- [ ] 9.4 Wire it, add a photo of the breadboard and click "Check my wiring". Emery says what is right and what to move
+- [ ] 9.5 Try it in French and in Arabic. The plan comes back in that language
+- [ ] 9.6 Ask for something on wall power (230 V). Emery refuses to give the wiring and explains why
+- [ ] 9.7 Try your goal: "detect people alive under rubble". You get sensible parts, safety notes, and code that compiles
+
+## 10. Voice and shortcuts
+- [ ] 10.1 Ctrl+Alt+Space opens and closes the chat
+- [ ] 10.2 Ctrl+Alt+V: try "open YouTube and play lofi", "find my CV" and "take a note …"
+- [ ] 10.3 Ctrl+Alt+D dictation types where the cursor is; saying "… make it shorter" at the end shortens it
+- [ ] 10.4 Change a shortcut in Settings. The new one works and the old one doesn't
+- [ ] 10.5 Press Ctrl+Alt+V and say nothing. It stops on its own and says it heard nothing
+- [ ] 10.6 Block the microphone in Windows privacy settings. You get a clear message and nothing freezes
+
+## 11. Contacts, email, calls, calendar, reminders
+- [ ] 11.1 In Settings → Contacts, add Mum with her phone (+country code) and email, and tap ⭐ to mark her important
+- [ ] 11.2 Say "Write to Mum that I'm late". A card appears; try Shorter and More polite, then Open in WhatsApp
+- [ ] 11.3 In Settings → Email, enter the Gmail app password and click "Send me a test". The email arrives
+- [ ] 11.4 Say "Email Ana that …". Try Send (a real send) and "Open in mail app"
+- [ ] 11.5 Check that nothing is ever sent without your click (the only exception is "Send right away", in section 12)
+- [ ] 11.6 Say "Call Ana". Phone Link places the call (try an Android phone, then an iPhone)
+- [ ] 11.7 Say "Add dentist Friday at 3". Google Calendar opens with the event filled in
+- [ ] 11.8 Say "Remind me in 2 minutes to drink water". It shows on Emery, and "Got it" closes it
+- [ ] 11.9 Set a reminder and step away. It arrives on Telegram
+- [ ] 11.10 Restart Emery while a reminder is pending. It still fires
+
+## 12. WhatsApp and Telegram
+- [x] 12.1 Telegram works both ways (status, questions, notes)
+- [ ] 12.2 Settings → WhatsApp messages → Watch, then Allow in Windows. **This is the biggest unknown.** If Windows doesn't show a permission prompt, stop and tell me
+- [ ] 12.3 While you work in VS Code, a message from Mum shows on Emery, and VS Code keeps the keyboard
+- [ ] 12.4 With "Send right away" OFF, answer with 🎤 Reply (or Ctrl+Alt+V). The answer is written in WhatsApp and you press Enter
+- [ ] 12.5 With "Send right away" ON, do the same. It is sent and you see "✓ Sent to Mum" (this only works for saved contacts)
+- [ ] 12.6 Step away from the PC. The message arrives on Telegram, and the Telegram "Reply" answers it
+- [ ] 12.7 From Telegram, try "reply to Mum: …" and "reply: …"
+- [ ] 12.8 Try the Telegram commands "alerts on", "away" and "off"
+- [ ] 12.9 Turn "Watch WhatsApp" off. No more messages appear on Emery
+
+## 13. The everyday five (new, so test each one carefully)
+
+### 13A. 📄 Explain this letter
+- [ ] 13A.1 Drop a photo of a real letter (a bill, a tax letter) on Emery and pick "📄 Explain this letter". In simple words, it says who sent it, what they want, by when, and what you need to do
+- [ ] 13A.2 If the letter has a deadline, a card offers a reminder the **day before at 09:00**. Accept it, and it shows in your reminders
+- [ ] 13A.3 If the letter needs an answer, the card offers an email draft. It opens filled in and is **not sent**
+- [ ] 13A.4 Try a PDF letter, and a phone photo taken at an angle or in poor light
+- [ ] 13A.5 Send the photo to your Telegram bot from your phone. The explanation comes back on Telegram. Reply "remind" and you get "⏰ Done — I'll remind you on …"
+- [ ] 13A.6 Set Emery to French or Arabic. The explanation comes in that language even when the letter is in English
+- [ ] 13A.7 Try a file over 12 MB. You get "That file is too big" and nothing freezes
+- [ ] 13A.8 Check that it doesn't invent things: compare the date and the amount it gives with the real letter. **This one matters, so tell me about any mistake**
+
+### 13B. 🚩 Scam guard
+Ask a friend to send you these on WhatsApp (they are fake and harmless):
+- [ ] 13B.1 "Your parcel is held, pay the 1.99€ fee: bit.ly/xyz123". You get the 🚩 red card "Very likely a scam", with a red background and a "Why?" button
+- [ ] 13B.2 "Hi mum, this is my new number, my phone broke". You get a warning
+- [ ] 13B.3 "Send me the code you just received". You get 🚩
+- [ ] 13B.4 A normal message ("see you at 6, bring bread") gets **no** warning. Over a week, tell me every false alarm you see
+- [ ] 13B.5 Click "Why?". You get a plain explanation of the tricks used
+- [ ] 13B.6 Step away from the PC. The scam message on Telegram has the 🚩 warning too
+- [ ] 13B.7 Forward a suspicious message to your Telegram bot. It tells you whether it's a scam
+- [ ] 13B.8 Send the bot a screenshot of a scam SMS with the caption "scam?". It is checked as a scam, not explained as a letter
+- [ ] 13B.9 Drop a screenshot on Emery and pick "🚩 Is it a scam?"
+- [ ] 13B.10 Turn the scam guard off in Settings → Everyday helpers. No more flags appear
+- [ ] 13B.11 Try French, Spanish and Portuguese versions of 13B.1
+
+### 13C. 📚 Study coach
+- [ ] 13C.1 Drop a photo of school notes and pick "📚 Study questions" (or "📚 Study my notes" in the chat). You see "Reading your notes…", then a quiz starts
+- [ ] 13C.2 The questions are really about **your** notes, each has one right answer, and you get a "why" after answering
+- [ ] 13C.3 Get some wrong on purpose. About 6 hours later, those come back first
+- [ ] 13C.4 The next day, open the PC. You see "📚 N questions are waiting" (at most once every 3 hours), with Start and Later
+- [ ] 13C.5 Close and reopen Emery. The study deck is still there
+- [ ] 13C.6 Drop a photo of a homework exercise and pick "🎓 Homework hints". It gives **hints and steps, never the final answer**. Insist "just give me the answer": it still only guides
+- [ ] 13C.7 Turn "Ask my study questions" off in Settings. No more nudges appear
+
+### 13D. 🎯 Focus guardian
+- [ ] 13D.1 In the chat, click "🎯 Focus 25 min" (or press Ctrl+Alt+V and say "focus for 40 minutes on maths"). Emery wears headphones and the card shows when focus ends
+- [ ] 13D.2 During focus, open YouTube, TikTok, Instagram or a game for more than 20 seconds. You get a gentle "🎯 Back to maths?" (at most every 4 minutes)
+- [ ] 13D.3 Open a YouTube lesson ("maths tutorial"). Does Emery nag you? Tell me, because it may be too strict
+- [ ] 13D.4 A WhatsApp message from a normal contact is **not** shown; it is held
+- [ ] 13D.5 A message from a ⭐ contact (Mum) is shown right away
+- [ ] 13D.6 At the end you get "☕ Break time!" with how long you focused and "3 messages waited: …". "Show messages" shows them one by one
+- [ ] 13D.7 "5 more minutes" extends the session, and the break comes 5 minutes later
+- [ ] 13D.8 Stop with the "⏹ Stop focus" chip, or say "stop focus". The headphones come off and the held messages are shown
+- [ ] 13D.9 A scam message held during focus is counted in "(🚩 1 looks like a scam)"
+
+### 13E. 💬 Did I forget anyone?
+- [ ] 13E.1 Turn it on in Settings → Everyday helpers (it is **off** by default)
+- [ ] 13E.2 Get a WhatsApp message from a saved contact. Don't open it, and leave the notification in the Windows notification centre for 2 hours. You see "💬 Mum is waiting" with "Reply now"
+- [ ] 13E.3 The same sender writes again the same day. You get no second nudge
+- [ ] 13E.4 Open the message on your phone, so the PC notification disappears. You get no nudge
+- [ ] 13E.5 Reply through Emery with "I'll send it to you tomorrow". You see "⏰ You made a promise". Click "Remind me tomorrow at 10:00" and the reminder fires
+- [ ] 13E.6 Try "je te l'envoie ce soir" and "te lo mando mañana". You get the same offer
+- [ ] 13E.7 A message from someone **not** in your contacts gives no nudge (this is on purpose)
+
+**Honest limits of 13E (these are not bugs):** Emery only sees whether the Windows
+notification is still there. If you answer on your phone without opening the
+notification on the PC, Emery can't tell. Promises are only caught in replies
+you send through Emery.
+
+### 13F. Chat quick chips
+- [ ] 13F.1 An empty chat shows the chips "🎓 Homework hints", "📚 Study my notes" and "🎯 Focus 25 min"
+- [ ] 13F.2 With a file attached, the chips are "📄 Explain this letter", "🚩 Is it a scam?" and "📚 Study questions"
+- [ ] 13F.3 During focus, the focus chip becomes "⏹ Stop focus"
+
+## 14. Look and feel
+- [ ] 14.1 Try all 5 languages (Settings → Language), with Arabic right-to-left. Every new card is in that language, with no English left over
+- [ ] 14.2 Wardrobe: colours and outfits, and "auto" by season. Check the focus headphones with each colour
+- [ ] 14.3 Opening shows an ink puff, glow ripples and bubbles in Emery's colour, with no white flash. Try 2 colours
+- [ ] 14.4 When you drop a file, Emery floats under it, jets up head first with a bubble trail, hugs it, drifts down and swims along the bar
+- [ ] 14.5 Cards are never cut off, even with long names, long Arabic text or a long letter summary
+- [ ] 14.6 With Windows display scale at 100 %, 125 % and 150 %, everything still looks right
+- [ ] 14.7 Nothing reminds anyone of Coucou: not the name, colours, animations or texts
+
+## 15. Other integrations
+- [ ] 15.1 OpenAI works as the chat provider (needs an OpenAI key)
+- [ ] 15.2 The Notion pill works (Integrations → Notion, with the page shared with the integration)
+- [ ] 15.3 When the Gemini daily limit is reached, Emery switches to the Lite model on its own and keeps working
+
+## 16. School test (before giving it to the school project)
+- [ ] 16.1 A student who has never seen Emery uses it for 30 minutes with no help. Note where they get stuck
+- [ ] 16.2 A non-coder (a parent) does 13A and 13B alone
+- [ ] 16.3 A teacher reads the error journal and the quiz scores. Can they understand them?
+- [ ] 16.4 Emery runs in a fresh Windows user account without admin rights
+
+---
 
 ## Still to build before launch
-- [ ] Installer, auto-update, welcome screen
-- [ ] Reddit (after the questions about how clients use it)
-- [ ] Danger guard, error journal, voice auto-stop
-- [ ] Emery Plus (paid tier through our own server — never ship our API keys)
+- [ ] Installer, auto-update and welcome screen (next)
+- [ ] Voice auto-stop
+- [ ] Reddit (after your answers on how clients use it)
+- [ ] Emery Plus (a paid tier through our own server, which never ships our API keys)

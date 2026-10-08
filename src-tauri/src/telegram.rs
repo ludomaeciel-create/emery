@@ -395,8 +395,8 @@ fn attached_file(msg: &Value) -> Option<(String, String)> {
 async fn download(token: &str, file_id: &str, name: &str) -> Result<String, String> {
     let info = api(token, "getFile", &json!({ "file_id": file_id }), 15).await?;
     let size = info.get("file_size").and_then(Value::as_u64).unwrap_or(0);
-    if size > 14 * 1024 * 1024 {
-        return Err("That file is too big (over 14 MB).".into());
+    if size > 12 * 1024 * 1024 {
+        return Err("That file is too big (over 12 MB).".into());
     }
     let remote = info.get("file_path").and_then(Value::as_str).ok_or("Telegram didn't give the file.")?;
     let client = reqwest::Client::builder()
@@ -411,6 +411,10 @@ async fn download(token: &str, file_id: &str, name: &str) -> Result<String, Stri
         .bytes()
         .await
         .map_err(|e| e.without_url().to_string())?;
+    // getFile's file_size is optional: check what actually arrived too.
+    if bytes.len() as u64 > 12 * 1024 * 1024 {
+        return Err("That file is too big (over 12 MB).".into());
+    }
     let dir = crate::files::inbox_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // Only a safe file name of our own: never a path from outside.

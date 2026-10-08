@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 
 use crate::voice;
 
-const MAX_BYTES: u64 = 14 * 1024 * 1024;
+const MAX_BYTES: u64 = 12 * 1024 * 1024;
 
 fn mime_for(path: &Path) -> Option<&'static str> {
     match path.extension()?.to_str()?.to_lowercase().as_str() {
@@ -29,7 +29,7 @@ fn file_part(path: &str) -> Result<Value, String> {
     let mime = mime_for(p).ok_or("Emery reads photos, PDFs and text files.")?;
     let size = std::fs::metadata(p).map_err(|_| "That file is gone.".to_string())?.len();
     if size > MAX_BYTES {
-        return Err("That file is too big (over 14 MB).".into());
+        return Err("That file is too big (over 12 MB).".into());
     }
     let bytes = std::fs::read(p).map_err(|e| e.to_string())?;
     Ok(json!({ "inline_data": { "mime_type": mime, "data": crate::claude::base64_for(&bytes) } }))

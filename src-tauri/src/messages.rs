@@ -190,6 +190,8 @@ mod imp {
                 primed = false;
                 seen.clear();
                 unread.clear();
+                // Switched off: the island must not keep showing old unread names.
+                report_unread(&app, &unread, &mut last_report);
                 std::thread::sleep(Duration::from_secs(3));
                 continue;
             }
