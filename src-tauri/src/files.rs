@@ -158,6 +158,37 @@ $owner.Dispose()
     Ok((!path.is_empty()).then_some(path))
 }
 
+/// "Which project?": the Windows folder dialog, on top of everything.
+#[cfg(windows)]
+pub fn pick_folder() -> Result<Option<String>, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &str = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false }
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = 'Choose the project folder for Emery to explain'
+$d.ShowNewFolderButton = $false
+if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
+$owner.Dispose()
+"#;
+    let utf16: Vec<u8> = SCRIPT.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let encoded = crate::claude::base64_for(&utf16);
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &encoded])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Could not open the folder picker: {e}"))?;
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    Ok((!path.is_empty()).then_some(path))
+}
+
+#[cfg(not(windows))]
+pub fn pick_folder() -> Result<Option<String>, String> {
+    Err("Choosing a folder works on Windows for now.".into())
+}
+
 #[cfg(not(windows))]
 pub fn pick() -> Result<Option<String>, String> {
     Err("Choosing a file works on Windows for now. Drag the file onto Emery instead.".into())

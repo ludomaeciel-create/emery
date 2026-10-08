@@ -30,6 +30,12 @@ export function stopListening() {
 
 /** Set by the prompt view so other views can start a question in it. */
 let askInPrompt: ((query: string, shown: string, onReply?: (text: string) => void) => void) | null = null;
+/** Set by the island: explains a project folder. */
+let mapHook: (() => void) | null = null;
+export function setMapHandler(fn: () => void) {
+  mapHook = fn;
+}
+
 /** Set by the island: runs lookAtScreen with its own collapse/open. */
 let lookHooks: (() => void) | null = null;
 export function setLookHandler(fn: () => void) {
@@ -42,6 +48,8 @@ export interface FixTarget {
   agent: string;
   step: string;
   error: string;
+  /** "prompt": Emery rewrote the student's request; the button sends it. */
+  kind?: "fix" | "prompt";
 }
 
 /** The failure the current chat is about, and where its Fix it button stands. */
@@ -62,6 +70,13 @@ function releaseFix() {
 
 /** What the agent receives when the user clicks Fix it. */
 function fixInstruction(target: FixTarget, explanation: string): string {
+  if (target.kind === "prompt") {
+    return (
+      `The user's helper app, Emery, helped the user make their request clearer. ` +
+      `Their first request was: "${target.step.slice(0, 600)}".\n` +
+      `Here is the clearer version — follow it:\n${explanation.slice(0, 2500)}`
+    );
+  }
   return (
     `The user's helper app, Emery, explained the error from one of your steps, and the user clicked "Fix it".\n` +
     `Step: ${target.step.slice(0, 400)}\n` +
@@ -177,6 +192,11 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     { class: "send-btn look-btn", title: t("look.title") },
     svg(ICONS.eye, 13),
   );
+  // 🗺 "Explain this project".
+  const map = h("button", { class: "send-btn look-btn map-btn", title: t("map.title"), text: "🗺" });
+  map.addEventListener("click", () => {
+    if (!sending) mapHook?.();
+  });
   // Model chip: which AI answers, switchable without opening Settings.
   const modelSelect = h("select", { class: "model-chip", title: "AI model" }) as HTMLSelectElement;
   const haveKey: Record<Provider, boolean> = { gemini: true, anthropic: false, openai: false };
@@ -247,7 +267,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   });
 
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
-  const bar = h("div", { class: "chat-bar" }, input, mic, look, send);
+  const bar = h("div", { class: "chat-bar" }, input, mic, map, look, send);
 
   // Files a voice search found: click to open, or show in the folder.
   const filesRow = h("div", { class: "voice-files" });
@@ -547,7 +567,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       fixRow.style.display = showFix ? "" : "none";
       if (fix && showFix) {
         const agent = fix.target.agent;
-        fixBtn.textContent = t("chat.fixIt", { agent });
+        fixBtn.textContent = fix.target.kind === "prompt" ? t("coachp.send", { agent }) : t("chat.fixIt", { agent });
         const waiting = fix.status === "idle" || fix.status === "failed";
         fixBtn.style.display = waiting ? "" : "none";
         notNow.style.display = waiting ? "" : "none";

@@ -276,6 +276,7 @@ function handleHook(island: Island, payload: HookPayload) {
 
   const focused = State.focusId === agentId;
   if (payload.session_id) State.sessionAgent[payload.session_id] = agentId;
+  if (cwd) State.lastCwd = cwd;
 
   /** Alerts force the island open; work events only reveal the compact island. */
   const surface = (view: Parameters<Island["alert"]>[0], isAlert: boolean) => {
@@ -310,6 +311,7 @@ function handleHook(island: Island, payload: HookPayload) {
       // The field is `prompt`; reading `message` meant this step was always blank.
       const asked = payload.prompt ?? payload.message;
       coach.onPrompt(payload.session_id ?? "", agentId, agentLabel(validAgent), projectName, asked ?? "");
+      coach.checkPrompt(payload.session_id ?? "", agentLabel(validAgent), asked ?? "");
       if (asked) State.appendStep(agentId, asked.slice(0, 60));
       surface("overview", false);
       break;

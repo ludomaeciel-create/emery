@@ -42,6 +42,13 @@ and send it with what you did.
 - [ ] Finished card → "🧠 Quiz me" → 3 questions on what was built → score saved in the journal stats
 - [ ] Settings → Error journal → Clear the journal (two clicks)
 
+## Prompt coach and project map
+- [ ] Ask the agent just "fix it" → "💬 A tip for your request" card (not shown for Developer level)
+- [ ] "✍️ Help me say it better" → clearer request in the chat → "Send it to Claude Code" → the agent follows it
+- [ ] Settings → Safety net → turn the tips off
+- [ ] Chat → 🗺 → explains the project the agent works in (or asks you to pick a folder)
+- [ ] Try 🗺 on an Arduino / PlatformIO folder: it reads the .ino sketch
+
 ## Voice and shortcuts
 - [ ] Ctrl+Alt+Space opens and closes the chat
 - [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"

@@ -98,6 +98,9 @@ pub struct Settings {
     /// Who explanations are written for: "beginner", "student" or "pro".
     #[serde(default = "default_level")]
     pub learner_level: String,
+    /// Gentle tips when a request to an agent is too vague.
+    #[serde(default = "default_true")]
+    pub prompt_tips: bool,
 }
 
 fn default_level() -> String {
@@ -202,6 +205,7 @@ impl Default for Settings {
             guard_secrets: true,
             undo_snapshots: true,
             learner_level: default_level(),
+            prompt_tips: true,
         }
     }
 }

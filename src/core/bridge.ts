@@ -147,6 +147,8 @@ export const Bridge = {
   guardAllowOnce: (command: string) => call<void>("guard_allow_once", { command }),
   snapshotRestore: (cwd: string, id: string) =>
     callOrThrow<{ restored: number; redo: string }>("snapshot_restore", { cwd, id }),
+  projectOverview: (cwd: string) => callOrThrow<string>("project_overview", { cwd }),
+  pickFolder: () => callOrThrow<string | null>("pick_folder"),
   journalRead: () => call<string>("journal_read"),
   journalWrite: (text: string) => callOrThrow<void>("journal_write", { text }),
   /** Three questions (JSON text) on what the agent built. */

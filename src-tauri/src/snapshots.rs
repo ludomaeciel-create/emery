@@ -80,7 +80,7 @@ fn project_id(cwd: &str) -> String {
 }
 
 /// Folders too big or too personal to snapshot as a "project".
-fn refuse(cwd: &Path, home: &Path) -> Option<&'static str> {
+pub(crate) fn refuse(cwd: &Path, home: &Path) -> Option<&'static str> {
     if !cwd.is_absolute() || !cwd.is_dir() {
         return Some("That folder doesn't exist.");
     }

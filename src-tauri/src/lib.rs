@@ -17,6 +17,7 @@ mod mail;
 mod messages;
 mod openai;
 mod pipe;
+mod project;
 mod reminders;
 mod screen;
 mod platform;
@@ -433,6 +434,20 @@ async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored
         .map_err(|e| e.to_string())?
 }
 
+/// "Explain this project": the folder's tree and key files, for the chat.
+#[tauri::command]
+async fn project_overview(cwd: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || project::overview(&cwd))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The Windows folder dialog; None when cancelled.
+#[tauri::command]
+async fn pick_folder() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(files::pick_folder).await.map_err(|e| e.to_string())?
+}
+
 /// The error journal and quiz scores (journal.json).
 #[tauri::command]
 fn journal_read() -> String {
@@ -792,6 +807,8 @@ pub fn run() {
             snapshot_list,
             snapshot_patch,
             journal_read,
+            project_overview,
+            pick_folder,
             journal_write,
             quiz_make,
             messages_access,

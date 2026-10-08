@@ -8,7 +8,7 @@ import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
 import { buildMessage } from "./message";
-import { buildGuard, buildStuck, buildUndoRow } from "./safety";
+import { buildGuard, buildStuck, buildTip, buildUndoRow } from "./safety";
 import { explainTurn, hasTurn, quizTurn } from "../island/coach";
 import { buildQuiz } from "./quiz";
 import { meterLine } from "../island/hooks";
@@ -546,6 +546,7 @@ export function buildViews(
   map.set("finished", buildFinished(actions));
   map.set("confused", buildConfused());
   map.set("note", buildNote(actions));
+  map.set("tip", buildTip({ collapse: () => actions.collapse() }));
   map.set("quiz", buildQuiz({ collapse: () => actions.collapse() }));
   map.set("stuck", buildStuck({ collapse: () => actions.collapse() }));
   map.set("guard", buildGuard({ collapse: () => actions.collapse(), notify: () => State.notify() }));

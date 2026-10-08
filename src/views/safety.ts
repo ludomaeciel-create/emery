@@ -12,7 +12,7 @@ import { State } from "../core/state";
 import { t } from "../core/i18n";
 import { washRGBA } from "../core/layout";
 import { guardWhy } from "../island/hooks";
-import { findWayOut, stuckWhy } from "../island/coach";
+import { findWayOut, improvePrompt, stuckWhy } from "../island/coach";
 
 export function buildGuard(hooks: { collapse(): void; notify(): void }): ViewHost {
   const title = h("div", { class: "title" });
@@ -181,6 +181,29 @@ export function buildStuck(hooks: { collapse(): void }): ViewHost {
       if (!s) return;
       title.textContent = t("stuck.title", { agent: s.agent });
       why.textContent = stuckWhy(s);
+    },
+  };
+}
+
+/** "💬 Tip": the request to the agent is too vague; help write a better one. */
+export function buildTip(hooks: { collapse(): void }): ViewHost {
+  const title = h("div", { class: "title", text: t("coachp.title") });
+  const said = h("div", { class: "code guard-code" });
+  const why = h("div", { class: "sub guard-why" });
+  const help = h("button", { class: "btn primary", text: t("coachp.help") }) as HTMLButtonElement;
+  const ok = h("button", { class: "btn secondary", text: t("btn.ok") }) as HTMLButtonElement;
+  const row = h("div", { class: "msg-row" }, help, ok);
+  const card = h("div", { class: "card wash" }, h("div", { class: "stack msg-stack" }, title, said, why, row));
+  card.style.setProperty("--wash", washRGBA("cyan"));
+  help.addEventListener("click", () => improvePrompt());
+  ok.addEventListener("click", () => hooks.collapse());
+  return {
+    el: h("div", { class: "view" }, card),
+    sync() {
+      const tip = State.promptTip;
+      if (!tip) return;
+      said.textContent = `“${tip.prompt}”`;
+      why.textContent = t(tip.reason === "short" ? "coachp.short" : "coachp.vague", { agent: tip.agent });
     },
   };
 }

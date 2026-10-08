@@ -140,6 +140,8 @@ export interface Settings {
   undoSnapshots: boolean;
   /** Who explanations are written for: "beginner", "student" or "pro". */
   learnerLevel: string;
+  /** Gentle tips when a request to an agent is too vague. */
+  promptTips: boolean;
 }
 
 /** The danger meter for one step. `key` reads as t(`risk.${key}`, { file }). */
@@ -228,6 +230,7 @@ export const DEFAULT_SETTINGS: Settings = {
   guardSecrets: true,
   undoSnapshots: true,
   learnerLevel: "beginner",
+  promptTips: true,
 };
 
 type Listener = () => void;
@@ -267,6 +270,10 @@ class AppState {
   guardPause: GuardPause | null = null;
   /** What the last agent turn changed, for the Undo button. */
   lastChanges: TurnChanges | null = null;
+  /** The prompt tip on screen. */
+  promptTip: import("../island/coach").PromptTip | null = null;
+  /** The folder the last agent event came from (for "Explain this project"). */
+  lastCwd = "";
   /** The quiz on screen. */
   quiz: import("../island/coach").QuizState | null = null;
   /** The agent the stuck card is about. */

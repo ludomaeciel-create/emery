@@ -14,7 +14,7 @@ import { Sound } from "../core/sound";
 import { State } from "../core/state";
 import { t } from "../core/i18n";
 import { forReader } from "../core/level";
-import { askFresh } from "../views/chat";
+import { askFresh, setMapHandler } from "../views/chat";
 import * as journal from "../core/journal";
 import type { Island } from "./island";
 
@@ -53,6 +53,7 @@ const MANY_FAILURES = 6;
 
 export function setCoachIsland(i: Island) {
   island = i;
+  setMapHandler(() => void explainProject());
 }
 
 /** "Error: Cannot find module './x' at line 12" → a stable signature. */
@@ -323,4 +324,99 @@ export function quizNext() {
     Sound.play(quiz.score === quiz.questions.length ? "love" : "finish");
   }
   State.notify();
+}
+
+// ── Prompt coach ──────────────────────────────────────────────────────────────
+
+export interface PromptTip {
+  session: string;
+  agent: string;
+  prompt: string;
+  /** "short" | "vague" */
+  reason: string;
+}
+
+const VAGUE = [
+  /\b(fix it|fix this|make it work|it doesn'?t work|does not work|not working|doesn'?t run|broken|it'?s wrong|help me|any idea)\b/i,
+  /\b(ça marche pas|ca marche pas|marche pas|ne marche pas|ça bug|répare|corrige ça|aide[- ]moi)\b/i,
+  /\b(no funciona|arréglalo|arreglalo|ayúdame|ayudame)\b/i,
+  /\b(não funciona|nao funciona|conserta|arruma isso|me ajuda)\b/i,
+];
+let lastTipAt = 0;
+
+/** Why this request might confuse an agent, or null when it looks clear. */
+export function vagueness(prompt: string): string | null {
+  const p = prompt.trim();
+  if (!p || p.startsWith("/")) return null;
+  // Code, file names, error text or long requests are specific enough.
+  if (/[`{};]|\w\.\w{1,5}\b|error:|exception|line \d/i.test(p) || p.length > 140) return null;
+  const words = p.split(/\s+/).filter(Boolean).length;
+  if (VAGUE.some((r) => r.test(p))) return "vague";
+  if (words <= 3) return "short";
+  return null;
+}
+
+/** A new request reached the agent: a gentle tip when it is too vague. */
+export function checkPrompt(session: string, agent: string, prompt: string) {
+  const level = State.settings.learnerLevel ?? "beginner";
+  if (!State.settings.promptTips || level === "pro" || State.paused) return;
+  const reason = vagueness(prompt);
+  if (!reason || Date.now() - lastTipAt < 10 * 60_000) return;
+  // Never over something the student is in the middle of.
+  if (State.pendingApproval || State.isPinned || (State.mode === "expanded" && State.view === "prompt")) return;
+  lastTipAt = Date.now();
+  State.promptTip = { session, agent, prompt: prompt.slice(0, 600), reason };
+  island?.alert("tip");
+  State.notify();
+}
+
+/** "✍️ Help me say it better": a clearer request, sendable to the agent. */
+export function improvePrompt() {
+  const tip = State.promptTip;
+  if (!tip || !island) return;
+  const turn = turns.get(tip.session);
+  const recent = turn?.failures.at(-1);
+  const query =
+    `I asked my coding agent (${tip.agent}): "${tip.prompt}"\n` +
+    (turn?.project ? `Project: ${turn.project}\n` : "") +
+    (recent ? `The last error it saw: ${firstLine(recent.error)}\n` : "") +
+    "\nAs a senior engineer coaching me: in one sentence, say what an agent needs that my request is missing " +
+    "(the goal, what I expected vs what happened, where, any limits). Then write a clearer version of my request " +
+    "that the agent can act on. Use only what is known; where a detail is unknown, tell the agent how to find it " +
+    "(for example: read the error in the terminal first, then …). Put the clearer request last, on its own. " +
+    forReader();
+  const target = { session: tip.session, agent: tip.agent, step: tip.prompt, error: "", kind: "prompt" as const };
+  State.isPinned = false;
+  const isl = island;
+  void askFresh(query, t("coachp.shown"), () => isl.alert("prompt"), target);
+}
+
+// ── Project map ───────────────────────────────────────────────────────────────
+
+/** "🗺 Explain this project": the folder the agent works in, or one you pick. */
+export async function explainProject() {
+  if (!island) return;
+  let cwd = State.lastCwd;
+  if (!cwd) cwd = (await Bridge.pickFolder().catch(() => null)) ?? "";
+  if (!cwd) return;
+  try {
+    const overview = await Bridge.projectOverview(cwd);
+    const name = cwd.replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? cwd;
+    const query =
+      `${overview}\n\n` +
+      "Explain this project to me like a senior engineer showing a new team member around:\n" +
+      "1. What it is and what it does, in two sentences.\n" +
+      "2. How it's organised: the role of each main folder and key file.\n" +
+      "3. How to run it (the commands), if the files say.\n" +
+      "4. Where I should start reading to understand it.\n" +
+      "5. Anything that looks missing or risky (no README, no .gitignore, secrets in files, no tests).\n" +
+      "Keep it short and structured. " +
+      forReader();
+    const isl = island;
+    void askFresh(query, t("map.shown", { name }), () => isl.alert("prompt"));
+  } catch (err) {
+    State.noteMessage = String(err).replace(/^Error:\s*/, "");
+    Sound.play("error");
+    island.alert("note");
+  }
 }
