@@ -15,6 +15,8 @@ import { registerPhone } from "./island/phone";
 import { toggleDictation } from "./island/dictation";
 import { replyByVoice } from "./views/message";
 import { loadJournal, watchJournal } from "./core/journal";
+import { registerBoards } from "./core/arduino";
+import { t as tr } from "./core/i18n";
 import type { IncomingMessage } from "./core/state";
 
 async function main() {
@@ -143,6 +145,21 @@ async function main() {
     island.applySettings();
     State.loadIntegrationTasks();
     void refreshConfigured();
+  });
+
+  // A board plugged in: say what it is and which port to pick.
+  registerBoards((e) => {
+    if (!State.settings.arduinoHelper || State.paused || State.pendingApproval || State.isPinned) return;
+    if (State.mode === "expanded" && State.view === "prompt") return;
+    const b = e.added[0];
+    if (!b) return;
+    State.noteMessage = b.driverProblem
+      ? tr("board.driver", { name: b.name })
+      : tr("board.plugged", { name: b.name, port: b.port });
+    State.noteSticky = false;
+    island.alert("note");
+    Sound.play(b.driverProblem ? "question" : "peek");
+    State.notify();
   });
 
   registerHookHandlers(island);

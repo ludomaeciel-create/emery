@@ -10,6 +10,7 @@ import { askFresh, hasFixOffer } from "../views/chat";
 import { t, tMaybe, lang } from "../core/i18n";
 import * as journal from "../core/journal";
 import { forReader } from "../core/level";
+import { hardwareContext } from "../core/arduino";
 import * as coach from "./coach";
 
 const CLAUDE_ID = "integration_claude";
@@ -68,6 +69,7 @@ function explainFailure(island: Island, agent: string, payload: HookPayload, inf
     "Explain in 2 to 5 short sentences: what went wrong, and the exact fix " +
     "(a command to run or what to change). If the agent will probably fix it by itself, say so. " +
     pastNote(info) +
+    hardwareContext(error, what) +
     forReader();
   const seen = info?.seen;
   const shown = seen

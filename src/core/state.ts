@@ -142,6 +142,8 @@ export interface Settings {
   learnerLevel: string;
   /** Gentle tips when a request to an agent is too vague. */
   promptTips: boolean;
+  /** Notice boards being plugged in; hardware-aware explanations. */
+  arduinoHelper: boolean;
 }
 
 /** The danger meter for one step. `key` reads as t(`risk.${key}`, { file }). */
@@ -231,6 +233,7 @@ export const DEFAULT_SETTINGS: Settings = {
   undoSnapshots: true,
   learnerLevel: "beginner",
   promptTips: true,
+  arduinoHelper: true,
 };
 
 type Listener = () => void;
@@ -270,6 +273,8 @@ class AppState {
   guardPause: GuardPause | null = null;
   /** What the last agent turn changed, for the Undo button. */
   lastChanges: TurnChanges | null = null;
+  /** Microcontroller boards plugged in right now. */
+  boards: import("./arduino").Board[] = [];
   /** The prompt tip on screen. */
   promptTip: import("../island/coach").PromptTip | null = null;
   /** The folder the last agent event came from (for "Explain this project"). */

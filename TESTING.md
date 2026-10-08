@@ -49,6 +49,14 @@ and send it with what you did.
 - [ ] Chat → 🗺 → explains the project the agent works in (or asks you to pick a folder)
 - [ ] Try 🗺 on an Arduino / PlatformIO folder: it reads the .ino sketch
 
+## Arduino & robotics
+- [ ] Plug in an Arduino → "🔌 Arduino Uno plugged in on COM5" (try a clone and an ESP32 too)
+- [ ] A clone with no driver → "⚠️ … no working driver" card
+- [ ] Settings → Arduino & robotics lists the boards plugged in
+- [ ] Arduino IDE upload with the Serial Monitor open → "Look at my screen" → explains the port is busy
+- [ ] A missing library / missing ; / ESP32 "Wrong boot mode" → the explanation gives the real fix
+- [ ] Ask an agent to compile/upload with arduino-cli or PlatformIO and fail → hardware-aware explanation
+
 ## Voice and shortcuts
 - [ ] Ctrl+Alt+Space opens and closes the chat
 - [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"

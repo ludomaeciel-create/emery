@@ -147,6 +147,7 @@ export const Bridge = {
   guardAllowOnce: (command: string) => call<void>("guard_allow_once", { command }),
   snapshotRestore: (cwd: string, id: string) =>
     callOrThrow<{ restored: number; redo: string }>("snapshot_restore", { cwd, id }),
+  boardsList: () => call<import("./arduino").Board[]>("boards_list"),
   projectOverview: (cwd: string) => callOrThrow<string>("project_overview", { cwd }),
   pickFolder: () => callOrThrow<string | null>("pick_folder"),
   journalRead: () => call<string>("journal_read"),

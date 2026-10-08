@@ -14,6 +14,7 @@ import { Sound } from "../core/sound";
 import { State } from "../core/state";
 import { t } from "../core/i18n";
 import { forReader } from "../core/level";
+import { hardwareContext } from "../core/arduino";
 import { askFresh, setMapHandler } from "../views/chat";
 import * as journal from "../core/journal";
 import type { Island } from "./island";
@@ -196,6 +197,7 @@ export function findWayOut() {
     "\nAs a senior engineer: say in one sentence why it keeps failing (the root cause, not the symptom). " +
     "Then give a different approach as short, clear instructions the agent can follow. " +
     "If something only I can do is missing (install a program, add a key, give a permission), say exactly what and how. " +
+    hardwareContext(lastFailure?.error ?? s.detail, lastFailure?.step ?? "") +
     forReader();
   const target = lastFailure
     ? { session: s.session, agent: s.agent, step: lastFailure.step, error: lastFailure.error }

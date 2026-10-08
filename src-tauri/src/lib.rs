@@ -1,5 +1,6 @@
 // Emery for Windows — app wiring and the commands the island calls.
 
+mod boards;
 mod claude;
 mod cli_key;
 mod files;
@@ -434,6 +435,12 @@ async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored
         .map_err(|e| e.to_string())?
 }
 
+/// The microcontroller boards plugged in right now.
+#[tauri::command]
+async fn boards_list() -> Vec<boards::Board> {
+    tauri::async_runtime::spawn_blocking(boards::list).await.unwrap_or_default()
+}
+
 /// "Explain this project": the folder's tree and key files, for the chat.
 #[tauri::command]
 async fn project_overview(cwd: String) -> Result<String, String> {
@@ -808,6 +815,7 @@ pub fn run() {
             snapshot_patch,
             journal_read,
             project_overview,
+            boards_list,
             pick_folder,
             journal_write,
             quiz_make,
@@ -858,6 +866,7 @@ pub fn run() {
             telegram::start(handle.clone());
             reminders::start(handle.clone());
             messages::start(handle.clone());
+            boards::start(handle.clone());
             shortcut::apply_at_launch(
                 &handle,
                 [&loaded.shortcut, &loaded.voice_shortcut, &loaded.dictate_shortcut],

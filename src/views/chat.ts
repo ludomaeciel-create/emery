@@ -8,6 +8,7 @@ import { State, type ChatMessage } from "../core/state";
 import type { ViewHost } from "./views";
 import { t, promptLanguage } from "../core/i18n";
 import { forReader } from "../core/level";
+import { screenContext } from "../core/arduino";
 import { startRecording, stopRecording, cancelRecording } from "../core/recorder";
 import { MODELS, MODEL_FIELD, PROVIDERS, type Provider } from "../core/models";
 import { buildActionCard, CARD_ACTIONS, type CardAction } from "./actionCard";
@@ -116,7 +117,9 @@ function screenQuestion(): string {
   return (
     "This is a screenshot of what I am working on. If you see an error or a problem (in code, a terminal, " +
     "a browser or an app), explain in plain words what went wrong and exactly how to fix it, step by step. " +
-    "If there is no error, say briefly what you see and how you could help. " +
+    "If there is no error, say briefly what you see and how you could help." +
+    screenContext() +
+    " " +
     forReader()
   );
 }

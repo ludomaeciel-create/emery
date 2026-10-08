@@ -781,6 +781,41 @@ function safetySection(): HTMLElement {
   );
 }
 
+// ── Arduino & robotics ────────────────────────────────────────────────────────
+
+function arduinoSection(): HTMLElement {
+  const list = h("div", { class: "contacts" });
+  const draw = async () => {
+    clear(list);
+    list.append(h("div", { class: "hint", text: t("ard.looking") }));
+    const boards = (await Bridge.boardsList()) ?? [];
+    clear(list);
+    if (boards.length === 0) {
+      list.append(h("div", { class: "hint", text: t("ard.none") }));
+      return;
+    }
+    for (const b of boards) {
+      list.append(h("div", { class: "row" },
+        h("span", { class: "reminder-when", text: b.port || "—" }),
+        h("span", { class: "reminder-text", text: b.driverProblem ? `⚠️ ${b.name} · ${t("ard.noDriver")}` : `🔌 ${b.name}` }),
+      ));
+    }
+  };
+  const refresh = h("button", { text: t("ard.refresh"), onclick: () => void draw() });
+  void draw();
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("ard.title") })),
+    h("div", { class: "hint", text: t("ard.hint") }),
+    h("div", { class: "row" },
+      h("label", { text: t("ard.toggle") }),
+      toggle(settings.arduinoHelper ?? true, (v) => { settings.arduinoHelper = v; void save(); }),
+    ),
+    h("h3", { text: t("ard.connected") }),
+    list,
+    h("div", { class: "row" }, refresh),
+  );
+}
+
 // ── Error journal ─────────────────────────────────────────────────────────────
 
 function journalSection(): HTMLElement {
@@ -1202,6 +1237,7 @@ async function main() {
     agentSection(geminiStatus, GEMINI_HOOKS),
     safetySection(),
     journalSection(),
+    arduinoSection(),
     generalSection(),
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),

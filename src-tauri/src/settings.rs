@@ -101,6 +101,9 @@ pub struct Settings {
     /// Gentle tips when a request to an agent is too vague.
     #[serde(default = "default_true")]
     pub prompt_tips: bool,
+    /// Notice microcontroller boards being plugged in (Arduino, ESP32, Pico…).
+    #[serde(default = "default_true")]
+    pub arduino_helper: bool,
 }
 
 fn default_level() -> String {
@@ -206,6 +209,7 @@ impl Default for Settings {
             undo_snapshots: true,
             learner_level: default_level(),
             prompt_tips: true,
+            arduino_helper: true,
         }
     }
 }
