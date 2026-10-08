@@ -57,6 +57,14 @@ and send it with what you did.
 - [ ] A missing library / missing ; / ESP32 "Wrong boot mode" → the explanation gives the real fix
 - [ ] Ask an agent to compile/upload with arduino-cli or PlatformIO and fail → hardware-aware explanation
 
+## Project Builder (tray → "Build a project…", 🛠 in the chat, or Settings → Arduino)
+- [ ] Write a goal + add 2–3 photos of real parts (drag them in, or "Add a photo") → Emery names what it sees
+- [ ] It asks questions if needed, then shows the plan: safety box first, parts (🛒 = to buy), wiring diagram, steps, code
+- [ ] Tick the steps; "Save & open in Arduino IDE" → the sketch opens; "Show folder" → Documents\Emery Projects
+- [ ] Wire it, add a photo of the breadboard → "Check my wiring" → it says what is right and what to move
+- [ ] Try in another language (French / Arabic) — the plan comes back in that language
+- [ ] Ask for something with wall power (230 V) → Emery refuses the wiring and explains why
+
 ## Voice and shortcuts
 - [ ] Ctrl+Alt+Space opens and closes the chat
 - [ ] Ctrl+Alt+V: "open YouTube and play lofi", "find my CV", "take a note …"

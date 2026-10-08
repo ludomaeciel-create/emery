@@ -810,6 +810,7 @@ function arduinoSection(): HTMLElement {
       h("label", { text: t("ard.toggle") }),
       toggle(settings.arduinoHelper ?? true, (v) => { settings.arduinoHelper = v; void save(); }),
     ),
+    h("div", { class: "row" }, h("button", { class: "primary", text: t("b.open"), onclick: () => void Bridge.openBuilderWindow() })),
     h("h3", { text: t("ard.connected") }),
     list,
     h("div", { class: "row" }, refresh),

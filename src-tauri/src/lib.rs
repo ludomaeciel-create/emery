@@ -1,6 +1,7 @@
 // Emery for Windows — app wiring and the commands the island calls.
 
 mod boards;
+mod builder;
 mod claude;
 mod cli_key;
 mod files;
@@ -435,6 +436,41 @@ async fn snapshot_restore(cwd: String, id: String) -> Result<snapshots::Restored
         .map_err(|e| e.to_string())?
 }
 
+// ── Project Builder ───────────────────────────────────────────────────────────
+
+/// One round of the builder conversation (with photos); Emery's JSON reply.
+#[tauri::command]
+async fn builder_ask(
+    shared: State<'_, Shared>,
+    turns: Vec<builder::Turn>,
+    mode: String,
+    plan: String,
+    reader: String,
+) -> Result<String, String> {
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    builder::ask(&model, turns, &mode, &plan, &reader).await
+}
+
+#[tauri::command]
+async fn builder_preview(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || builder::preview(&path)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn builder_save(title: String, code: String, plan: String, svg: String) -> Result<builder::Saved, String> {
+    builder::save(&title, &code, &plan, &svg)
+}
+
+#[tauri::command]
+fn builder_open(path: String, folder: bool) -> Result<(), String> {
+    builder::open(&path, folder)
+}
+
+#[tauri::command]
+fn open_builder_window(app: AppHandle) {
+    show_page_window(&app, "builder");
+}
+
 /// The microcontroller boards plugged in right now.
 #[tauri::command]
 async fn boards_list() -> Vec<boards::Board> {
@@ -695,26 +731,26 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreen
 
 /// In a dev build the pages are served by Vite, so the second window needs the
 /// absolute dev URL; a bundled build resolves it inside the app bundle.
-fn settings_page_url(app: &AppHandle) -> WebviewUrl {
+fn page_url(app: &AppHandle, page: &str) -> WebviewUrl {
     #[cfg(dev)]
     if let Some(mut base) = app.config().build.dev_url.clone() {
-        base.set_path("/settings.html");
+        base.set_path(&format!("/{page}"));
         return WebviewUrl::External(base);
     }
     let _ = app;
-    WebviewUrl::App("settings.html".into())
+    WebviewUrl::App(page.into())
 }
 
-/// The settings window is created hidden at launch and only ever shown and
-/// hidden afterwards. A WebView2 window created later — on the main thread or
-/// not — silently comes up blank in this app, so the window that works is the
-/// one that exists before the island's webview does.
-fn create_settings_window(app: &AppHandle) {
-    let url = settings_page_url(app);
-    match WebviewWindowBuilder::new(app, "settings", url)
+/// The settings and builder windows are created hidden at launch and only ever
+/// shown and hidden afterwards. A WebView2 window created later — on the main
+/// thread or not — silently comes up blank in this app, so the windows that
+/// work are the ones that exist before the island's webview does.
+fn create_page_window(app: &AppHandle, label: &str, page: &str, title: &str, size: (f64, f64)) {
+    let url = page_url(app, page);
+    match WebviewWindowBuilder::new(app, label, url)
         .additional_browser_args(BROWSER_ARGS)
-        .title("Settings — Emery")
-        .inner_size(560.0, 680.0)
+        .title(title)
+        .inner_size(size.0, size.1)
         .min_inner_size(460.0, 480.0)
         .resizable(true)
         .visible(false)
@@ -731,18 +767,26 @@ fn create_settings_window(app: &AppHandle) {
                 }
             });
         }
-        Err(err) => log::line(format!("settings window failed: {err}")),
+        Err(err) => log::line(format!("{label} window failed: {err}")),
     }
 }
 
-pub fn show_settings_window(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("settings") else {
-        log::line("settings window missing");
+fn show_page_window(app: &AppHandle, label: &str) {
+    let Some(win) = app.get_webview_window(label) else {
+        log::line(format!("{label} window missing"));
         return;
     };
     let _ = win.unminimize();
     let _ = win.show();
     let _ = win.set_focus();
+}
+
+pub fn show_settings_window(app: &AppHandle) {
+    show_page_window(app, "settings");
+}
+
+pub fn show_builder_window(app: &AppHandle) {
+    show_page_window(app, "builder");
 }
 
 #[tauri::command]
@@ -816,6 +860,11 @@ pub fn run() {
             journal_read,
             project_overview,
             boards_list,
+            builder_ask,
+            builder_save,
+            builder_preview,
+            builder_open,
+            open_builder_window,
             pick_folder,
             journal_write,
             quiz_make,
@@ -842,8 +891,9 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             tray::build(&handle)?;
-            // Before the island: see create_settings_window.
-            create_settings_window(&handle);
+            // Before the island: see create_page_window.
+            create_page_window(&handle, "settings", "settings.html", "Settings — Emery", (560.0, 680.0));
+            create_page_window(&handle, "builder", "builder.html", "Project Builder — Emery", (980.0, 760.0));
 
             if let Some(win) = island::window(&handle) {
                 platform::make_non_activating(&win);

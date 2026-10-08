@@ -147,6 +147,14 @@ export const Bridge = {
   guardAllowOnce: (command: string) => call<void>("guard_allow_once", { command }),
   snapshotRestore: (cwd: string, id: string) =>
     callOrThrow<{ restored: number; redo: string }>("snapshot_restore", { cwd, id }),
+  // ── Project Builder ───────────────────────────────────────────────────────
+  builderAsk: (turns: { role: string; text: string; images: string[] }[], mode: string, plan: string, reader: string) =>
+    callOrThrow<string>("builder_ask", { turns, mode, plan, reader }),
+  builderPreview: (path: string) => callOrThrow<string>("builder_preview", { path }),
+  builderSave: (title: string, code: string, plan: string, svg: string) =>
+    callOrThrow<{ sketch: string; folder: string }>("builder_save", { title, code, plan, svg }),
+  builderOpen: (path: string, folder: boolean) => callOrThrow<void>("builder_open", { path, folder }),
+  openBuilderWindow: () => call<void>("open_builder_window"),
   boardsList: () => call<import("./arduino").Board[]>("boards_list"),
   projectOverview: (cwd: string) => callOrThrow<string>("project_overview", { cwd }),
   pickFolder: () => callOrThrow<string | null>("pick_folder"),

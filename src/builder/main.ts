@@ -1,0 +1,324 @@
+// The Project Builder window: say what you want to build, show Emery your
+// parts, and get back a plan you can follow — parts, a wiring diagram, steps
+// to tick off, the Arduino code — then check your wiring with a photo.
+
+import "./builder.css";
+import { Bridge, onDragDrop } from "../core/bridge";
+import { DEFAULT_SETTINGS, State } from "../core/state";
+import { h, clear } from "../views/dom";
+import { t, setLanguage, lang } from "../core/i18n";
+import { forReader } from "../core/level";
+import { boardsLine } from "../core/arduino";
+import { wiringSvg, type PlanPart, type PlanWire } from "./diagram";
+
+interface Plan {
+  title: string;
+  summary: string;
+  parts: PlanPart[];
+  wires: PlanWire[];
+  steps: string[];
+  code: string;
+  libraries: string[];
+  warnings: string[];
+  test: string;
+}
+
+interface Reply {
+  say?: string;
+  parts_seen?: string[];
+  questions?: string[];
+  plan?: Plan | null;
+}
+
+interface Turn {
+  role: "user" | "model";
+  text: string;
+  images: string[];
+}
+
+const turns: Turn[] = [];
+/** Photos chosen for the next message. */
+let pending: string[] = [];
+let plan: Plan | null = null;
+let busy = false;
+const done = new Set<number>();
+
+const root = document.getElementById("builder-root")!;
+const PHOTO = /\.(jpe?g|png|webp|heic)$/i;
+
+function errText(err: unknown): string {
+  const s = String(err).replace(/^Error:\s*/, "");
+  return s.startsWith("Free Gemini limit reached.") ? t("limit") : s;
+}
+
+// ── Left: goal, photos, conversation ──────────────────────────────────────────
+
+const log = h("div", { class: "b-log" });
+const thumbs = h("div", { class: "b-thumbs" });
+const input = h("textarea", { class: "b-input", rows: "3", placeholder: t("b.goalPlaceholder") }) as HTMLTextAreaElement;
+const addPhoto = h("button", { class: "b-btn", text: t("b.addPhoto") }) as HTMLButtonElement;
+const send = h("button", { class: "b-btn primary", text: t("b.send") }) as HTMLButtonElement;
+const status = h("div", { class: "b-status" });
+
+async function addPaths(paths: string[]) {
+  for (const p of paths) {
+    if (!PHOTO.test(p)) {
+      status.textContent = t("b.onlyPhotos");
+      continue;
+    }
+    if (pending.length >= 4 || pending.includes(p)) continue;
+    pending.push(p);
+  }
+  await drawThumbs();
+}
+
+async function drawThumbs() {
+  clear(thumbs);
+  for (const p of pending) {
+    const img = h("img", { class: "b-thumb", alt: p.split(/[\\/]/).pop() ?? "" }) as HTMLImageElement;
+    const remove = h("button", { class: "b-thumb-x", text: "×", title: t("b.remove") });
+    remove.addEventListener("click", () => {
+      pending = pending.filter((x) => x !== p);
+      void drawThumbs();
+    });
+    thumbs.append(h("div", { class: "b-thumb-wrap" }, img, remove));
+    Bridge.builderPreview(p).then((url) => (img.src = url)).catch((err) => (status.textContent = errText(err)));
+  }
+}
+
+addPhoto.addEventListener("click", async () => {
+  const path = await Bridge.pickFile().catch(() => null);
+  if (path) await addPaths([path]);
+});
+
+function bubble(turn: Turn, reply?: Reply): HTMLElement {
+  if (turn.role === "user") {
+    return h("div", { class: "b-msg user" },
+      h("div", { text: turn.text }),
+      turn.images.length ? h("div", { class: "b-msg-photos", text: `📷 × ${turn.images.length}` }) : h("span", {}),
+    );
+  }
+  const el = h("div", { class: "b-msg emery" }, h("div", { text: reply?.say ?? turn.text }));
+  if (reply?.parts_seen?.length) {
+    el.append(h("div", { class: "b-seen" }, ...reply.parts_seen.map((p) => h("span", { class: "b-chip", text: `🔍 ${p}` }))));
+  }
+  if (reply?.questions?.length) {
+    el.append(h("ol", { class: "b-questions" }, ...reply.questions.map((q) => h("li", { text: q }))));
+  }
+  return el;
+}
+
+async function ask(mode: "plan" | "check") {
+  const text = input.value.trim();
+  if (busy) return;
+  if (mode === "plan" && !text && pending.length === 0) {
+    status.textContent = t("b.needGoal");
+    return;
+  }
+  if (mode === "check" && pending.length === 0) {
+    status.textContent = t("b.checkNeedsPhoto");
+    return;
+  }
+  // The first message carries what Emery can see on this PC: the boards plugged in.
+  const context = turns.length === 0 ? `\n\n(${boardsLine()})` : "";
+  const userText = mode === "check" ? text || t("b.checkAsk") : text;
+  const turn: Turn = { role: "user", text: userText, images: [...pending] };
+  const sendTurns = mode === "check"
+    ? [{ role: "user", text: userText, images: [...pending] }]
+    : [...turns, { ...turn, text: userText + context }];
+  busy = true;
+  send.disabled = true;
+  check.disabled = true;
+  status.textContent = mode === "check" ? t("b.checking") : pending.length ? t("b.looking") : t("b.thinking");
+  log.append(bubble(turn));
+  log.scrollTop = log.scrollHeight;
+  try {
+    const raw = await Bridge.builderAsk(sendTurns, mode, plan ? JSON.stringify(plan) : "", forReader());
+    const reply = JSON.parse(raw) as Reply;
+    turns.push(turn);
+    // The model's turn is kept as its own words, so the conversation reads naturally.
+    const said = [reply.say ?? "", ...(reply.questions ?? []).map((q, i) => `${i + 1}. ${q}`)].join("\n");
+    turns.push({ role: "model", text: reply.plan ? `${said}\n(Plan: ${JSON.stringify(reply.plan).slice(0, 4000)})` : said, images: [] });
+    log.append(bubble({ role: "model", text: said, images: [] }, reply));
+    if (reply.plan) {
+      plan = normalize(reply.plan);
+      done.clear();
+      drawPlan();
+    }
+    input.value = "";
+    pending = [];
+    await drawThumbs();
+    status.textContent = "";
+  } catch (err) {
+    log.lastElementChild?.remove();
+    status.textContent = errText(err);
+  } finally {
+    busy = false;
+    send.disabled = false;
+    check.disabled = !plan;
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
+function normalize(p: Plan): Plan {
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter((x) => x != null) : []);
+  return {
+    title: String(p.title ?? t("b.untitled")),
+    summary: String(p.summary ?? ""),
+    parts: list(p.parts) as PlanPart[],
+    wires: (list(p.wires) as PlanWire[]).filter((w) => typeof w.from === "string" && typeof w.to === "string"),
+    steps: list(p.steps).map(String),
+    code: String(p.code ?? ""),
+    libraries: list(p.libraries).map(String),
+    warnings: list(p.warnings).map(String),
+    test: String(p.test ?? ""),
+  };
+}
+
+send.addEventListener("click", () => void ask("plan"));
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void ask("plan");
+});
+
+// ── Right: the plan ───────────────────────────────────────────────────────────
+
+const planEl = h("div", { class: "b-plan" });
+const check = h("button", { class: "b-btn", text: t("b.check") }) as HTMLButtonElement;
+check.disabled = true;
+check.addEventListener("click", () => void ask("check"));
+
+function section(title: string, ...children: (Node | string)[]): HTMLElement {
+  return h("section", { class: "b-sec" }, h("h3", { text: title }), ...children);
+}
+
+function drawPlan() {
+  clear(planEl);
+  if (!plan) {
+    planEl.append(h("div", { class: "b-empty" },
+      h("div", { class: "b-empty-icon", text: "🛠️" }),
+      h("div", { class: "b-empty-title", text: t("b.emptyTitle") }),
+      h("div", { class: "b-empty-text", text: t("b.emptyText") }),
+    ));
+    return;
+  }
+  const p = plan;
+  planEl.append(h("h2", { class: "b-title", text: p.title }), h("p", { class: "b-summary", text: p.summary }));
+
+  // Safety first, always on top.
+  if (p.warnings.length) {
+    planEl.append(h("div", { class: "b-warn" },
+      h("div", { class: "b-warn-title", text: t("b.warnings") }),
+      h("ul", {}, ...p.warnings.map((w) => h("li", { text: w }))),
+    ));
+  }
+
+  planEl.append(section(t("b.parts"),
+    h("ul", { class: "b-parts" }, ...p.parts.map((part) =>
+      h("li", { class: part.have === false ? "need" : "have" },
+        h("span", { class: "b-part-name", text: `${part.have === false ? "🛒" : "✅"} ${part.name}` }),
+        part.why ? h("span", { class: "b-part-why", text: part.why }) : h("span", {}),
+      ))),
+  ));
+
+  if (p.wires.length) {
+    const svgText = wiringSvg(p.parts, p.wires);
+    const holder = h("div", { class: "b-diagram" });
+    holder.innerHTML = svgText;
+    const table = h("table", { class: "b-wires" },
+      ...p.wires.map((w) => h("tr", {},
+        h("td", { class: "mono", text: w.from }),
+        h("td", { text: "→" }),
+        h("td", { class: "mono", text: w.to }),
+        h("td", { class: "b-wire-note", text: w.note ?? "" }),
+      )));
+    planEl.append(section(t("b.wiring"), holder, table));
+  }
+
+  if (p.steps.length) {
+    planEl.append(section(t("b.steps"),
+      h("ol", { class: "b-steps" }, ...p.steps.map((s, i) => {
+        const box = h("input", { type: "checkbox" }) as HTMLInputElement;
+        box.checked = done.has(i);
+        box.addEventListener("change", () => {
+          if (box.checked) done.add(i);
+          else done.delete(i);
+          li.classList.toggle("done", box.checked);
+        });
+        const li = h("li", { class: done.has(i) ? "done" : "" }, h("label", {}, box, h("span", { text: s })));
+        return li;
+      })),
+    ));
+  }
+
+  if (p.code.trim()) {
+    const save = h("button", { class: "b-btn primary", text: t("b.saveOpen") }) as HTMLButtonElement;
+    const copy = h("button", { class: "b-btn", text: t("b.copy") }) as HTMLButtonElement;
+    const folder = h("button", { class: "b-btn", text: t("b.showFolder") }) as HTMLButtonElement;
+    const note = h("div", { class: "b-status" });
+    let saved: { sketch: string; folder: string } | null = null;
+    folder.style.display = "none";
+    save.addEventListener("click", async () => {
+      try {
+        saved = await Bridge.builderSave(p.title, p.code, JSON.stringify(p, null, 2), wiringSvg(p.parts, p.wires));
+        await Bridge.builderOpen(saved.sketch, false);
+        note.textContent = t("b.saved", { path: saved.sketch });
+        folder.style.display = "";
+      } catch (err) {
+        note.textContent = errText(err);
+      }
+    });
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(p.code);
+        note.textContent = t("b.copied");
+      } catch {
+        note.textContent = t("b.copyFailed");
+      }
+    });
+    folder.addEventListener("click", () => {
+      if (saved) void Bridge.builderOpen(saved.sketch, true);
+    });
+    planEl.append(section(t("b.code"),
+      p.libraries.length ? h("div", { class: "b-libs", text: `${t("b.libraries")} ${p.libraries.join(", ")}` }) : h("span", {}),
+      h("pre", { class: "b-code", text: p.code }),
+      h("div", { class: "b-row" }, save, copy, folder),
+      note,
+    ));
+  }
+
+  if (p.test.trim()) planEl.append(section(t("b.test"), h("p", { class: "b-test", text: p.test })));
+  planEl.append(section(t("b.checkTitle"), h("p", { class: "b-hint", text: t("b.checkHint") }), h("div", { class: "b-row" }, check)));
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────
+
+async function main() {
+  const boot = await Bridge.boot();
+  State.settings = { ...DEFAULT_SETTINGS, ...(boot?.settings ?? {}) };
+  setLanguage(State.settings.language);
+  document.documentElement.dir = lang() === "ar" ? "rtl" : "ltr";
+  document.title = `${t("b.window")} — Emery`;
+  State.boards = (await Bridge.boardsList()) ?? [];
+
+  clear(root);
+  root.append(
+    h("div", { class: "b-layout" },
+      h("div", { class: "b-left" },
+        h("h1", {}, h("span", { text: "🐙 " }), h("span", { text: t("b.window") })),
+        h("p", { class: "b-intro", text: t("b.intro") }),
+        log,
+        h("div", { class: "b-compose" }, thumbs, input, h("div", { class: "b-row" }, addPhoto, send), status),
+      ),
+      h("div", { class: "b-right" }, planEl),
+    ),
+  );
+  drawPlan();
+  log.append(bubble({ role: "model", text: t("b.hello"), images: [] }));
+
+  // Photos dragged onto the window.
+  await onDragDrop((e) => {
+    if (e.type === "drop" && e.paths?.length) void addPaths(e.paths);
+  });
+}
+
+void main();

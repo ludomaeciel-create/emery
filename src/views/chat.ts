@@ -197,6 +197,9 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   );
   // 🗺 "Explain this project".
   const map = h("button", { class: "send-btn look-btn map-btn", title: t("map.title"), text: "🗺" });
+  // 🛠 The Project Builder: photos of parts → wiring, steps, code.
+  const build = h("button", { class: "send-btn look-btn map-btn", title: t("b.open"), text: "🛠" });
+  build.addEventListener("click", () => void Bridge.openBuilderWindow());
   map.addEventListener("click", () => {
     if (!sending) mapHook?.();
   });
@@ -270,7 +273,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   });
 
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
-  const bar = h("div", { class: "chat-bar" }, input, mic, map, look, send);
+  const bar = h("div", { class: "chat-bar" }, input, mic, build, map, look, send);
 
   // Files a voice search found: click to open, or show in the folder.
   const filesRow = h("div", { class: "voice-files" });
