@@ -11,7 +11,7 @@ import {
 import { Sound } from "../core/sound";
 import { Lofi } from "../core/lofi";
 import { stopMessageReply } from "../views/message";
-import { lookAtScreen, setLookHandler, stopListening } from "../views/chat";
+import { lookAtScreen, setHistoryHandler, setLookHandler, stopListening } from "../views/chat";
 import { State } from "../core/state";
 import { BotEngine, hexToRGB } from "../pal/engine";
 import { Greeting } from "../pal/greeting";
@@ -110,6 +110,7 @@ export class Island {
 
   private build() {
     setLookHandler((mode) => this.lookAtScreen(mode));
+    setHistoryHandler(() => this.setView("history"), () => this.setView("prompt"));
     const actions: ViewActions = {
       setView: (v) => this.setView(v),
       collapse: () => this.collapse(),
@@ -906,15 +907,16 @@ export class Island {
       if (on) view.sync();
     }
 
-    // The chat is the only view with a text field, so it is the only time the
-    // island is allowed to take keyboard focus.
+    // The chat and the history (its search box) are the only views with a
+    // text field, so they are the only times the island takes keyboard focus.
     if (this.lastSyncedView !== State.view) {
-      const wasChat = this.lastSyncedView === "prompt";
+      const typing = (v: string | null) => v === "prompt" || v === "history";
+      const wasTyping = typing(this.lastSyncedView);
       this.lastSyncedView = State.view;
-      if (State.view === "prompt") {
+      if (typing(State.view)) {
         void Bridge.focusWindow(true);
-        window.setTimeout(() => this.views.get("prompt")?.focus?.(), 120);
-      } else if (wasChat) {
+        window.setTimeout(() => this.views.get(State.view)?.focus?.(), 120);
+      } else if (wasTyping) {
         void Bridge.focusWindow(false);
       }
     }

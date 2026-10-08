@@ -113,6 +113,16 @@ pub struct Settings {
     /// Spaced-repetition questions when they are due.
     #[serde(default = "default_true")]
     pub study_reminders: bool,
+    /// Where notes and documents go: "google", "notion" or "pc" (a Word file).
+    #[serde(default = "default_notes_target")]
+    pub notes_target: String,
+    /// Keep chats and agent work for 3 months, and let Emery use them.
+    #[serde(default = "default_true")]
+    pub memory: bool,
+}
+
+fn default_notes_target() -> String {
+    "google".into()
 }
 
 fn default_level() -> String {
@@ -224,6 +234,8 @@ impl Default for Settings {
             scam_guard: true,
             forget_nudges: false,
             study_reminders: true,
+            notes_target: default_notes_target(),
+            memory: true,
         }
     }
 }

@@ -18,6 +18,7 @@ import { hardwareContext } from "../core/arduino";
 import { askFresh, setMapHandler } from "../views/chat";
 import * as journal from "../core/journal";
 import type { Island } from "./island";
+import { rememberWork } from "../core/memory";
 
 interface Turn {
   agentId: string;
@@ -144,6 +145,16 @@ export function onFailure(session: string, agentId: string, agent: string, proje
 export function onStop(session: string) {
   const turn = turns.get(session);
   if (!turn) return;
+  if (!turn.finished) {
+    // Emery's memory: what was built, kept three months.
+    rememberWork({
+      agent: turn.agent,
+      project: turn.project,
+      request: turn.prompt,
+      steps: turn.steps,
+      problems: turn.failures.length,
+    });
+  }
   turn.finished = true;
   // Errors the agent got past: remember how, for next time.
   const last = new Map<string, string[]>();

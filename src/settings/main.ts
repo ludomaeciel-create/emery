@@ -838,6 +838,61 @@ function everydaySection(): HTMLElement {
   );
 }
 
+// ── Memory & notes ────────────────────────────────────────────────────────────
+
+function memorySection(): HTMLElement {
+  const target = h("select", {}) as HTMLSelectElement;
+  target.append(
+    h("option", { value: "google", text: t("notes.target.google") }),
+    h("option", { value: "notion", text: t("notes.target.notion") }),
+    h("option", { value: "pc", text: t("notes.target.pc") }),
+  );
+  target.value = settings.notesTarget ?? "google";
+  target.addEventListener("change", () => {
+    settings.notesTarget = target.value as typeof settings.notesTarget;
+    void save();
+  });
+  const folder = h("button", { text: t("notes.folder") });
+  folder.addEventListener("click", () => void Bridge.docsReveal());
+
+  const forget = h("button", { class: "danger", text: t("mem.forget") }) as HTMLButtonElement;
+  let armed = false;
+  forget.addEventListener("click", async () => {
+    if (!armed) {
+      armed = true;
+      forget.textContent = t("journal.clearSure");
+      window.setTimeout(() => {
+        armed = false;
+        forget.textContent = t("mem.forget");
+      }, 4000);
+      return;
+    }
+    armed = false;
+    try {
+      await Bridge.memoryClear();
+      forget.textContent = t("mem.forgotten");
+    } catch {
+      forget.textContent = t("mem.forget");
+    }
+  });
+
+  return h("section", {},
+    h("h2", {}, h("span", { text: t("mem.section") })),
+    h("div", { class: "row" },
+      h("label", { text: t("notes.where") }),
+      target,
+    ),
+    h("div", { class: "hint", text: t("notes.hint") }),
+    h("div", { class: "row" }, folder),
+    h("div", { class: "row" },
+      h("label", { text: t("mem.toggle") }),
+      toggle(settings.memory ?? true, (v) => { settings.memory = v; void save(); }),
+    ),
+    h("div", { class: "hint", text: t("mem.hint") }),
+    h("div", { class: "row" }, forget),
+  );
+}
+
 // ── Arduino & robotics ────────────────────────────────────────────────────────
 
 function arduinoSection(): HTMLElement {
@@ -1306,6 +1361,7 @@ async function main() {
     apiSection(hasGemini, hasClaude, hasOpenAi),
     contactsSection(),
     everydaySection(),
+    memorySection(),
     whatsappSection(),
     emailSection(hasMailPassword),
     remindersSection(),

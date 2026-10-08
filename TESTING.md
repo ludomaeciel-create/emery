@@ -137,6 +137,20 @@ Install the Antigravity CLI (`agy`) and/or the Antigravity 2.0 app first.
 - [ ] 11.9 Set a reminder and step away. It arrives on Telegram
 - [ ] 11.10 Restart Emery while a reminder is pending. It still fires
 
+## 11B. Notes and documents (new)
+Settings → Memory & notes → "Notes and documents go to": try each of the three.
+- [ ] 11B.1 **Google Docs** (be signed in to Google in your browser). Ctrl+Alt+V: "take a note: buy flour". A new Google Doc opens and the note appears in it by itself. **Check it pasted into the NEW doc only**
+- [ ] 11B.2 Ctrl+Alt+V: "write me a pizza recipe and save it". The recipe shows in the chat, then a new Google Doc opens with a title, headings and a list
+- [ ] 11B.3 Ask any question in the chat, then tap 📄 next to 🕘. The answer goes into a new Google Doc
+- [ ] 11B.4 While the doc is opening, click into another Google Doc you already have open. Emery must **not** paste there. You get "press Ctrl+V" instead
+- [ ] 11B.5 Signed out of Google: you get "press Ctrl+V…", and nothing is pasted into the sign-in page
+- [ ] 11B.6 Try 11B.2 in French and Arabic (the Google Doc title is "Document sans titre" / "مستند بلا عنوان")
+- [ ] 11B.7 **Notion** (with your token, and one page shared with the integration). "write me a packing list and save it" creates a new Notion page under that page and opens it
+- [ ] 11B.8 **Word file on this PC**. The .docx opens in Word **without a "repair" message** (tell me if Word complains)
+- [ ] 11B.9 "Open my notes" opens Google Docs, Notion or the folder, depending on the setting
+- [ ] 11B.10 Documents\Emery Notes has a Word copy of every document, plus "Quick notes.txt", which opens in Notepad (not VS Code) with accents intact
+- [ ] 11B.11 What you copied before is replaced on the clipboard (expected; just know it)
+
 ## 12. WhatsApp and Telegram
 - [x] 12.1 Telegram works both ways (status, questions, notes)
 - [ ] 12.2 Settings → WhatsApp messages → Watch, then Allow in Windows. **This is the biggest unknown.** If Windows doesn't show a permission prompt, stop and tell me
@@ -207,6 +221,16 @@ Ask a friend to send you these on WhatsApp (they are fake and harmless):
 notification is still there. If you answer on your phone without opening the
 notification on the PC, Emery can't tell. Promises are only caught in replies
 you send through Emery.
+
+### 13G. 🕘 Memory (new)
+- [ ] 13G.1 Have 2–3 chats. Close Emery (or restart the PC), open it, and tap 🕘 in the chat. Your chats are listed under "Today"
+- [ ] 13G.2 Tap an old chat. It comes back. Ask a follow-up ("and what about…?"): Emery remembers what it was about
+- [ ] 13G.3 Let a coding agent build something. In 🕘 you see "🛠 project · what you asked". Tap it to get a recap of what was built and what to do next
+- [ ] 13G.4 The next day, in a new chat, ask "what did I build yesterday?" or "continue my rescue-bot from yesterday". Emery knows
+- [ ] 13G.5 Search box in 🕘: type a word from an old chat and it's found
+- [ ] 13G.6 Settings → Memory & notes → turn "Remember" off. 🕘 disappears, nothing new is saved, and new chats know nothing of earlier ones
+- [ ] 13G.7 "Forget everything" (two clicks). 🕘 is empty
+- [ ] 13G.8 Normal chats feel as fast as before (memory adds a short summary to the first question only)
 
 ### 13F. Chat quick chips
 - [ ] 13F.1 An empty chat shows the chips "🎓 Homework hints", "📚 Study my notes" and "🎯 Focus 25 min"

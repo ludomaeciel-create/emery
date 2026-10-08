@@ -147,6 +147,10 @@ export interface Settings {
   scamGuard: boolean;
   forgetNudges: boolean;
   studyReminders: boolean;
+  /** Where notes and documents go. */
+  notesTarget: "google" | "notion" | "pc";
+  /** Keep chats and agent work for 3 months, and let Emery use them. */
+  memory: boolean;
 }
 
 /** The danger meter for one step. `key` reads as t(`risk.${key}`, { file }). */
@@ -262,6 +266,8 @@ export const DEFAULT_SETTINGS: Settings = {
   scamGuard: true,
   forgetNudges: false,
   studyReminders: true,
+  notesTarget: "google",
+  memory: true,
 };
 
 type Listener = () => void;

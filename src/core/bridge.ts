@@ -170,6 +170,13 @@ export const Bridge = {
   projectOverview: (cwd: string) => callOrThrow<string>("project_overview", { cwd }),
   pickFolder: () => callOrThrow<string | null>("pick_folder"),
   journalRead: () => call<string>("journal_read"),
+  memoryRead: () => call<string>("memory_read"),
+  memoryWrite: (text: string) => callOrThrow<void>("memory_write", { text }),
+  memoryClear: () => callOrThrow<void>("memory_clear"),
+  docsSave: (title: string, text: string, date: string) =>
+    callOrThrow<{ target: "google" | "notion" | "pc"; path: string; url: string | null; pasted: boolean }>("docs_save", { title, text, date }),
+  docsOpenNotes: () => call<void>("docs_open_notes"),
+  docsReveal: () => call<void>("docs_reveal"),
   journalWrite: (text: string) => callOrThrow<void>("journal_write", { text }),
   /** Three questions (JSON text) on what the agent built. */
   quizMake: (material: string, reader: string) => callOrThrow<string>("quiz_make", { material, reader }),

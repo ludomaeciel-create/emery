@@ -12,6 +12,7 @@ import { buildGuard, buildStuck, buildTip, buildUndoRow } from "./safety";
 import { explainTurn, hasTurn, quizTurn } from "../island/coach";
 import { buildQuiz } from "./quiz";
 import { buildNudge } from "./nudge";
+import { buildHistory } from "./history";
 import { meterLine } from "../island/hooks";
 import { buildChoose, buildUpload, buildUploading } from "./upload";
 import { t } from "../core/i18n";
@@ -547,6 +548,7 @@ export function buildViews(
   map.set("confused", buildConfused());
   map.set("note", buildNote(actions));
   map.set("nudge", buildNudge({ collapse: () => actions.collapse() }));
+  map.set("history", buildHistory({ openChat: () => actions.setView("prompt"), collapse: () => actions.collapse() }));
   map.set("tip", buildTip({ collapse: () => actions.collapse() }));
   map.set("quiz", buildQuiz({ collapse: () => actions.collapse() }));
   map.set("stuck", buildStuck({ collapse: () => actions.collapse() }));

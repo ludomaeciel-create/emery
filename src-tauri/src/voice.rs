@@ -37,7 +37,9 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "call": phone someone. args: {"contact": "who, as said", "phone": "digits only if spoken"}
 - "reminder": remind the person later. args: {"text": "what to remember", "at": "YYYY-MM-DDTHH:MM"} (local time; "in 10 minutes" counts from now; a day with no time means 09:00)
 - "calendar": add an event to Google Calendar. args: {"title": "...", "start": "YYYY-MM-DDTHH:MM", "end": "YYYY-MM-DDTHH:MM", "details": "..."} (local time; if no end, one hour after start)
-- "note": take a note. args: {"text": "..."}
+- "note": save a short note of the person's own words. args: {"text": "what they said to note, nothing added"}
+- "write_doc": write something new and keep it as a document (a recipe, a letter, a summary, a plan, a list, an essay…), or "put this in a document / Google Doc / Notion". args: {"title": "a short title", "request": "what to write, with every detail they gave; empty when they mean Emery's last answer"}
+- "open_notes": open my notes / my documents. args: {}
 - "new_doc": start a new Google Doc. args: {}
 - "notion": open a new Notion page. args: {}
 - "send_to_phone": send something to the user's own phone over Telegram. args: {"text": "what to send, or empty to send Emery's last answer"}
@@ -277,10 +279,6 @@ pub fn paste(text: &str) -> Result<(), String> {
     use std::io::Write;
     use std::os::windows::process::CommandExt;
     use std::process::Stdio;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-        VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
-    };
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // The text travels as UTF-8 base64 on stdin: accents and Arabic survive,
     // and nothing lands on a command line.
@@ -302,6 +300,19 @@ $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)); Set-Clipb
         return Err("Windows didn't let Emery use the clipboard.".into());
     }
 
+    if !press_paste() {
+        return Err("The text is on the clipboard: press Ctrl+V to paste it.".into());
+    }
+    Ok(())
+}
+
+/// Presses Ctrl+V in the window in front. False when Windows refused the keys.
+#[cfg(windows)]
+pub fn press_paste() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+        VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+    };
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
         Anonymous: INPUT_0 {
@@ -327,10 +338,12 @@ $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)); Set-Clipb
         key(VK_CONTROL, true),
     ];
     let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    if sent as usize != inputs.len() {
-        return Err("The text is on the clipboard: press Ctrl+V to paste it.".into());
-    }
-    Ok(())
+    sent as usize == inputs.len()
+}
+
+#[cfg(not(windows))]
+pub fn press_paste() -> bool {
+    false
 }
 
 #[cfg(not(windows))]
@@ -427,13 +440,7 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
             if text.is_empty() {
                 return Err("The note was empty.".into());
             }
-            let dir = documents_dir().join("Emery Notes");
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let safe_date: String = date.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
-            let file = dir.join(format!("{}.md", if safe_date.is_empty() { "notes" } else { safe_date.as_str() }));
-            use std::io::Write;
-            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file).map_err(|e| e.to_string())?;
-            writeln!(f, "- {time} {text}").map_err(|e| e.to_string())?;
+            let file = crate::docs::quick_note(date, time, text)?;
             result.note_path = Some(file.to_string_lossy().to_string());
         }
         "new_doc" => platform::open_url("https://docs.new"),
@@ -441,7 +448,7 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         "open_app" => open_app(arg(args, "app"))?,
         "find_file" => result.files = find_files(arg(args, "query"), arg(args, "kind")),
         // Handled by the island itself (it knows the last answer, and keeps reminders).
-        "answer" | "send_to_phone" | "reminder" | "focus" | "stop_focus" | "homework" | "" => {}
+        "answer" | "send_to_phone" | "reminder" | "focus" | "stop_focus" | "homework" | "write_doc" | "open_notes" | "" => {}
         other => return Err(format!("Emery can't do \"{other}\" yet.")),
     }
     Ok(result)
@@ -503,12 +510,6 @@ fn open_app(app: &str) -> Result<(), String> {
         "terminal" => spawn("wt.exe").or_else(|_| spawn("powershell.exe")),
         _ => Err("Emery can open the calculator, Notepad, Paint, files, settings, VS Code, a terminal or the browser.".into()),
     }
-}
-
-fn documents_dir() -> PathBuf {
-    let home = platform::home_dir();
-    let onedrive = home.join("OneDrive").join("Documents");
-    if onedrive.is_dir() { onedrive } else { home.join("Documents") }
 }
 
 /// The folders people keep their files in, OneDrive copies included.

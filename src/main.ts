@@ -15,6 +15,7 @@ import { registerPhone } from "./island/phone";
 import { toggleDictation } from "./island/dictation";
 import { replyByVoice } from "./views/message";
 import { loadJournal, watchJournal } from "./core/journal";
+import { loadMemory } from "./core/memory";
 import { registerBoards } from "./core/arduino";
 import { registerEveryday, onIncoming } from "./island/everyday";
 import { t as tr } from "./core/i18n";
@@ -33,6 +34,7 @@ async function main() {
   }
   setLanguage(State.settings.language);
   await loadJournal();
+  await loadMemory();
   watchJournal();
   setPalette(State.settings.palette);
   setOutfit(State.settings.outfit);

@@ -17,6 +17,8 @@ mod hooks;
 mod integrations;
 mod island;
 mod journal;
+mod memory;
+mod docs;
 mod log;
 mod mail;
 mod messages;
@@ -550,6 +552,45 @@ fn journal_write(app: AppHandle, text: String) -> Result<(), String> {
     journal::write(&app, &text)
 }
 
+/// Past chats and agent work (memory.json).
+#[tauri::command]
+fn memory_read() -> String {
+    memory::read()
+}
+
+#[tauri::command]
+async fn memory_write(text: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || memory::write(&text)).await.map_err(|e| e.to_string())?
+}
+
+/// Settings → "Forget everything" (two clicks).
+#[tauri::command]
+fn memory_clear(app: AppHandle) -> Result<(), String> {
+    memory::clear()?;
+    let _ = app.emit("memory-cleared", ());
+    Ok(())
+}
+
+/// A note or document: saved on this PC, then sent where the user chose.
+#[tauri::command]
+async fn docs_save(shared: State<'_, Shared>, title: String, text: String, date: String) -> Result<docs::Saved, String> {
+    let target = shared.settings.lock().unwrap().notes_target.clone();
+    docs::save(&target, &title, &text, &date).await
+}
+
+/// "Open my notes".
+#[tauri::command]
+fn docs_open_notes(shared: State<Shared>) {
+    let target = shared.settings.lock().unwrap().notes_target.clone();
+    docs::open_notes(&target);
+}
+
+/// The Emery Notes folder on this PC.
+#[tauri::command]
+fn docs_reveal() {
+    docs::reveal_notes();
+}
+
 /// Three questions on what the agent just built, at the student's level.
 #[tauri::command]
 async fn quiz_make(shared: State<'_, Shared>, material: String, reader: String) -> Result<String, String> {
@@ -918,6 +959,12 @@ pub fn run() {
             open_builder_window,
             pick_folder,
             journal_write,
+            memory_read,
+            memory_write,
+            memory_clear,
+            docs_save,
+            docs_open_notes,
+            docs_reveal,
             quiz_make,
             messages_access,
             message_reply,

@@ -12,6 +12,8 @@ import { screenContext } from "../core/arduino";
 import { startRecording, stopRecording, cancelRecording } from "../core/recorder";
 import { MODELS, MODEL_FIELD, PROVIDERS, type Provider } from "../core/models";
 import { buildActionCard, CARD_ACTIONS, type CardAction } from "./actionCard";
+import { memoryContext, rememberChat, resumeChat, takeResumed } from "../core/memory";
+import { deliverDoc, docQuery, forChat, targetName, titleFrom } from "../island/notes";
 
 let nextId = 1;
 
@@ -36,6 +38,31 @@ let askInPrompt: ((query: string, shown: string, onReply?: ReplyHook) => void) |
 let mapHook: (() => void) | null = null;
 export function setMapHandler(fn: () => void) {
   mapHook = fn;
+}
+
+/** Emery's own "📄 Saved…" / "📋 Press Ctrl+V…" lines. */
+function isNotesLine(text: string): boolean {
+  return text.startsWith("📄") || text.startsWith("📋");
+}
+
+/** Set by the island: shows the history (🕘), or opens the chat. */
+let historyHook: (() => void) | null = null;
+let openChatHook: (() => void) | null = null;
+export function setHistoryHandler(show: () => void, openChat: () => void) {
+  historyHook = show;
+  openChatHook = openChat;
+}
+
+/** A chat from the history, back on screen: continuing it keeps its context. */
+export async function continueChat(id: string) {
+  const history = resumeChat(id, () => nextId++);
+  if (!history) return;
+  releaseFix();
+  await Bridge.chatReset();
+  State.droppedFile = null;
+  State.chatHistory = history;
+  openChatHook?.();
+  State.notify();
 }
 
 /** Set by the island: runs lookAtScreen with its own collapse/open. */
@@ -315,6 +342,29 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     }
   });
 
+  // 🕘 Past chats and what the agents built (Emery's memory).
+  const historyBtn = h("button", { class: "phone-chip", title: t("mem.title"), text: "🕘" }) as HTMLButtonElement;
+  historyBtn.addEventListener("click", () => {
+    if (!sending) historyHook?.();
+  });
+  // 📄 Keep the last answer as a document (Google Docs, Notion or Word).
+  const docBtn = h("button", { class: "phone-chip", text: "📄" }) as HTMLButtonElement;
+  docBtn.addEventListener("click", async () => {
+    // The last real answer, not Emery's "📄 Saved in Google Docs" line.
+    const last = [...State.chatHistory].reverse().find((m) => m.role === "assistant" && !isNotesLine(m.content));
+    if (!last || docBtn.disabled) return;
+    const asked = [...State.chatHistory].reverse().find((m) => m.role === "user")?.content ?? "";
+    docBtn.disabled = true;
+    docBtn.textContent = "…";
+    const where = await deliverDoc(titleFrom(asked.replace(/^🎤\s*/, "")), last.content);
+    State.chatHistory.push({ id: nextId++, role: "assistant", content: where });
+    Sound.play("send");
+    docBtn.textContent = "📄";
+    docBtn.disabled = false;
+    State.notify();
+    onHeightChange();
+  });
+
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
   const bar = h("div", { class: "chat-bar" }, input, mic, build, map, look, send);
   // Quick actions on an empty chat: what Emery can do right now.
@@ -413,7 +463,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const el = h(
     "div",
     { class: "view" },
-    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, phoneBtn, modelSelect), log, quickRow, filesRow, cardSlot, fixRow, bar)),
+    h("div", { class: "card wash chat-card" }, h("div", { class: "chat-body" }, h("div", { class: "chat-top" }, chipRow, h("div", { class: "chat-tools" }, historyBtn, docBtn, phoneBtn), modelSelect), log, quickRow, filesRow, cardSlot, fixRow, bar)),
   );
   (el.querySelector(".card") as HTMLElement).style.setProperty("--wash", "rgba(99,102,241,0.5)");
 
@@ -436,9 +486,15 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     const file = State.droppedFile;
     const context: ChatContext | null =
       State.chatHistory.length === 1 && file ? { kind: "file", name: file.name, path: file.path } : null;
+    // A chat brought back from the history: its summary goes first, once.
+    // A new chat the user started: what Emery remembers of the last weeks.
+    const fromUser = !override || override.shown.startsWith("🎤");
+    const recap = takeResumed();
+    const memory = State.chatHistory.length === 1 && fromUser && !recap ? memoryContext() : "";
+    const sent = [recap, memory, recap || memory ? `Now: ${query}` : query].filter(Boolean).join("\n\n");
 
     try {
-      const reply = await Bridge.chatSend(query, context);
+      const reply = await Bridge.chatSend(sent, context);
       const replaced = override?.onReply?.(reply.text);
       State.chatHistory.push({ id: nextId++, role: "assistant", content: typeof replaced === "string" ? replaced : reply.text });
       State.stateOverride = null;
@@ -537,6 +593,39 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
         Sound.play("send");
         return;
       }
+      if (parsed.action === "open_notes") {
+        await Bridge.docsOpenNotes();
+        State.chatHistory.push({ id: nextId++, role: "assistant", content: t("notes.opened", { where: targetName() }) });
+        Sound.play("finish");
+        return;
+      }
+      if (parsed.action === "write_doc") {
+        const request = String(parsed.args?.request ?? "").trim();
+        const title = String(parsed.args?.title ?? "").trim();
+        const last = [...State.chatHistory].reverse().find((m) => m.role === "assistant" && !isNotesLine(m.content));
+        if (!request && last) {
+          // "Put that in a Google Doc": the last answer.
+          const where = await deliverDoc(title || titleFrom(last.content), last.content);
+          State.chatHistory.push({ id: nextId++, role: "assistant", content: where });
+          Sound.play("send");
+          return;
+        }
+        State.stateOverride = null;
+        sending = false;
+        void submit({
+          query: docQuery(request || heard, title),
+          shown: `🎤 ${heard}`,
+          onReply: (text) => {
+            void deliverDoc(title || titleFrom(text), text).then((where) => {
+              State.chatHistory.push({ id: nextId++, role: "assistant", content: where });
+              State.notify();
+              onHeightChange();
+            });
+            return forChat(text);
+          },
+        });
+        return;
+      }
       const extra = voiceExtra?.(parsed.action, parsed.args ?? {});
       if (extra != null) {
         if (extra || parsed.say) State.chatHistory.push({ id: nextId++, role: "assistant", content: extra || parsed.say });
@@ -553,7 +642,15 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       const { date, time } = localDateTime(now);
       const result = await Bridge.voiceRun(parsed.action, parsed.args ?? {}, date, time);
       let reply = parsed.say;
-      if (result.notePath) reply += `\n${t("voice.noted", { path: result.notePath })}`;
+      if (result.notePath) {
+        const noteText = String(parsed.args?.text ?? "").trim();
+        // The note is in Quick notes.txt; it also goes where notes go (Google Docs, Notion).
+        if (State.settings.notesTarget !== "pc" && noteText) {
+          reply += `\n${await deliverDoc(`${t("notes.note")} ${date}`, noteText)}`;
+        } else {
+          reply += `\n${t("voice.noted", { path: result.notePath })}`;
+        }
+      }
       if (parsed.action === "find_file") {
         if (result.files.length === 0) reply = t("voice.noFiles");
         else showFiles(result.files);
@@ -601,8 +698,11 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     el,
     sync() {
       fillModels();
-      phoneBtn.style.display =
-        State.settings.telegramEnabled && State.chatHistory.some((m) => m.role === "assistant") ? "" : "none";
+      const hasAnswer = State.chatHistory.some((m) => m.role === "assistant");
+      phoneBtn.style.display = State.settings.telegramEnabled && hasAnswer ? "" : "none";
+      docBtn.style.display = hasAnswer ? "" : "none";
+      docBtn.title = t("notes.saveTo", { where: targetName() });
+      historyBtn.style.display = State.settings.memory !== false ? "" : "none";
       const file = State.droppedFile;
       const wantChip = file?.name ?? "";
       if (chipRow.dataset.label !== wantChip) {
@@ -615,6 +715,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
       const count = State.chatHistory.length + (thinking ? 0.5 : 0);
       if (count !== renderedCount) {
         renderedCount = count;
+        if (!thinking) rememberChat(State.chatHistory);
         clear(log);
         for (const m of State.chatHistory) log.append(bubble(m));
         if (thinking) log.append(typingDots());
