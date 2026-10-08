@@ -62,7 +62,8 @@ pub fn start(app: AppHandle) {
 #[cfg_attr(not(windows), allow(dead_code))]
 fn deliver(app: &AppHandle, from: String, text: String) {
     let (on_screen, to_phone) = {
-        let s = app.state::<Shared>().settings.lock().unwrap();
+        let shared = app.state::<Shared>();
+        let s = shared.settings.lock().unwrap();
         (s.messages_on_screen, s.messages_to_telegram)
     };
     let away = telegram::is_away();
@@ -301,7 +302,8 @@ pub async fn reply(
     audio: Option<String>,
 ) -> Result<ReplyResult, String> {
     let (model, contacts, send_now): (String, Vec<Contact>, bool) = {
-        let s = app.state::<Shared>().settings.lock().unwrap();
+        let shared = app.state::<Shared>();
+        let s = shared.settings.lock().unwrap();
         (s.gemini_model.clone(), s.contacts.clone(), s.send_right_away)
     };
     // Exact name or alias only: find_contact also accepts a name *inside* what
