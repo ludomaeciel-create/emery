@@ -400,12 +400,32 @@ fn install_relay(src: &Path, dest: &Path) {
     if same {
         return;
     }
-    // A hook may be running right now and hold the file open; keeping the old
-    // copy is fine, it is the same relay.
-    if let Err(err) = std::fs::copy(src, dest) {
-        if !dest.exists() {
-            crate::log::line(format!("could not install {}: {err}", platform::HOOK_EXE));
+    // Old relays moved aside on an earlier start (see below): gone once unused.
+    if let (Some(dir), Some(stem)) = (dest.parent(), dest.file_stem().and_then(|s| s.to_str())) {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with(&format!("{stem}.old-")) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            }
         }
+    }
+    if std::fs::copy(src, dest).is_ok() {
+        return;
+    }
+    // A hook may be running right now (Claude Code, Cursor…) and hold the file
+    // open, so it can't be overwritten. Windows still lets a file in use be
+    // renamed: move the old relay aside and put the new one in its place, so
+    // an update always reaches the agents.
+    let aside = dest.with_extension(format!("old-{}.exe", std::process::id()));
+    if std::fs::rename(dest, &aside).is_ok() {
+        if let Err(err) = std::fs::copy(src, dest) {
+            let _ = std::fs::rename(&aside, dest);
+            crate::log::line(format!("could not update {}: {err}", platform::HOOK_EXE));
+        }
+    } else if !dest.exists() {
+        crate::log::line(format!("could not install {}", platform::HOOK_EXE));
     }
 }
 

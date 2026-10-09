@@ -60,7 +60,15 @@ use unix::connect;
 
 fn main() {
     let (agent, arg_event) = parse_args();
-    let Some((payload, event)) = read_event(&agent, &arg_event) else { finish(&agent, &arg_event, None) };
+    let (payload, event) = match read_event(&agent, &arg_event) {
+        Read::Event(payload, event) => (payload, event),
+        // A Claude Code hook that Cursor ran (Cursor also runs Claude Code's
+        // hooks). Emery's own Cursor hooks handle Cursor; this one steps aside
+        // with Cursor's documented "carry on" (exit code 1, no output), because
+        // silence or exit 0 without JSON makes Cursor block the step.
+        Read::ClaudeHookInCursor => std::process::exit(1),
+        Read::Nothing => finish(&agent, &arg_event, None),
+    };
 
     let shell_step = event == "PreToolUse" && runs_a_command(&payload);
     let budget = match event.as_str() {
@@ -232,8 +240,34 @@ fn guard_json(agent: &str, answer: &str) -> Option<String> {
     Some(value.to_string())
 }
 
+enum Read {
+    Event(String, String),
+    ClaudeHookInCursor,
+    Nothing,
+}
+
+/// Cursor's payloads: a cursor_version field, or a camelCase event name
+/// ("preToolUse") where Claude Code always says "PreToolUse".
+fn looks_like_cursor(map: &serde_json::Map<String, serde_json::Value>) -> bool {
+    map.contains_key("cursor_version")
+        || map
+            .get("hook_event_name")
+            .and_then(|v| v.as_str())
+            .and_then(|n| n.chars().next())
+            .map(|c| c.is_ascii_lowercase())
+            .unwrap_or(false)
+}
+
 /// Reads stdin and returns the payload to forward and the event name.
-fn read_event(agent: &str, arg_event: &str) -> Option<(String, String)> {
+fn read_event(agent: &str, arg_event: &str) -> Read {
+    match read_event_inner(agent, arg_event) {
+        Some(Ok(pair)) => Read::Event(pair.0, pair.1),
+        Some(Err(())) => Read::ClaudeHookInCursor,
+        None => Read::Nothing,
+    }
+}
+
+fn read_event_inner(agent: &str, arg_event: &str) -> Option<Result<(String, String), ()>> {
     let mut raw = Vec::new();
     if std::io::stdin().read_to_end(&mut raw).is_err() || raw.is_empty() {
         return None;
@@ -245,6 +279,9 @@ fn read_event(agent: &str, arg_event: &str) -> Option<(String, String)> {
 
     let mut payload = serde_json::from_slice::<serde_json::Value>(&raw).ok()?;
     let map = payload.as_object_mut()?;
+    if agent.is_empty() && looks_like_cursor(map) {
+        return Some(Err(()));
+    }
 
     // Absent or invalid agent names are validated and discarded by the app.
     if !agent.is_empty() {
@@ -334,7 +371,7 @@ fn read_event(agent: &str, arg_event: &str) -> Option<(String, String)> {
 
     let mut line = payload.to_string();
     line.push('\n');
-    Some((line, event))
+    Some(Ok((line, event)))
 }
 
 /// First string among `keys` in `obj`.
@@ -668,5 +705,15 @@ mod tests {
         let mut f = serde_json::json!({ "hook_event_name": "postToolUseFailure", "error_message": "exit 1" });
         reshape_cursor(f.as_object_mut().unwrap());
         assert_eq!(f["error"], "exit 1");
+    }
+
+    #[test]
+    fn cursor_running_a_claude_hook_is_recognised() {
+        let cursor = serde_json::json!({ "hook_event_name": "preToolUse", "tool_name": "Write" });
+        assert!(looks_like_cursor(cursor.as_object().unwrap()));
+        let cursor2 = serde_json::json!({ "hook_event_name": "PreToolUse", "cursor_version": "2.1" });
+        assert!(looks_like_cursor(cursor2.as_object().unwrap()));
+        let claude = serde_json::json!({ "hook_event_name": "PreToolUse", "session_id": "x" });
+        assert!(!looks_like_cursor(claude.as_object().unwrap()));
     }
 }
