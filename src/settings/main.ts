@@ -185,7 +185,7 @@ function agentSection(status: HookStatus, agent: AgentHooks): HTMLElement {
     body.append(
       h("div", {
         class: "hint",
-        text: install ? t("s.diffInstall") : t("s.diffRemove"),
+        text: install ? t("s.diffInstall", { file: fileName(status.settingsPath) }) : t("s.diffRemove"),
       }),
       renderDiff(preview.diff),
       h("div", { class: "row" },

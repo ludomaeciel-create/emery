@@ -171,11 +171,11 @@ const T: Record<string, Row> = {
   "s.uninstall": ["Uninstall hooks…", "Désinstaller les hooks…", "Desinstalar hooks…", "Desinstalar hooks…", "إزالة الخطافات…"],
   "s.back": ["Back", "Retour", "Volver", "Voltar", "رجوع"],
   "s.diffInstall": [
-    "This is exactly what will change in your settings.json. Your own hooks are left untouched.",
-    "Voici exactement ce qui va changer dans ton settings.json. Tes propres hooks ne sont pas touchés.",
-    "Esto es exactamente lo que cambiará en tu settings.json. Tus propios hooks no se tocan.",
-    "Isto é exatamente o que vai mudar no seu settings.json. Seus próprios hooks não são tocados.",
-    "هذا بالضبط ما سيتغير في ملف settings.json. خطافاتك الخاصة لن تُمس.",
+    "This is exactly what will change in your {file}. Your own hooks are left untouched.",
+    "Voici exactement ce qui va changer dans ton {file}. Tes propres hooks ne sont pas touchés.",
+    "Esto es exactamente lo que cambiará en tu {file}. Tus propios hooks no se tocan.",
+    "Isto é exatamente o que vai mudar no seu {file}. Seus próprios hooks não são tocados.",
+    "هذا بالضبط ما سيتغير في ملف {file}. خطافاتك الخاصة لن تُمس.",
   ],
   "s.diffRemove": [
     "This removes Emery's entries only. Your own hooks are left untouched.",
