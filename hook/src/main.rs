@@ -61,13 +61,13 @@ use unix::connect;
 fn main() {
     let (agent, arg_event) = parse_args();
     let (payload, event) = match read_event(&agent, &arg_event) {
-        Read::Event(payload, event) => (payload, event),
+        Input::Event(payload, event) => (payload, event),
         // A Claude Code hook that Cursor ran (Cursor also runs Claude Code's
         // hooks). Emery's own Cursor hooks handle Cursor; this one steps aside
         // with Cursor's documented "carry on" (exit code 1, no output), because
         // silence or exit 0 without JSON makes Cursor block the step.
-        Read::ClaudeHookInCursor => std::process::exit(1),
-        Read::Nothing => finish(&agent, &arg_event, None),
+        Input::ClaudeHookInCursor => std::process::exit(1),
+        Input::Nothing => finish(&agent, &arg_event, None),
     };
 
     let shell_step = event == "PreToolUse" && runs_a_command(&payload);
@@ -240,7 +240,7 @@ fn guard_json(agent: &str, answer: &str) -> Option<String> {
     Some(value.to_string())
 }
 
-enum Read {
+enum Input {
     Event(String, String),
     ClaudeHookInCursor,
     Nothing,
@@ -259,11 +259,11 @@ fn looks_like_cursor(map: &serde_json::Map<String, serde_json::Value>) -> bool {
 }
 
 /// Reads stdin and returns the payload to forward and the event name.
-fn read_event(agent: &str, arg_event: &str) -> Read {
+fn read_event(agent: &str, arg_event: &str) -> Input {
     match read_event_inner(agent, arg_event) {
-        Some(Ok(pair)) => Read::Event(pair.0, pair.1),
-        Some(Err(())) => Read::ClaudeHookInCursor,
-        None => Read::Nothing,
+        Some(Ok(pair)) => Input::Event(pair.0, pair.1),
+        Some(Err(())) => Input::ClaudeHookInCursor,
+        None => Input::Nothing,
     }
 }
 
