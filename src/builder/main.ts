@@ -3,7 +3,8 @@
 // to tick off, the Arduino code — then check your wiring with a photo.
 
 import "./builder.css";
-import { Bridge, onDragDrop } from "../core/bridge";
+import { Bridge, onDragDrop, onEvent } from "../core/bridge";
+import type { Settings } from "../core/state";
 import { DEFAULT_SETTINGS, State } from "../core/state";
 import { h, clear } from "../views/dom";
 import { t, setLanguage, lang } from "../core/i18n";
@@ -314,6 +315,20 @@ async function main() {
   );
   drawPlan();
   log.append(bubble({ role: "model", text: t("b.hello"), images: [] }));
+
+  // This window is made when Emery starts and stays open (hidden), so it has
+  // to follow Settings: a new language or level applies at once. With no
+  // conversation yet, the page is rebuilt in the new language; during one,
+  // the next answers switch language and the conversation is kept.
+  void onEvent<Settings>("settings-changed", (s) => {
+    const before = State.settings.language;
+    State.settings = { ...State.settings, ...s };
+    if (State.settings.language === before) return;
+    setLanguage(State.settings.language);
+    document.documentElement.dir = lang() === "ar" ? "rtl" : "ltr";
+    document.title = `${t("b.window")} — Emery`;
+    if (turns.length === 0) location.reload();
+  });
 
   // Photos dragged onto the window.
   await onDragDrop((e) => {
