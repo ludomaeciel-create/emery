@@ -1349,6 +1349,7 @@ async function main() {
   clear(root);
   root.append(
     h("h1", {}, h("span", { text: "Emery" }), h("span", { class: "version", text: version })),
+    generalSection(),
     agentSection(status, CLAUDE_HOOKS),
     agentSection(geminiStatus, GEMINI_HOOKS),
     agentSection(antigravityStatus, ANTIGRAVITY_HOOKS),
@@ -1356,7 +1357,6 @@ async function main() {
     safetySection(),
     journalSection(),
     arduinoSection(),
-    generalSection(),
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi),
     contactsSection(),
