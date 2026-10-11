@@ -46,7 +46,7 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "focus": start a focus session (messages held, distractions noticed). args: {"minutes": 25, "label": "what they will work on"}
 - "stop_focus": end the focus session. args: {}
 - "homework": help with the homework or exercise on screen, with hints. args: {}
-- "open_app": open an app on this PC. args: {"app": "calculator|notepad|paint|files|settings|vscode|terminal|browser"}
+- "open_app": open one or more apps or websites, e.g. "open WhatsApp, Telegram and YouTube". args: {"apps": ["whatsapp", "telegram", "youtube"]} — app names like whatsapp, telegram, spotify, discord, teams, outlook, calendar, camera, word, excel, powerpoint, chrome, edge, calculator, notepad, paint, files, terminal, vscode, arduino, settings, store; websites by name (youtube, gmail, github, chatgpt…) or by address ("bbc.com"). Use "music"/"youtube" instead when they want something played.
 - "answer": anything else, or a question: answer it in "say". args: {}"#;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -445,7 +445,19 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         }
         "new_doc" => platform::open_url("https://docs.new"),
         "notion" => platform::open_url("https://www.notion.so/new"),
-        "open_app" => open_app(arg(args, "app"))?,
+        // One app ("app") or several ("apps"): "open WhatsApp and Telegram".
+        "open_app" => {
+            let mut list: Vec<String> = args
+                .get("apps")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .unwrap_or_default();
+            let one = arg(args, "app");
+            if !one.is_empty() {
+                list.insert(0, one.to_string());
+            }
+            open_targets(&list)?;
+        }
         "find_file" => result.files = find_files(arg(args, "query"), arg(args, "kind")),
         // Handled by the island itself (it knows the last answer, and keeps reminders).
         "answer" | "send_to_phone" | "reminder" | "focus" | "stop_focus" | "homework" | "write_doc" | "open_notes" | "" => {}
@@ -488,28 +500,172 @@ fn whatsapp_app_installed() -> bool {
 }
 
 /// Only these apps, started by fixed names: the model never names a program.
-fn open_app(app: &str) -> Result<(), String> {
-    let spawn = |exe: &str| Command::new(exe).spawn().map(|_| ()).map_err(|e| e.to_string());
-    match app.to_lowercase().as_str() {
-        "calculator" => spawn("calc.exe"),
-        "notepad" => spawn("notepad.exe"),
-        "paint" => spawn("mspaint.exe"),
-        "files" | "explorer" => spawn("explorer.exe"),
-        "settings" => {
-            platform::open_url("ms-settings:");
-            Ok(())
-        }
-        "browser" => {
-            platform::open_url("https://www.google.com");
-            Ok(())
-        }
-        "vscode" | "code" => match platform::find_on_path("code") {
+/// Apps people ask for by name: (names, Windows link or program, website if the app isn't installed).
+/// A link like "whatsapp:" opens the installed app; without it, the website opens instead.
+const APPS: &[(&[&str], &str, &str)] = &[
+    (&["whatsapp"], "whatsapp:", "https://web.whatsapp.com"),
+    (&["telegram"], "tg:", "https://web.telegram.org"),
+    (&["spotify"], "spotify:", "https://open.spotify.com"),
+    (&["discord"], "discord:", "https://discord.com/app"),
+    (&["teams", "microsoft teams"], "msteams:", "https://teams.microsoft.com"),
+    (&["outlook", "mail", "email"], "outlookmail:", "https://outlook.live.com/mail"),
+    (&["calendar"], "outlookcal:", "https://calendar.google.com"),
+    (&["camera"], "microsoft.windows.camera:", ""),
+    (&["store", "microsoft store"], "ms-windows-store:", ""),
+    (&["settings"], "ms-settings:", ""),
+    (&["word"], "start:winword", "https://www.office.com/launch/word"),
+    (&["excel"], "start:excel", "https://www.office.com/launch/excel"),
+    (&["powerpoint"], "start:powerpnt", "https://www.office.com/launch/powerpoint"),
+    (&["chrome", "google chrome"], "start:chrome", ""),
+    (&["edge", "microsoft edge"], "start:msedge", ""),
+    (&["firefox"], "start:firefox", ""),
+    (&["calculator", "calc"], "start:calc", ""),
+    (&["notepad"], "start:notepad", ""),
+    (&["paint"], "start:mspaint", ""),
+    (&["files", "explorer", "file explorer"], "start:explorer", ""),
+    (&["terminal", "powershell"], "start:wt", ""),
+    (&["vscode", "vs code", "code"], "start:code", ""),
+    (&["arduino", "arduino ide"], "start:arduino ide", ""),
+    (&["browser"], "https://www.google.com", ""),
+    // Popular websites by name.
+    (&["youtube"], "https://www.youtube.com", ""),
+    (&["gmail"], "https://mail.google.com", ""),
+    (&["google docs", "docs"], "https://docs.google.com", ""),
+    (&["google drive", "drive"], "https://drive.google.com", ""),
+    (&["maps", "google maps"], "https://maps.google.com", ""),
+    (&["github"], "https://github.com", ""),
+    (&["notion"], "https://www.notion.so", ""),
+    (&["chatgpt"], "https://chatgpt.com", ""),
+    (&["facebook"], "https://www.facebook.com", ""),
+    (&["instagram"], "https://www.instagram.com", ""),
+    (&["tiktok"], "https://www.tiktok.com", ""),
+    (&["x", "twitter"], "https://x.com", ""),
+    (&["linkedin"], "https://www.linkedin.com", ""),
+    (&["netflix"], "https://www.netflix.com", ""),
+];
+
+/// True when an app registered this kind of link ("whatsapp:", "tg:"…).
+#[cfg(windows)]
+fn has_link_handler(scheme: &str) -> bool {
+    let key = format!("HKCR\\{}", scheme.trim_end_matches(':'));
+    platform::no_console(Command::new("reg").args(["query", &key]))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn has_link_handler(_scheme: &str) -> bool {
+    false
+}
+
+/// Installed programs list themselves under "App Paths" (winword.exe, chrome.exe…).
+#[cfg(windows)]
+fn is_installed(program: &str) -> bool {
+    ["HKLM", "HKCU"].iter().any(|root| {
+        let key = format!("{root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{program}.exe");
+        platform::no_console(Command::new("reg").args(["query", &key]))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    })
+}
+
+#[cfg(not(windows))]
+fn is_installed(_program: &str) -> bool {
+    false
+}
+
+/// Starts a program by name the way the Run box does (Word, Chrome… are found
+/// even when they aren't on the PATH).
+#[cfg(windows)]
+fn start_program(name: &str) -> Result<(), String> {
+    if name == "code" {
+        return match platform::find_on_path("code") {
             Some(code) => Command::new(code).spawn().map(|_| ()).map_err(|e| e.to_string()),
-            None => Err("VS Code isn't installed, or isn't on the PATH.".into()),
-        },
-        "terminal" => spawn("wt.exe").or_else(|_| spawn("powershell.exe")),
-        _ => Err("Emery can open the calculator, Notepad, Paint, files, settings, VS Code, a terminal or the browser.".into()),
+            None => Err("VS Code isn't installed.".into()),
+        };
     }
+    platform::no_console(Command::new("cmd").args(["/C", "start", "", name]))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(windows))]
+fn start_program(_name: &str) -> Result<(), String> {
+    Err("Opening apps works on Windows for now.".into())
+}
+
+/// Opens one app or website: "whatsapp", "telegram", "word", "youtube", "bbc.com"…
+fn open_target(target: &str) -> Result<(), String> {
+    let name = target.trim().to_lowercase();
+    if name.is_empty() {
+        return Err("Nothing to open.".into());
+    }
+    if name.starts_with("http://") || name.starts_with("https://") {
+        platform::open_url(target.trim());
+        return Ok(());
+    }
+    if let Some((_, how, web)) = APPS.iter().find(|(names, _, _)| names.contains(&name.as_str())) {
+        if let Some(program) = how.strip_prefix("start:") {
+            // Office and browsers: the web version when the program isn't installed.
+            if !web.is_empty() && !is_installed(program) {
+                platform::open_url(web);
+                return Ok(());
+            }
+            return start_program(program).or_else(|e| {
+                if web.is_empty() {
+                    Err(e)
+                } else {
+                    platform::open_url(web);
+                    Ok(())
+                }
+            });
+        }
+        if how.starts_with("http") {
+            platform::open_url(how);
+            return Ok(());
+        }
+        // A link only an installed app understands: the app, or its website.
+        if has_link_handler(how) || web.is_empty() {
+            platform::open_url(how);
+        } else {
+            platform::open_url(web);
+        }
+        return Ok(());
+    }
+    // "bbc.com", "wikipedia.org": a website address.
+    if name.contains('.') && !name.contains(' ') && !name.contains('\\') {
+        platform::open_url(&format!("https://{name}"));
+        return Ok(());
+    }
+    Err(format!("Emery doesn't know how to open \"{target}\" yet. Try its website address."))
+}
+
+/// Several at once: "open WhatsApp, Telegram and YouTube".
+fn open_targets(targets: &[String]) -> Result<(), String> {
+    let mut failed = Vec::new();
+    let mut opened = 0;
+    for t in targets.iter().take(8) {
+        match open_target(t) {
+            Ok(()) => opened += 1,
+            Err(e) => failed.push(e),
+        }
+        // A short pause so each window gets its own place.
+        std::thread::sleep(std::time::Duration::from_millis(350));
+    }
+    if opened == 0 {
+        return Err(failed.join(" "));
+    }
+    if !failed.is_empty() {
+        crate::log::line(format!("open: {}", failed.join(" ")));
+    }
+    Ok(())
 }
 
 /// The folders people keep their files in, OneDrive copies included.
