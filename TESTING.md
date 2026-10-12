@@ -116,6 +116,8 @@ Install the Antigravity CLI (`agy`) and/or the Antigravity 2.0 app first.
 - [ ] 9.5 Try it in French and in Arabic. The plan comes back in that language
 - [ ] 9.6 Ask for something on wall power (230 V). Emery refuses to give the wiring and explains why
 - [ ] 9.7 Try your goal: "detect people alive under rubble". You get sensible parts, safety notes, and code that compiles
+- [ ] 9.8 **10 quick questions**: before the first message, tap answers (board, power, budget "Only what I have"…). Your message shows "+ your answers". The plan respects them (e.g. a first project gets the simplest design)
+- [ ] 9.9 **What I have**: on the parts list, mark a part "🛒 I don't" → "🔁 Re-plan with what I have" → Emery swaps it for something you have (and says what changes), or names the cheapest part to buy
 
 ## 10. Voice and shortcuts
 - [ ] 10.1 Ctrl+Alt+Space opens and closes the chat

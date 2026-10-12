@@ -11,6 +11,7 @@ import { t, setLanguage, lang } from "../core/i18n";
 import { forReader } from "../core/level";
 import { boardsLine } from "../core/arduino";
 import { wiringSvg, type PlanPart, type PlanWire } from "./diagram";
+import { buildInterview, type Interview } from "./interview";
 
 interface Plan {
   title: string;
@@ -43,6 +44,10 @@ let pending: string[] = [];
 let plan: Plan | null = null;
 let busy = false;
 const done = new Set<number>();
+/** The 10 quick questions, shown until the first message. */
+let interview: Interview | null = null;
+/** "I have it" / "I don't have it" the student changed on the parts list (part id → has it). */
+const haveNow = new Map<string, boolean>();
 
 const root = document.getElementById("builder-root")!;
 const PHOTO = /\.(jpe?g|png|webp|heic)$/i;
@@ -120,8 +125,10 @@ async function ask(mode: "plan" | "check") {
     status.textContent = t("b.checkNeedsPhoto");
     return;
   }
-  // The first message carries what Emery can see on this PC: the boards plugged in.
-  const context = turns.length === 0 ? `\n\n(${boardsLine()})` : "";
+  // The first message carries the quick answers and what Emery can see on this
+  // PC: the boards plugged in.
+  const about = turns.length === 0 && mode === "plan" ? interview?.summary() ?? "" : "";
+  const context = turns.length === 0 ? `${about ? `\n\n${about}` : ""}\n\n(${boardsLine()})` : "";
   const userText = mode === "check" ? text || t("b.checkAsk") : text;
   const turn: Turn = { role: "user", text: userText, images: [...pending] };
   const sendTurns = mode === "check"
@@ -131,12 +138,13 @@ async function ask(mode: "plan" | "check") {
   send.disabled = true;
   check.disabled = true;
   status.textContent = mode === "check" ? t("b.checking") : pending.length ? t("b.looking") : t("b.thinking");
-  log.append(bubble(turn));
+  log.append(bubble(about ? { ...turn, text: `${userText}\n📝 ${t("bq.sent")}` } : turn));
   log.scrollTop = log.scrollHeight;
   try {
     const raw = await Bridge.builderAsk(sendTurns, mode, plan ? JSON.stringify(plan) : "", forReader());
     const reply = JSON.parse(raw) as Reply;
-    turns.push(turn);
+    turns.push(about ? { ...turn, text: `${userText}\n\n${about}` } : turn);
+    interview?.setVisible(false);
     // The model's turn is kept as its own words, so the conversation reads naturally.
     const said = [reply.say ?? "", ...(reply.questions ?? []).map((q, i) => `${i + 1}. ${q}`)].join("\n");
     turns.push({ role: "model", text: reply.plan ? `${said}\n(Plan: ${JSON.stringify(reply.plan).slice(0, 4000)})` : said, images: [] });
@@ -144,6 +152,7 @@ async function ask(mode: "plan" | "check") {
     if (reply.plan) {
       plan = normalize(reply.plan);
       done.clear();
+      haveNow.clear();
       drawPlan();
     }
     input.value = "";
@@ -213,12 +222,39 @@ function drawPlan() {
     ));
   }
 
+  // Each part: does the student have it? Changing it lets Emery re-plan
+  // around what they really have.
+  const has = (part: PlanPart) => haveNow.get(part.id) ?? part.have !== false;
+  const changed = p.parts.some((part) => haveNow.has(part.id) && haveNow.get(part.id) !== (part.have !== false));
+  const replan = h("button", { class: "b-btn primary", text: t("b.replan") }) as HTMLButtonElement;
+  replan.disabled = !changed || busy;
+  replan.addEventListener("click", () => {
+    const yes = p.parts.filter(has).map((x) => x.name);
+    const no = p.parts.filter((x) => !has(x)).map((x) => x.name);
+    input.value = t("b.replanAsk", { have: yes.join(", ") || "—", missing: no.join(", ") || "—" });
+    void ask("plan");
+  });
   planEl.append(section(t("b.parts"),
-    h("ul", { class: "b-parts" }, ...p.parts.map((part) =>
-      h("li", { class: part.have === false ? "need" : "have" },
-        h("span", { class: "b-part-name", text: `${part.have === false ? "🛒" : "✅"} ${part.name}` }),
+    h("p", { class: "b-hint", text: t("b.haveHint") }),
+    h("ul", { class: "b-parts" }, ...p.parts.map((part) => {
+      const yes = has(part);
+      const mark = (v: boolean) => {
+        haveNow.set(part.id, v);
+        drawPlan();
+      };
+      const haveBtn = h("button", { class: `b-opt${yes ? " on" : ""}`, text: t("b.iHave") }) as HTMLButtonElement;
+      const needBtn = h("button", { class: `b-opt${yes ? "" : " on"}`, text: t("b.iDont") }) as HTMLButtonElement;
+      haveBtn.addEventListener("click", () => mark(true));
+      needBtn.addEventListener("click", () => mark(false));
+      return h("li", { class: yes ? "have" : "need" },
+        h("div", { class: "b-part-top" },
+          h("span", { class: "b-part-name", text: `${yes ? "✅" : "🛒"} ${part.name}` }),
+          h("span", { class: "b-part-btns" }, haveBtn, needBtn),
+        ),
         part.why ? h("span", { class: "b-part-why", text: part.why }) : h("span", {}),
-      ))),
+      );
+    })),
+    h("div", { class: "b-row" }, replan),
   ));
 
   if (p.wires.length) {
@@ -301,12 +337,14 @@ async function main() {
   document.title = `${t("b.window")} — Emery`;
   State.boards = (await Bridge.boardsList()) ?? [];
 
+  interview = buildInterview(State.boards.map((b) => b.name));
   clear(root);
   root.append(
     h("div", { class: "b-layout" },
       h("div", { class: "b-left" },
         h("h1", {}, h("span", { text: "🐙 " }), h("span", { text: t("b.window") })),
         h("p", { class: "b-intro", text: t("b.intro") }),
+        interview.el,
         log,
         h("div", { class: "b-compose" }, thumbs, input, h("div", { class: "b-row" }, addPhoto, send), status),
       ),
