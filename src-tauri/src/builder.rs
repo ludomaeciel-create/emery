@@ -54,6 +54,8 @@ HOW TO WORK:
    breadboard rail may be a node ("bb.+rail", "bb.-rail") but don't use breadboard hole numbers. Use these pin names:
    LED A/K, resistor 1/2, servo SIG/VCC/GND, HC-SR04 VCC/TRIG/ECHO/GND, PIR VCC/OUT/GND, buzzer +/-, button 1/2,
    Arduino D0–D13, A0–A5, 5V, 3V3, GND. (Then the plan can also run in a simulator.)
+   EVERY part in "parts" that carries current (resistors too) must appear in "wires" with its own pins — a resistor is
+   never "implied": wire it as e.g. "uno.D3"→"r1.1" and "r1.2"→"led.A". Before answering, check that each part is wired.
    Then: Suggest missing parts that would make it work (cheap, common ones) and say why.
 4. The student may start with a short questionnaire ("About my project: …"). Respect it: their board, power, tools,
    experience, budget and time. A first project gets the simplest design that works. "Only what I have" means: build

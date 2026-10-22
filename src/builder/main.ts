@@ -215,6 +215,17 @@ function drawPlan() {
   const p = plan;
   planEl.append(h("h2", { class: "b-title", text: p.title }), h("p", { class: "b-summary", text: p.summary }));
 
+  // A part the plan lists but never wires (a "resistor in between" only
+  // mentioned in words): the circuit wouldn't match the steps. Say so.
+  const wiredIds = new Set(p.wires.flatMap((w) => [w.from.split(".")[0], w.to.split(".")[0]]));
+  const notWired = p.parts.filter((part) => !wiredIds.has(part.id) && !/breadboard|jumper|wire|cable|usb|battery|power/i.test(`${part.id} ${part.name}`));
+  if (p.wires.length && notWired.length) {
+    planEl.append(h("div", { class: "b-warn" },
+      h("div", { class: "b-warn-title", text: t("b.notWiredTitle") }),
+      h("p", { text: t("b.notWired", { parts: notWired.map((x) => x.name).join(", ") }) }),
+    ));
+  }
+
   // Safety first, always on top.
   if (p.warnings.length) {
     planEl.append(h("div", { class: "b-warn" },
