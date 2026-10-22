@@ -18,7 +18,7 @@ export function isRecording(): boolean {
 /** Starts recording; `onAutoStop` fires if the time limit ends it. */
 export async function startRecording(onAutoStop: () => void, maxSeconds = MAX_SECONDS): Promise<void> {
   stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
   chunks = [];
   recorder = new MediaRecorder(stream);
@@ -62,6 +62,16 @@ export function cancelRecording() {
   chunks = [];
 }
 
+/** Quiet voices (soft speaker, far or cheap mic) are raised so the loudest
+ *  moment reaches ~90%, at most 8× so silence isn't turned into loud hiss. */
+function louder(mono: Float32Array) {
+  let peak = 0;
+  for (let i = 0; i < mono.length; i++) peak = Math.max(peak, Math.abs(mono[i]));
+  if (peak < 0.005 || peak >= 0.5) return;
+  const gain = Math.min(8, 0.9 / peak);
+  for (let i = 0; i < mono.length; i++) mono[i] *= gain;
+}
+
 async function toWavBase64(encoded: ArrayBuffer): Promise<string> {
   const ctx = new AudioContext();
   let decoded: AudioBuffer;
@@ -78,6 +88,7 @@ async function toWavBase64(encoded: ArrayBuffer): Promise<string> {
   src.connect(offline.destination);
   src.start();
   const mono = (await offline.startRendering()).getChannelData(0);
+  louder(mono);
 
   const data = new DataView(new ArrayBuffer(44 + mono.length * 2));
   const str = (o: number, s: string) => [...s].forEach((c, i) => data.setUint8(o + i, c.charCodeAt(0)));
