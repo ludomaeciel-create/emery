@@ -50,7 +50,11 @@ SAFETY RULES — never break them:
 HOW TO WORK:
 1. First understand the goal and identify every part in the photos (read the printed names: ESP32-WROOM-32, CH340, HC-SR04, LD2410, DHT11, MQ-2…).
 2. If something essential is unknown (which board, how it's powered, what they already have), ask at most 3 short questions.
-3. When you know enough, give the plan. Suggest missing parts that would make it work (cheap, common ones) and say why.
+3. When you know enough, give the plan. In "wires", connect parts pin to pin (e.g. "uno.D9" to "sonar.TRIG"); a
+   breadboard rail may be a node ("bb.+rail", "bb.-rail") but don't use breadboard hole numbers. Use these pin names:
+   LED A/K, resistor 1/2, servo SIG/VCC/GND, HC-SR04 VCC/TRIG/ECHO/GND, PIR VCC/OUT/GND, buzzer +/-, button 1/2,
+   Arduino D0–D13, A0–A5, 5V, 3V3, GND. (Then the plan can also run in a simulator.)
+   Then: Suggest missing parts that would make it work (cheap, common ones) and say why.
 4. The student may start with a short questionnaire ("About my project: …"). Respect it: their board, power, tools,
    experience, budget and time. A first project gets the simplest design that works. "Only what I have" means: build
    it from the parts they listed, and say plainly if that's impossible and what single cheap part would fix it.
@@ -237,6 +241,48 @@ pub fn save(title: &str, code: &str, plan: &str, diagram_svg: &str) -> Result<Sa
         let _ = std::fs::write(folder.join("wiring.svg"), diagram_svg);
     }
     Ok(Saved { sketch: sketch.to_string_lossy().into(), folder: folder.to_string_lossy().into() })
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimSaved {
+    pub file: String,
+    pub folder: String,
+}
+
+/// "🧪 Try it in BenchTwin": saves the project as usual plus a BenchTwin
+/// project file next to the sketch, opens BenchTwin in the browser and shows
+/// the file in Explorer, ready for BenchTwin's File → Share / Import….
+pub fn save_sim(title: &str, code: &str, plan: &str, diagram_svg: &str, sim: &str) -> Result<SimSaved, String> {
+    if sim.len() > 2_000_000 {
+        return Err("The simulator file is too big.".into());
+    }
+    let value: Value = serde_json::from_str(sim).map_err(|_| "Not a BenchTwin project.".to_string())?;
+    if value.get("format").and_then(Value::as_str) != Some("benchtwin") {
+        return Err("Not a BenchTwin project.".into());
+    }
+    let saved = save(title, code, plan, diagram_svg)?;
+    let folder = PathBuf::from(&saved.folder);
+    let name = folder.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "project".into());
+    let file = folder.join(format!("{name}.benchtwin.json"));
+    std::fs::write(&file, sim).map_err(|e| e.to_string())?;
+    platform::open_url("https://benchtwin.com/#app");
+    show_in_explorer(&file);
+    Ok(SimSaved { file: file.to_string_lossy().into(), folder: saved.folder })
+}
+
+/// Opens Explorer on the file's folder with the file selected.
+fn show_in_explorer(file: &Path) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("explorer").arg(format!("/select,{}", file.display())).spawn();
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(dir) = file.parent() {
+            platform::reveal_folder(&dir.to_string_lossy());
+        }
+    }
 }
 
 /// Opens a saved sketch (in Arduino IDE, the .ino default app) or its folder.

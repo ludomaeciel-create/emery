@@ -495,3 +495,16 @@ body {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* ── 🧪 Simulator ─────────────────────────────────────────────────────────── */
+
+.b-sim-note {
+  margin-top: 8px;
+}
+
+.b-sim-steps {
+  margin: 4px 0 8px;
+  padding-inline-start: 22px;
+  color: var(--b-ink);
+  line-height: 1.6;
+}

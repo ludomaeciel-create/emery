@@ -511,6 +511,12 @@ fn builder_save(title: String, code: String, plan: String, svg: String) -> Resul
     builder::save(&title, &code, &plan, &svg)
 }
 
+/// Saves the project plus a BenchTwin file, and opens BenchTwin.
+#[tauri::command]
+fn builder_sim(title: String, code: String, plan: String, svg: String, sim: String) -> Result<builder::SimSaved, String> {
+    builder::save_sim(&title, &code, &plan, &svg, &sim)
+}
+
 #[tauri::command]
 fn builder_open(path: String, folder: bool) -> Result<(), String> {
     builder::open(&path, folder)
@@ -956,6 +962,7 @@ pub fn run() {
             builder_save,
             builder_preview,
             builder_open,
+            builder_sim,
             open_builder_window,
             pick_folder,
             journal_write,

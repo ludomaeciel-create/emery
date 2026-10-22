@@ -12,6 +12,7 @@ import { forReader } from "../core/level";
 import { boardsLine } from "../core/arduino";
 import { wiringSvg, type PlanPart, type PlanWire } from "./diagram";
 import { buildInterview, type Interview } from "./interview";
+import { toBenchTwin } from "./benchtwin";
 
 interface Plan {
   title: string;
@@ -320,6 +321,45 @@ function drawPlan() {
       h("pre", { class: "b-code", text: p.code }),
       h("div", { class: "b-row" }, save, copy, folder),
       note,
+    ));
+  }
+
+  // 🧪 Test it in a simulator before buying anything.
+  {
+    const tryBtn = h("button", { class: "b-btn primary", text: t("b.simTry") }) as HTMLButtonElement;
+    const simNote = h("div", { class: "b-sim-note" });
+    tryBtn.addEventListener("click", async () => {
+      clear(simNote);
+      const sim = toBenchTwin(p.title, p.parts, p.wires, p.code);
+      if ("error" in sim) {
+        simNote.append(h("p", { class: "b-status", text: t(sim.error === "esp" ? "b.simEsp" : "b.simNoBoard") }));
+        return;
+      }
+      tryBtn.disabled = true;
+      try {
+        const saved = await Bridge.builderSim(p.title, p.code, JSON.stringify(p, null, 2), wiringSvg(p.parts, p.wires), sim.json);
+        const file = saved.file.split(/[\\/]/).pop() ?? "";
+        simNote.append(
+          h("p", { class: "b-hint", text: t("b.simOpened") }),
+          h("ol", { class: "b-sim-steps" },
+            h("li", { text: t("b.simStep1") }),
+            h("li", { text: t("b.simStep2", { file }) }),
+            h("li", { text: t("b.simStep3") }),
+            h("li", { text: t("b.simStep4") }),
+          ),
+        );
+        if (sim.onUno) simNote.append(h("p", { class: "b-hint", text: t("b.simOnUno") }));
+        if (sim.skipped.length) simNote.append(h("p", { class: "b-status", text: t("b.simSkipped", { parts: sim.skipped.join(", ") }) }));
+      } catch (err) {
+        simNote.append(h("p", { class: "b-status", text: errText(err) }));
+      } finally {
+        tryBtn.disabled = false;
+      }
+    });
+    planEl.append(section(t("b.simTitle"),
+      h("p", { class: "b-hint", text: t("b.simHint") }),
+      h("div", { class: "b-row" }, tryBtn),
+      simNote,
     ));
   }
 

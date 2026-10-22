@@ -118,6 +118,7 @@ Install the Antigravity CLI (`agy`) and/or the Antigravity 2.0 app first.
 - [ ] 9.7 Try your goal: "detect people alive under rubble". You get sensible parts, safety notes, and code that compiles
 - [ ] 9.8 **10 quick questions**: before the first message, tap answers (board, power, budget "Only what I have"…). Your message shows "+ your answers". The plan respects them (e.g. a first project gets the simplest design)
 - [ ] 9.9 **What I have**: on the parts list, mark a part "🛒 I don't" → "🔁 Re-plan with what I have" → Emery swaps it for something you have (and says what changes), or names the cheapest part to buy
+- [ ] 9.10 **🧪 Test it before you buy**: on a plan with an Arduino Uno/Nano, click "Try it in BenchTwin" → BenchTwin opens in the browser and the project file is selected in Explorer → in BenchTwin: File ▾ → Share / Import… → Choose a file → Open project → ▶ Simulate. The parts, wires and code are there and it runs. Parts BenchTwin doesn't have are listed as "test these for real"
 
 ## 10. Voice and shortcuts
 - [ ] 10.1 Ctrl+Alt+Space opens and closes the chat
