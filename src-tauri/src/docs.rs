@@ -43,7 +43,11 @@ pub struct Saved {
 pub fn notes_dir() -> PathBuf {
     let home = platform::home_dir();
     let onedrive = home.join("OneDrive").join("Documents");
-    let docs = if onedrive.is_dir() { onedrive } else { home.join("Documents") };
+    let docs = if onedrive.is_dir() {
+        onedrive
+    } else {
+        home.join("Documents")
+    };
     docs.join("Emery Notes")
 }
 
@@ -51,7 +55,11 @@ pub fn notes_dir() -> PathBuf {
 
 /// "**bold**" and "`code`" marks off; the documents keep plain words.
 fn clean_inline(s: &str) -> String {
-    s.replace("**", "").replace("__", "").replace('`', "").trim().to_string()
+    s.replace("**", "")
+        .replace("__", "")
+        .replace('`', "")
+        .trim()
+        .to_string()
 }
 
 pub fn parse(text: &str) -> Vec<Block> {
@@ -73,7 +81,10 @@ pub fn parse(text: &str) -> Vec<Block> {
         let hashes = line.chars().take_while(|c| *c == '#').count();
         if hashes > 0 && hashes <= 6 && line[hashes..].starts_with(' ') {
             flush(&mut para, &mut out);
-            out.push(Block::Heading(hashes.min(3) as u8, clean_inline(&line[hashes..])));
+            out.push(Block::Heading(
+                hashes.min(3) as u8,
+                clean_inline(&line[hashes..]),
+            ));
         } else if let Some(item) = line
             .strip_prefix("- ")
             .or_else(|| line.strip_prefix("* "))
@@ -81,7 +92,10 @@ pub fn parse(text: &str) -> Vec<Block> {
         {
             flush(&mut para, &mut out);
             out.push(Block::Bullet(clean_inline(item)));
-        } else if line.len() > 2 && line.as_bytes()[0].is_ascii_digit() && (line[1..].starts_with(". ") || line[1..].starts_with(") ")) {
+        } else if line.len() > 2
+            && line.as_bytes()[0].is_ascii_digit()
+            && (line[1..].starts_with(". ") || line[1..].starts_with(") "))
+        {
             // "1. step": keep the number, as a paragraph of its own.
             flush(&mut para, &mut out);
             out.push(Block::Para(clean_inline(line)));
@@ -97,8 +111,14 @@ pub fn parse(text: &str) -> Vec<Block> {
 }
 
 fn xml_escape(s: &str) -> String {
-    let s: String = s.chars().filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r')).collect();
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    let s: String = s
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 pub fn to_html(title: &str, blocks: &[Block]) -> String {
@@ -110,7 +130,9 @@ pub fn to_html(title: &str, blocks: &[Block]) -> String {
             in_list = false;
         }
         match b {
-            Block::Heading(level, t) => html.push_str(&format!("<h{0}>{1}</h{0}>", level + 1, xml_escape(t))),
+            Block::Heading(level, t) => {
+                html.push_str(&format!("<h{0}>{1}</h{0}>", level + 1, xml_escape(t)))
+            }
             Block::Bullet(t) => {
                 if !in_list {
                     html.push_str("<ul>");
@@ -148,7 +170,10 @@ fn run(text: &str, size_half_points: u32, bold: bool) -> String {
 }
 
 fn paragraph(text: &str, size: u32, bold: bool, space_after: u32) -> String {
-    format!("<w:p><w:pPr><w:spacing w:after=\"{space_after}\"/></w:pPr>{}</w:p>", run(text, size, bold))
+    format!(
+        "<w:p><w:pPr><w:spacing w:after=\"{space_after}\"/></w:pPr>{}</w:p>",
+        run(text, size, bold)
+    )
 }
 
 pub fn document_xml(title: &str, blocks: &[Block]) -> String {
@@ -186,7 +211,11 @@ fn crc32(data: &[u8]) -> u32 {
     for &byte in data {
         crc ^= byte as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
         }
     }
     !crc
@@ -257,20 +286,39 @@ pub fn docx_bytes(title: &str, blocks: &[Block]) -> Vec<u8> {
 pub fn safe_name(title: &str) -> String {
     let cleaned: String = title
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { ' ' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' {
+                c
+            } else {
+                ' '
+            }
+        })
         .collect();
     let words: Vec<&str> = cleaned.split_whitespace().collect();
     let mut name = words.join(" ");
     if name.chars().count() > 60 {
-        name = name.chars().take(60).collect::<String>().trim_end().to_string();
+        name = name
+            .chars()
+            .take(60)
+            .collect::<String>()
+            .trim_end()
+            .to_string();
     }
-    if name.is_empty() { "Note".into() } else { name }
+    if name.is_empty() {
+        "Note".into()
+    } else {
+        name
+    }
 }
 
 fn save_local(title: &str, date: &str, blocks: &[Block]) -> Result<PathBuf, String> {
     let dir = notes_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let date: String = date.chars().filter(|c| c.is_ascii_digit() || *c == '-').take(10).collect();
+    let date: String = date
+        .chars()
+        .filter(|c| c.is_ascii_digit() || *c == '-')
+        .take(10)
+        .collect();
     let base = format!("{date} {}", safe_name(title)).trim().to_string();
     let mut path = dir.join(format!("{base}.docx"));
     let mut n = 2;
@@ -289,7 +337,11 @@ pub fn quick_note(date: &str, time: &str, text: &str) -> Result<PathBuf, String>
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join("Quick notes.txt");
     let new = !file.exists();
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file).map_err(|e| e.to_string())?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&file)
+        .map_err(|e| e.to_string())?;
     if new {
         // A UTF-8 mark so Notepad shows accents and Arabic right.
         f.write_all(b"\xEF\xBB\xBF").map_err(|e| e.to_string())?;
@@ -304,23 +356,66 @@ pub fn quick_note(date: &str, time: &str, text: &str) -> Result<PathBuf, String>
 /// The sign-in page ("Google Docs: Sign-in") never matches.
 pub fn is_new_google_doc(title: &str) -> bool {
     let t = title.to_lowercase();
-    if t.contains("sign") || t.contains("connexion") || t.contains("iniciar") || t.contains("entrar") || t.contains("تسجيل") {
+    if t.contains("sign")
+        || t.contains("connexion")
+        || t.contains("iniciar")
+        || t.contains("entrar")
+        || t.contains("تسجيل")
+    {
         return false;
     }
-    let is_docs = [" - google docs", " - documentos de google", " - documentos google", " - مستندات google", " - google dokumente", " - google documenten"]
-        .iter()
-        .any(|m| t.contains(m));
+    let is_docs = [
+        " - google docs",
+        " - documentos de google",
+        " - documentos google",
+        " - مستندات google",
+        " - google dokumente",
+        " - google documenten",
+        " - google dokumenter",
+        " - google dokument",
+        " - google-dokumentit",
+        " - dokumenty google",
+    ]
+    .iter()
+    .any(|m| t.contains(m));
     // Only the empty doc docs.new just made: an existing doc the user switched
     // to ("Thesis - Google Docs") must never get the paste. An unknown language
     // just means no paste (the document stays on the clipboard for Ctrl+V).
-    let untitled = ["untitled", "sans titre", "sin título", "sem título", "senza titolo", "unbenannt", "naamloos", "بدون عنوان", "بلا عنوان"]
-        .iter()
-        .any(|m| t.contains(m));
+    let untitled = [
+        "untitled",
+        "sans titre",
+        "sin título",
+        "sem título",
+        "senza titolo",
+        "unbenannt",
+        "naamloos",
+        "بدون عنوان",
+        "بلا عنوان",
+        // Norwegian, Swedish, Danish, Finnish, Polish
+        "uten navn",
+        "uten tittel",
+        "namnlöst",
+        "unavngivet",
+        "uden titel",
+        "nimetön",
+        "bez tytułu",
+    ]
+    .iter()
+    .any(|m| t.contains(m));
     is_docs && untitled
 }
 
 fn is_browser(exe: &str) -> bool {
-    ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "arc.exe"].contains(&exe)
+    [
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe",
+        "vivaldi.exe",
+        "arc.exe",
+    ]
+    .contains(&exe)
 }
 
 #[cfg(windows)]
@@ -408,11 +503,14 @@ pub fn notion_blocks(blocks: &[Block]) -> Vec<Value> {
 }
 
 async fn notion_page(title: &str, blocks: &[Block]) -> Result<String, String> {
-    let token = secrets::get("notion-api-key")
-        .ok_or_else(|| "Notion isn't connected. Add your Notion token in Settings → Integrations.".to_string())?;
+    let token = secrets::get("notion-api-key").ok_or_else(|| {
+        "Notion isn't connected. Add your Notion token in Settings → Integrations.".to_string()
+    })?;
     let client = reqwest::Client::new();
     let api = |req: reqwest::RequestBuilder| {
-        req.bearer_auth(&token).header("Notion-Version", "2022-06-28").timeout(std::time::Duration::from_secs(20))
+        req.bearer_auth(&token)
+            .header("Notion-Version", "2022-06-28")
+            .timeout(std::time::Duration::from_secs(20))
     };
     // The page Emery writes under: the first page shared with the integration.
     let found: Value = api(client.post("https://api.notion.com/v1/search"))
@@ -444,17 +542,28 @@ async fn notion_page(title: &str, blocks: &[Block]) -> Result<String, String> {
     let status = resp.status();
     let page: Value = resp.json().await.unwrap_or(Value::Null);
     if !status.is_success() {
-        let msg = page.get("message").and_then(Value::as_str).unwrap_or("unknown error");
+        let msg = page
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error");
         return Err(format!("Notion said no: {msg}"));
     }
-    Ok(page.get("url").and_then(Value::as_str).unwrap_or("https://www.notion.so").to_string())
+    Ok(page
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or("https://www.notion.so")
+        .to_string())
 }
 
 // ── Together ──────────────────────────────────────────────────────────────────
 
 /// Saves the document on this PC, then sends it where the user chose.
 pub async fn save(target: &str, title: &str, text: &str, date: &str) -> Result<Saved, String> {
-    let title = if title.trim().is_empty() { "Note" } else { title.trim() };
+    let title = if title.trim().is_empty() {
+        "Note"
+    } else {
+        title.trim()
+    };
     let blocks = parse(text);
     if blocks.is_empty() {
         return Err("The document was empty.".into());
@@ -470,18 +579,33 @@ pub async fn save(target: &str, title: &str, text: &str, date: &str) -> Result<S
         "notion" => {
             let url = notion_page(title, &blocks).await?;
             platform::open_url(&url);
-            Ok(Saved { target: "notion".into(), path, url: Some(url), pasted: false })
+            Ok(Saved {
+                target: "notion".into(),
+                path,
+                url: Some(url),
+                pasted: false,
+            })
         }
         "pc" => {
             platform::open_url(&path);
-            Ok(Saved { target: "pc".into(), path, url: None, pasted: false })
+            Ok(Saved {
+                target: "pc".into(),
+                path,
+                url: None,
+                pasted: false,
+            })
         }
         _ => {
             let html = to_html(title, &blocks);
             let pasted = tauri::async_runtime::spawn_blocking(move || google_doc(&html))
                 .await
                 .map_err(|e| e.to_string())??;
-            Ok(Saved { target: "google".into(), path, url: None, pasted })
+            Ok(Saved {
+                target: "google".into(),
+                path,
+                url: None,
+                pasted,
+            })
         }
     }
 }
@@ -527,12 +651,27 @@ mod tests {
 
     #[test]
     fn google_doc_titles() {
-        assert!(is_new_google_doc("Untitled document - Google Docs - Google Chrome"));
-        assert!(is_new_google_doc("Document sans titre - Google Docs - Personnel - Microsoft Edge"));
-        assert!(is_new_google_doc("Documento sin título - Documentos de Google - Google Chrome"));
+        assert!(is_new_google_doc(
+            "Untitled document - Google Docs - Google Chrome"
+        ));
+        assert!(is_new_google_doc(
+            "Document sans titre - Google Docs - Personnel - Microsoft Edge"
+        ));
+        assert!(is_new_google_doc(
+            "Documento sin título - Documentos de Google - Google Chrome"
+        ));
         assert!(!is_new_google_doc("Google Docs: Sign-in - Google Chrome"));
         assert!(!is_new_google_doc("docs.new - Google Chrome"));
         assert!(!is_new_google_doc("Thesis - Google Docs - Google Chrome"));
+        assert!(is_new_google_doc(
+            "Dokument uten navn - Google Dokumenter - Google Chrome"
+        ));
+        assert!(is_new_google_doc(
+            "Namnlöst dokument - Google Dokument - Microsoft Edge"
+        ));
+        assert!(!is_new_google_doc(
+            "Oppgave - Google Dokumenter - Google Chrome"
+        ));
     }
 
     #[test]
