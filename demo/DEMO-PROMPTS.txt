@@ -1,0 +1,66 @@
+EMERY DEMO - PROMPTS TO COPY AND PASTE
+======================================
+
+BEFORE YOU START
+- Wait until the octopus is on screen.
+- Claude Code must NOT be in auto mode (the bottom line must not say
+  "auto"). Press Shift+Tab until it's gone. Otherwise no Allow card.
+- Telegram open on your phone.
+
+
+1) EMERY WATCHES THE AI CODER  (Claude Code window)
+---------------------------------------------------
+Create a simple to-do list website in one file called index.html.
+It should have a text box, an Add button, and a Delete button on each task.
+Make it look clean and colourful.
+
+-> An Allow / Deny card appears on Emery when Claude wants to create the file.
+   Click Allow. Then double-click index.html to show the result.
+
+
+2) APPROVE FROM YOUR PHONE  (Claude Code window)
+------------------------------------------------
+Step away from the PC (do not touch it for 2 minutes), then from your phone
+or just before leaving, paste:
+
+Run node buggy.js and tell me what happens.
+
+-> The approval arrives on Telegram. Tap Allow on the phone.
+
+
+3) EMERY THE TEACHER  (Claude Code window)
+------------------------------------------
+buggy.js crashes. Find the bug, fix it, and run it again.
+
+-> Emery explains the error in simple words, saves it in the error journal,
+   and offers a short quiz. The answer should be "Total: 50 kr".
+
+
+4) ROBOT BUILDER  (Emery -> Builder)
+------------------------------------
+Answer the 10 questions: Indoors / Distance / Servo / Arduino Uno / USB /
+Breadboard / First project / ~30 / Weekend / School
+
+Then type:
+A smart trash bin: when a hand comes closer than 15 cm, the lid opens
+with a servo, stays open 3 seconds, then closes.
+
+-> Parts list, wiring and Arduino code. Then click
+   "Try it in BenchTwin" to simulate it before buying anything.
+
+EASY BACKUP (always works in the simulator):
+A traffic light with a red, a yellow and a green LED on an Arduino Uno,
+each with its own 220 ohm resistor. Red 5 s, yellow 2 s, green 5 s.
+
+
+5) VOICE ASSISTANT  (anywhere)
+------------------------------
+Ctrl+Alt+V and say:   open WhatsApp, Telegram and YouTube
+Ctrl+Alt+V and say:   write me a pizza recipe and save it
+
+
+IF SOMETHING GOES WRONG
+- No Allow card: Claude Code is in auto mode -> Shift+Tab.
+- Emery or voice says nothing: free AI limit reached for today -> skip it,
+  say "rate limit".
+- Speak clearly and close to the microphone.
