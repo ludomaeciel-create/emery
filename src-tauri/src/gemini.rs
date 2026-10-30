@@ -48,8 +48,9 @@ pub async fn send(
     query: String,
     context: Option<ChatContext>,
 ) -> Result<ChatReply, String> {
-    let key = secrets::get("gemini-api-key")
-        .ok_or_else(|| "Gemini key missing. Open Settings → AI chat to add your free key.".to_string())?;
+    let key = secrets::get("gemini-api-key").ok_or_else(|| {
+        "Gemini key missing. Open Settings → AI chat to add your free key.".to_string()
+    })?;
 
     let first = chat.contents.lock().unwrap().is_empty();
     let mut parts: Vec<Value> = Vec::new();
@@ -61,7 +62,11 @@ pub async fn send(
                 }
                 parts.push(json!({ "text": format!("File: {name}") }));
             }
-            Some(ChatContext::Window { app_name, title, url }) => {
+            Some(ChatContext::Window {
+                app_name,
+                title,
+                url,
+            }) => {
                 let mut text = format!("Context — App: {app_name}, Window: {title}");
                 if let Some(url) = url {
                     text.push_str(&format!(", URL: {url}"));
@@ -72,9 +77,16 @@ pub async fn send(
         }
     }
     parts.push(json!({ "text": query }));
-    chat.contents.lock().unwrap().push(json!({ "role": "user", "parts": parts }));
+    chat.contents
+        .lock()
+        .unwrap()
+        .push(json!({ "role": "user", "parts": parts }));
 
-    let model = if model.trim().is_empty() { DEFAULT_MODEL } else { model.trim() };
+    let model = if model.trim().is_empty() {
+        DEFAULT_MODEL
+    } else {
+        model.trim()
+    };
     let contents = chat.contents.lock().unwrap().clone();
 
     // Try with Google Search grounding first. Web search has its own, much
@@ -91,12 +103,28 @@ pub async fn send(
         "contents": contents,
     });
     let key_problem = |e: &str| e.contains("401") || e.contains("403") || e.contains("API key");
-    let mut attempt = call(&key, model, &with_search).await;
+    // Web search refused recently (its free quota is small): don't pay for a
+    // refused try on every message, ask without it for 15 minutes.
+    let search_ok = SEARCH_PAUSED_UNTIL
+        .lock()
+        .unwrap()
+        .map_or(true, |t| std::time::Instant::now() >= t);
+    let mut attempt = if search_ok {
+        call_within(&key, model, &with_search, 40).await
+    } else {
+        Err("search paused".into())
+    };
     if matches!(&attempt, Err(e) if !key_problem(e)) {
+        if search_ok {
+            *SEARCH_PAUSED_UNTIL.lock().unwrap() =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(15 * 60));
+        }
         attempt = call(&key, model, &plain).await;
     }
     if matches!(&attempt, Err(e) if e.starts_with(LIMIT_MESSAGE)) && model != LITE_MODEL {
-        crate::log::line(format!("gemini: {model} out of free quota, trying {LITE_MODEL}"));
+        crate::log::line(format!(
+            "gemini: {model} out of free quota, trying {LITE_MODEL}"
+        ));
         attempt = call(&key, LITE_MODEL, &plain).await;
     }
     let response = match attempt {
@@ -149,9 +177,21 @@ pub async fn send(
     Ok(ChatReply { text })
 }
 
+static SEARCH_PAUSED_UNTIL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
 pub(crate) async fn call(key: &str, model: &str, body: &Value) -> Result<Value, String> {
+    call_within(key, model, body, 90).await
+}
+
+/// Same as `call`, giving up after `secs` seconds.
+pub(crate) async fn call_within(
+    key: &str,
+    model: &str,
+    body: &Value,
+    secs: u64,
+) -> Result<Value, String> {
     let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(90))
+        .timeout(std::time::Duration::from_secs(secs))
         .build()
         .map_err(|e| e.to_string())?;
     let url = format!("{ENDPOINT}/{model}:generateContent");
@@ -168,7 +208,10 @@ pub(crate) async fn call(key: &str, model: &str, body: &Value) -> Result<Value, 
     if status.as_u16() == 429 || text.contains("RESOURCE_EXHAUSTED") {
         // Keep Google's own words in the log: they say which quota ran out.
         let detail: String = text.chars().take(400).collect();
-        crate::log::line(format!("gemini 429 on {model}: {}", detail.replace('\n', " ")));
+        crate::log::line(format!(
+            "gemini 429 on {model}: {}",
+            detail.replace('\n', " ")
+        ));
         return Err(LIMIT_MESSAGE.into());
     }
     if !status.is_success() {

@@ -10,6 +10,53 @@ let stream: MediaStream | null = null;
 let recorder: MediaRecorder | null = null;
 let chunks: Blob[] = [];
 let autoStop: number | null = null;
+let listenCtx: AudioContext | null = null;
+let listenTimer: number | null = null;
+
+/** Speech louder than this counts as talking (0–1 scale, after the browser's own gain control). */
+const TALK_LEVEL = 0.035;
+/** Stop this long after the person stops talking. */
+const SILENCE_MS = 1600;
+/** Give up if nothing is said at all for this long. */
+const NOTHING_MS = 8000;
+
+/** Watches the microphone level and calls `done` once the person has spoken and then gone quiet. */
+function watchSilence(s: MediaStream, done: () => void) {
+  try {
+    listenCtx = new AudioContext();
+    const analyser = listenCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    listenCtx.createMediaStreamSource(s).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const started = Date.now();
+    let talked = false;
+    let lastLoud = Date.now();
+    listenTimer = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const level = Math.sqrt(sum / buf.length);
+      const now = Date.now();
+      if (level > TALK_LEVEL) {
+        talked = true;
+        lastLoud = now;
+      }
+      if ((talked && now - lastLoud > SILENCE_MS) || (!talked && now - started > NOTHING_MS)) {
+        stopWatching();
+        done();
+      }
+    }, 100);
+  } catch {
+    stopWatching(); // no level meter: the time limit and the stop button still work
+  }
+}
+
+function stopWatching() {
+  if (listenTimer != null) window.clearInterval(listenTimer);
+  listenTimer = null;
+  void listenCtx?.close().catch(() => {});
+  listenCtx = null;
+}
 
 export function isRecording(): boolean {
   return recorder?.state === "recording";
@@ -27,10 +74,12 @@ export async function startRecording(onAutoStop: () => void, maxSeconds = MAX_SE
   };
   recorder.start();
   autoStop = window.setTimeout(onAutoStop, maxSeconds * 1000);
+  watchSilence(stream, onAutoStop);
 }
 
 /** Stops and returns the recording as base64 WAV (null if nothing was heard). */
 export async function stopRecording(): Promise<string | null> {
+  stopWatching();
   if (autoStop != null) window.clearTimeout(autoStop);
   autoStop = null;
   const rec = recorder;
@@ -49,6 +98,7 @@ export async function stopRecording(): Promise<string | null> {
 
 /** Cancels without returning anything. */
 export function cancelRecording() {
+  stopWatching();
   if (autoStop != null) window.clearTimeout(autoStop);
   autoStop = null;
   try {

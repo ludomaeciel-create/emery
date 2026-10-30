@@ -81,11 +81,30 @@ fn gemini_key() -> Result<String, String> {
         .ok_or_else(|| "Voice uses your free Gemini key. Add it in Settings → AI chat.".to_string())
 }
 
+/// Voice jobs (understand a command, write down dictation) are short and need
+/// speed more than depth: Flash-Lite answers in a second or two, with no
+/// "thinking" pause. The chosen model is the backup if Lite refuses.
+pub(crate) async fn generate_fast(model: &str, body: &Value) -> Result<String, String> {
+    match generate(gemini::LITE_MODEL, body).await {
+        Err(e) if !e.contains("API key") && !e.contains("401") && !e.contains("403") => {
+            crate::log::line(format!(
+                "voice: Flash-Lite failed ({e}), using the chosen model"
+            ));
+            generate(model, body).await
+        }
+        other => other,
+    }
+}
+
 /// One Gemini call, retried on the lighter model when the free limit is hit.
 /// Returns the text of the first answer.
 pub(crate) async fn generate(model: &str, body: &Value) -> Result<String, String> {
     let key = gemini_key()?;
-    let model = if model.trim().is_empty() { gemini::DEFAULT_MODEL } else { model.trim() };
+    let model = if model.trim().is_empty() {
+        gemini::DEFAULT_MODEL
+    } else {
+        model.trim()
+    };
     let response = match gemini::call(&key, model, body).await {
         Err(e) if e.starts_with(gemini::LIMIT_MESSAGE) && model != gemini::LITE_MODEL => {
             gemini::call(&key, gemini::LITE_MODEL, body).await?
@@ -100,12 +119,19 @@ pub(crate) async fn generate(model: &str, body: &Value) -> Result<String, String
 }
 
 fn strip_fences(text: &str) -> &str {
-    text.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim()
+    text.trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim()
 }
 
 /// Lower-case letters and digits only, for matching names.
 fn norm(s: &str) -> String {
-    s.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect()
+    s.to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
 }
 
 /// The contact meant by `said` ("mum", "Ana Silva", "my mom"): an exact name
@@ -125,13 +151,21 @@ pub fn find_contact<'a>(contacts: &'a [Contact], said: &str) -> Option<&'a Conta
     contacts
         .iter()
         .find(|c| names(c).iter().any(|n| *n == said_n))
-        .or_else(|| contacts.iter().find(|c| names(c).iter().any(|n| n.len() > 2 && said_n.contains(n.as_str()))))
+        .or_else(|| {
+            contacts.iter().find(|c| {
+                names(c)
+                    .iter()
+                    .any(|n| n.len() > 2 && said_n.contains(n.as_str()))
+            })
+        })
 }
 
 /// Fills in the number or address of the contact the model named.
 fn resolve_contact(parsed: &mut Parsed, contacts: &[Contact]) {
     let said = arg(&parsed.args, "contact").to_string();
-    let Some(c) = find_contact(contacts, &said) else { return };
+    let Some(c) = find_contact(contacts, &said) else {
+        return;
+    };
     let args = parsed.args.as_object_mut().expect("args is an object");
     args.insert("contactName".into(), json!(c.name));
     if !c.phone.trim().is_empty() {
@@ -159,10 +193,18 @@ pub async fn parse(
         .filter(|c| !c.name.trim().is_empty())
         .map(|c| {
             let aliases = c.aliases.trim();
-            if aliases.is_empty() { c.name.trim().to_string() } else { format!("{} ({aliases})", c.name.trim()) }
+            if aliases.is_empty() {
+                c.name.trim().to_string()
+            } else {
+                format!("{} ({aliases})", c.name.trim())
+            }
         })
         .collect();
-    let known = if known.is_empty() { "none saved".to_string() } else { known.join("; ") };
+    let known = if known.is_empty() {
+        "none saved".to_string()
+    } else {
+        known.join("; ")
+    };
     let instructions = format!(
         "You are the voice command reader of Emery, a desktop assistant on Windows. \
 Listen to the audio. The person may speak any language. Local date and time now: {now}. \
@@ -179,9 +221,9 @@ If the audio is silent or unclear, use action \"answer\" and ask them to repeat 
         ]}],
         "generationConfig": { "responseMimeType": "application/json", "temperature": 0.2 },
     });
-    let text = generate(model, &body).await?;
-    let mut parsed: Parsed =
-        serde_json::from_str(strip_fences(&text)).map_err(|_| "Emery didn't catch that. Try again.".to_string())?;
+    let text = generate_fast(model, &body).await?;
+    let mut parsed: Parsed = serde_json::from_str(strip_fences(&text))
+        .map_err(|_| "Emery didn't catch that. Try again.".to_string())?;
     if !parsed.args.is_object() {
         parsed.args = json!({});
     }
@@ -204,7 +246,7 @@ pub async fn rewrite(model: &str, text: &str, how: &str) -> Result<String, Strin
     let body = json!({
         "contents": [{ "role": "user", "parts": [{ "text": format!(
             "{ask} Keep the same language and the same meaning. Reply with the new text only, \
-no quotes, no explanation.\n\n{text}"
+    no quotes, no explanation.\n\n{text}"
         ) }] }],
         "generationConfig": { "temperature": 0.4 },
     });
@@ -219,23 +261,27 @@ pub async fn quiz(model: &str, material: &str, reader: &str) -> Result<String, S
     let body = json!({
         "contents": [{ "role": "user", "parts": [{ "text": format!(
             "You are a kind senior engineer checking that a student understands the code their AI agent just wrote. \
-From the material below, write exactly 3 multiple-choice questions about UNDERSTANDING: what a piece of code does, \
-why it is needed, what would happen if it were removed or changed. No trivia (no file names, no line numbers). \
-Each question has 4 short options, exactly one correct. Vary which option is correct. \
-Add a one-sentence explanation of the right answer. {reader}\n\
-Reply with JSON only: [{{\"q\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"], \"answer\": 0, \"why\": \"...\"}}]\n\n\
-MATERIAL:\n{material}"
+    From the material below, write exactly 3 multiple-choice questions about UNDERSTANDING: what a piece of code does, \
+    why it is needed, what would happen if it were removed or changed. No trivia (no file names, no line numbers). \
+    Each question has 4 short options, exactly one correct. Vary which option is correct. \
+    Add a one-sentence explanation of the right answer. {reader}\n\
+    Reply with JSON only: [{{\"q\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"], \"answer\": 0, \"why\": \"...\"}}]\n\n\
+    MATERIAL:\n{material}"
         ) }] }],
         "generationConfig": { "responseMimeType": "application/json", "temperature": 0.5 },
     });
     let text = generate(model, &body).await?;
     let cleaned = strip_fences(&text).to_string();
-    let parsed: Value = serde_json::from_str(&cleaned).map_err(|_| "Emery couldn't write the quiz. Try again.".to_string())?;
+    let parsed: Value = serde_json::from_str(&cleaned)
+        .map_err(|_| "Emery couldn't write the quiz. Try again.".to_string())?;
     let ok = parsed.as_array().map(|qs| {
         !qs.is_empty()
             && qs.iter().all(|q| {
                 q.get("q").and_then(Value::as_str).is_some()
-                    && q.get("options").and_then(Value::as_array).map(|o| o.len() >= 2).unwrap_or(false)
+                    && q.get("options")
+                        .and_then(Value::as_array)
+                        .map(|o| o.len() >= 2)
+                        .unwrap_or(false)
                     && q.get("answer").and_then(Value::as_u64).is_some()
             })
     });
@@ -258,14 +304,14 @@ pub async fn dictate(model: &str, audio_b64: String) -> Result<String, String> {
         "contents": [{ "role": "user", "parts": [
             { "inline_data": { "mime_type": "audio/wav", "data": audio_b64 } },
             { "text": "Write down what this person dictates, as clean written text in the language they speak: \
-punctuation and capitals, no filler words (um, uh, euh, like), no false starts, keep their own words. \
-If they end with an instruction about the text itself (make it shorter, more polite, more formal, \
-translate it, make it a list), apply it and leave the instruction out. \
-Reply with the text only. If nothing was said, reply with nothing." },
+    punctuation and capitals, no filler words (um, uh, euh, like), no false starts, keep their own words. \
+    If they end with an instruction about the text itself (make it shorter, more polite, more formal, \
+    translate it, make it a list), apply it and leave the instruction out. \
+    Reply with the text only. If nothing was said, reply with nothing." },
         ]}],
         "generationConfig": { "temperature": 0.2 },
     });
-    let text = generate(model, &body).await?;
+    let text = generate_fast(model, &body).await?;
     if text.is_empty() {
         return Err("Emery didn't hear anything.".into());
     }
@@ -310,8 +356,8 @@ $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)); Set-Clipb
 #[cfg(windows)]
 pub fn press_paste() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-        VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
     };
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -319,7 +365,11 @@ pub fn press_paste() -> bool {
             ki: KEYBDINPUT {
                 wVk: vk,
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    KEYBD_EVENT_FLAGS(0)
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
@@ -360,7 +410,9 @@ fn enc(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             _ => out.push_str(&format!("%{b:02X}")),
         }
     }
@@ -391,12 +443,18 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
             };
             platform::open_url(&url);
         }
-        "web_search" => platform::open_url(&format!("https://www.google.com/search?q={}", enc(arg(args, "query")))),
+        "web_search" => platform::open_url(&format!(
+            "https://www.google.com/search?q={}",
+            enc(arg(args, "query"))
+        )),
         "youtube" => platform::open_url(&format!(
             "https://www.youtube.com/results?search_query={}",
             enc(arg(args, "query"))
         )),
-        "music" => platform::open_url(&format!("https://music.youtube.com/search?q={}", enc(arg(args, "query")))),
+        "music" => platform::open_url(&format!(
+            "https://music.youtube.com/search?q={}",
+            enc(arg(args, "query"))
+        )),
         "whatsapp" => {
             let phone = digits(arg(args, "phone"));
             platform::open_url(&whatsapp_link(&phone, arg(args, "text")));
@@ -405,13 +463,23 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
             let raw = arg(args, "phone");
             let phone = digits(raw);
             if phone.len() < 3 {
-                return Err("Emery needs a number to call. Add it to the contact in Settings.".into());
+                return Err(
+                    "Emery needs a number to call. Add it to the contact in Settings.".into(),
+                );
             }
             // Keep the number as written: "+33…" / "0033…" is international,
             // "06…" is dialled as a local number by the phone.
             let international = raw.starts_with('+') || raw.starts_with("00");
-            let phone = if raw.starts_with("00") { phone[2..].to_string() } else { phone };
-            let number = if international { format!("+{phone}") } else { phone };
+            let phone = if raw.starts_with("00") {
+                phone[2..].to_string()
+            } else {
+                phone
+            };
+            let number = if international {
+                format!("+{phone}")
+            } else {
+                phone
+            };
             // tel: opens Phone Link, which places the call on the paired phone
             // (Android or iPhone).
             platform::open_url(&format!("tel:{number}"));
@@ -419,7 +487,11 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         "email" => {
             let to = arg(args, "to");
             // Only a plain address goes before the "?": nothing that could add headers.
-            let to = if to.contains('@') && !to.contains(['?', '&', ' ', '\n']) { to } else { "" };
+            let to = if to.contains('@') && !to.contains(['?', '&', ' ', '\n']) {
+                to
+            } else {
+                ""
+            };
             platform::open_url(&format!(
                 "mailto:{to}?subject={}&body={}",
                 enc(arg(args, "subject")),
@@ -427,7 +499,8 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
             ));
         }
         "calendar" => {
-            let start = gcal_time(arg(args, "start")).ok_or("Emery couldn't understand the date. Try again with a day and a time.")?;
+            let start = gcal_time(arg(args, "start"))
+                .ok_or("Emery couldn't understand the date. Try again with a day and a time.")?;
             let end = gcal_time(arg(args, "end")).unwrap_or_else(|| start.clone());
             platform::open_url(&format!(
                 "https://calendar.google.com/calendar/render?action=TEMPLATE&text={}&dates={start}/{end}&details={}",
@@ -450,7 +523,12 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
             let mut list: Vec<String> = args
                 .get("apps")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
                 .unwrap_or_default();
             let one = arg(args, "app");
             if !one.is_empty() {
@@ -460,7 +538,8 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
         }
         "find_file" => result.files = find_files(arg(args, "query"), arg(args, "kind")),
         // Handled by the island itself (it knows the last answer, and keeps reminders).
-        "answer" | "send_to_phone" | "reminder" | "focus" | "stop_focus" | "homework" | "write_doc" | "open_notes" | "" => {}
+        "answer" | "send_to_phone" | "reminder" | "focus" | "stop_focus" | "homework"
+        | "write_doc" | "open_notes" | "" => {}
         other => return Err(format!("Emery can't do \"{other}\" yet.")),
     }
     Ok(result)
@@ -475,7 +554,11 @@ fn digits(s: &str) -> String {
 /// otherwise wa.me in the browser.
 fn whatsapp_link(phone: &str, text: &str) -> String {
     if whatsapp_app_installed() {
-        let to = if phone.is_empty() { String::new() } else { format!("phone={phone}&") };
+        let to = if phone.is_empty() {
+            String::new()
+        } else {
+            format!("phone={phone}&")
+        };
         format!("whatsapp://send?{to}text={}", enc(text))
     } else {
         format!("https://wa.me/{phone}?text={}", enc(text))
@@ -507,22 +590,46 @@ const APPS: &[(&[&str], &str, &str)] = &[
     (&["telegram"], "tg:", "https://web.telegram.org"),
     (&["spotify"], "spotify:", "https://open.spotify.com"),
     (&["discord"], "discord:", "https://discord.com/app"),
-    (&["teams", "microsoft teams"], "msteams:", "https://teams.microsoft.com"),
-    (&["outlook", "mail", "email"], "outlookmail:", "https://outlook.live.com/mail"),
+    (
+        &["teams", "microsoft teams"],
+        "msteams:",
+        "https://teams.microsoft.com",
+    ),
+    (
+        &["outlook", "mail", "email"],
+        "outlookmail:",
+        "https://outlook.live.com/mail",
+    ),
     (&["calendar"], "outlookcal:", "https://calendar.google.com"),
     (&["camera"], "microsoft.windows.camera:", ""),
     (&["store", "microsoft store"], "ms-windows-store:", ""),
     (&["settings"], "ms-settings:", ""),
-    (&["word"], "start:winword", "https://www.office.com/launch/word"),
-    (&["excel"], "start:excel", "https://www.office.com/launch/excel"),
-    (&["powerpoint"], "start:powerpnt", "https://www.office.com/launch/powerpoint"),
+    (
+        &["word"],
+        "start:winword",
+        "https://www.office.com/launch/word",
+    ),
+    (
+        &["excel"],
+        "start:excel",
+        "https://www.office.com/launch/excel",
+    ),
+    (
+        &["powerpoint"],
+        "start:powerpnt",
+        "https://www.office.com/launch/powerpoint",
+    ),
     (&["chrome", "google chrome"], "start:chrome", ""),
     (&["edge", "microsoft edge"], "start:msedge", ""),
     (&["firefox"], "start:firefox", ""),
     (&["calculator", "calc"], "start:calc", ""),
     (&["notepad"], "start:notepad", ""),
     (&["paint"], "start:mspaint", ""),
-    (&["files", "explorer", "file explorer"], "start:explorer", ""),
+    (
+        &["files", "explorer", "file explorer"],
+        "start:explorer",
+        "",
+    ),
     (&["terminal", "powershell"], "start:wt", ""),
     (&["vscode", "vs code", "code"], "start:code", ""),
     (&["arduino", "arduino ide"], "start:arduino ide", ""),
@@ -565,7 +672,9 @@ fn has_link_handler(_scheme: &str) -> bool {
 #[cfg(windows)]
 fn is_installed(program: &str) -> bool {
     ["HKLM", "HKCU"].iter().any(|root| {
-        let key = format!("{root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{program}.exe");
+        let key = format!(
+            "{root}\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\{program}.exe"
+        );
         platform::no_console(Command::new("reg").args(["query", &key]))
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -586,7 +695,10 @@ fn is_installed(_program: &str) -> bool {
 fn start_program(name: &str) -> Result<(), String> {
     if name == "code" {
         return match platform::find_on_path("code") {
-            Some(code) => Command::new(code).spawn().map(|_| ()).map_err(|e| e.to_string()),
+            Some(code) => Command::new(code)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| e.to_string()),
             None => Err("VS Code isn't installed.".into()),
         };
     }
@@ -611,7 +723,10 @@ fn open_target(target: &str) -> Result<(), String> {
         platform::open_url(target.trim());
         return Ok(());
     }
-    if let Some((_, how, web)) = APPS.iter().find(|(names, _, _)| names.contains(&name.as_str())) {
+    if let Some((_, how, web)) = APPS
+        .iter()
+        .find(|(names, _, _)| names.contains(&name.as_str()))
+    {
         if let Some(program) = how.strip_prefix("start:") {
             // Office and browsers: the web version when the program isn't installed.
             if !web.is_empty() && !is_installed(program) {
@@ -644,7 +759,9 @@ fn open_target(target: &str) -> Result<(), String> {
         platform::open_url(&format!("https://{name}"));
         return Ok(());
     }
-    Err(format!("Emery doesn't know how to open \"{target}\" yet. Try its website address."))
+    Err(format!(
+        "Emery doesn't know how to open \"{target}\" yet. Try its website address."
+    ))
 }
 
 /// Several at once: "open WhatsApp, Telegram and YouTube".
@@ -672,7 +789,14 @@ fn open_targets(targets: &[String]) -> Result<(), String> {
 fn search_roots() -> Vec<PathBuf> {
     let home = platform::home_dir();
     let mut roots = Vec::new();
-    for name in ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music"] {
+    for name in [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Pictures",
+        "Videos",
+        "Music",
+    ] {
         for base in [home.clone(), home.join("OneDrive")] {
             let p = base.join(name);
             if p.is_dir() {
@@ -697,7 +821,16 @@ fn kind_matches(kind: &str, ext: &str) -> bool {
     list.contains(&ext)
 }
 
-const SKIP_DIRS: &[&str] = &["node_modules", ".git", "target", "AppData", "$RECYCLE.BIN", ".cache", "venv", ".venv"];
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    "target",
+    "AppData",
+    "$RECYCLE.BIN",
+    ".cache",
+    "venv",
+    ".venv",
+];
 
 /// File names containing every word of `query`, newest first. Bounded: five
 /// levels deep and 40 000 entries, so a huge Downloads folder can't stall Emery.
@@ -712,7 +845,9 @@ pub fn find_files(query: &str, kind: &str) -> Vec<FoundFile> {
     let mut budget = 40_000usize;
     let mut stack: Vec<(PathBuf, usize)> = search_roots().into_iter().map(|p| (p, 0)).collect();
     while let Some((dir, depth)) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             if budget == 0 {
                 break;
@@ -731,11 +866,18 @@ pub fn find_files(query: &str, kind: &str) -> Vec<FoundFile> {
                 continue;
             }
             let lower = name.to_lowercase();
-            let ext = Path::new(&lower).extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
+            let ext = Path::new(&lower)
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or("")
+                .to_string();
             if !kind_matches(kind, &ext) || !words.iter().all(|w| lower.contains(w.as_str())) {
                 continue;
             }
-            let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+            let modified = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(SystemTime::UNIX_EPOCH);
             hits.push((modified, path));
         }
     }
@@ -743,8 +885,14 @@ pub fn find_files(query: &str, kind: &str) -> Vec<FoundFile> {
     hits.into_iter()
         .take(5)
         .map(|(_, p)| FoundFile {
-            name: p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-            folder: p.parent().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
+            name: p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            folder: p
+                .parent()
+                .map(|f| f.to_string_lossy().to_string())
+                .unwrap_or_default(),
             path: p.to_string_lossy().to_string(),
         })
         .collect()
@@ -754,9 +902,9 @@ pub fn find_files(query: &str, kind: &str) -> Vec<FoundFile> {
 /// video and audio. Anything else (programs, shortcuts, scripts…) is shown in
 /// its folder instead, never run.
 const OPENABLE: &[&str] = &[
-    "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "xls",
-    "xlsx", "csv", "ods", "ppt", "pptx", "odp", "key", "mp4", "mov", "mkv", "avi", "webm", "mp3", "wav", "m4a",
-    "ogg", "flac",
+    "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "png", "jpg", "jpeg", "gif", "webp", "heic",
+    "bmp", "xls", "xlsx", "csv", "ods", "ppt", "pptx", "odp", "key", "mp4", "mov", "mkv", "avi",
+    "webm", "mp3", "wav", "m4a", "ogg", "flac",
 ];
 
 /// Selects the file in Explorer. Explorer reads its command line its own way,
@@ -765,7 +913,9 @@ fn reveal_path(p: &Path) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        let _ = Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
+        let _ = Command::new("explorer.exe")
+            .raw_arg(format!("/select,\"{}\"", p.display()))
+            .spawn();
     }
     #[cfg(not(windows))]
     {
@@ -782,7 +932,11 @@ pub fn open_file(path: &str, reveal: bool) -> Result<(), String> {
     if !p.is_absolute() || !p.starts_with(&home) || !p.is_file() {
         return Err("Emery can only open files in your own folders.".into());
     }
-    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
     if reveal || !OPENABLE.contains(&ext.as_str()) {
         reveal_path(p);
         return Ok(());
