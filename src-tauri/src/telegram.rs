@@ -467,6 +467,22 @@ async fn on_button(app: &AppHandle, token: &str, chat: i64, cq: &Value) {
         return;
     }
     let data = cq.get("data").and_then(Value::as_str).unwrap_or_default();
+    // A button of the phone Builder ("b:…"): the island decides what it means.
+    if let Some(choice) = data.strip_prefix("b:") {
+        let _ = api(token, "answerCallbackQuery", &json!({ "callback_query_id": cq_id, "text": "✓" }), 10).await;
+        // Take the buttons away so a second tap can't answer twice.
+        if let Some(id) = cq.get("message").and_then(|m| m.get("message_id")).and_then(Value::as_i64) {
+            let _ = api(
+                token,
+                "editMessageReplyMarkup",
+                &json!({ "chat_id": chat, "message_id": id, "reply_markup": { "inline_keyboard": [] } }),
+                10,
+            )
+            .await;
+        }
+        let _ = app.emit_to(WINDOW_LABEL, "telegram-button", json!({ "data": choice }));
+        return;
+    }
     let (word, request_id) = match data.split_once(':') {
         Some(("a", id)) => ("allow", id),
         Some(("d", id)) => ("deny", id),
@@ -500,4 +516,131 @@ async fn on_button(app: &AppHandle, token: &str, chat: i64, cq: &Value) {
         10,
     )
     .await;
+}
+
+// ── Rich messages for the phone Builder ─────────────────────────────────────
+
+#[derive(serde::Deserialize)]
+pub struct Button {
+    pub text: String,
+    /// Sent back as "b:<data>" when tapped (at most 60 characters).
+    pub data: String,
+}
+
+fn your_chat(app: &AppHandle) -> Result<(String, i64), String> {
+    let token = token().ok_or("Save the bot token first.")?;
+    let chat: i64 = app
+        .state::<Shared>()
+        .settings
+        .lock()
+        .unwrap()
+        .telegram_chat_id
+        .trim()
+        .parse()
+        .map_err(|_| "Find your chat first (Settings → Telegram).".to_string())?;
+    Ok((token, chat))
+}
+
+/// A message with tap-to-answer buttons under it.
+pub async fn send_buttons(app: &AppHandle, text: &str, rows: Vec<Vec<Button>>) -> Result<(), String> {
+    let (token, chat) = your_chat(app)?;
+    let keyboard: Vec<Vec<Value>> = rows
+        .into_iter()
+        .map(|row| {
+            row.into_iter()
+                .map(|b| {
+                    let data: String = format!("b:{}", b.data).chars().take(64).collect();
+                    json!({ "text": b.text, "callback_data": data })
+                })
+                .collect()
+        })
+        .collect();
+    let text: String = text.chars().take(3900).collect();
+    api(&token, "sendMessage", &json!({ "chat_id": chat, "text": text, "reply_markup": { "inline_keyboard": keyboard } }), 15)
+        .await
+        .map(|_| ())
+}
+
+/// A native Telegram quiz (tap an answer, see right or wrong and why).
+pub async fn send_quiz(app: &AppHandle, question: &str, options: Vec<String>, correct: usize, explanation: &str) -> Result<(), String> {
+    let (token, chat) = your_chat(app)?;
+    let options: Vec<String> = options.into_iter().take(10).map(|o| o.chars().take(100).collect()).collect();
+    if options.len() < 2 || correct >= options.len() {
+        return Err("A quiz needs at least two answers.".into());
+    }
+    let body = json!({
+        "chat_id": chat,
+        "question": question.chars().take(300).collect::<String>(),
+        "options": options.iter().map(|o| json!({ "text": o })).collect::<Vec<_>>(),
+        "type": "quiz",
+        "correct_option_id": correct,
+        "explanation": explanation.chars().take(200).collect::<String>(),
+        "is_anonymous": false,
+    });
+    api(&token, "sendPoll", &body, 15).await.map(|_| ())
+}
+
+/// A picture or a file, uploaded as multipart/form-data. `field` is "photo" or "document".
+pub async fn send_file(app: &AppHandle, method: &str, field: &str, name: &str, mime: &str, bytes: Vec<u8>, caption: &str) -> Result<(), String> {
+    let (token, chat) = your_chat(app)?;
+    if bytes.len() > 10 * 1024 * 1024 {
+        return Err("That file is too big to send.".into());
+    }
+    let body = multipart(chat, field, name, mime, &bytes, caption);
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.without_url().to_string())?;
+    let response = client
+        .post(format!("https://api.telegram.org/bot{token}/{method}"))
+        .header("content-type", format!("multipart/form-data; boundary={BOUNDARY}"))
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| format!("network error: {}", e.without_url()))?;
+    let value: Value = response.json().await.map_err(|e| e.without_url().to_string())?;
+    if value.get("ok").and_then(Value::as_bool) == Some(true) {
+        Ok(())
+    } else {
+        Err(value.get("description").and_then(Value::as_str).unwrap_or("unknown error").to_string())
+    }
+}
+
+const BOUNDARY: &str = "----EmeryBoundary7MA4YWxkTrZu0gW";
+
+/// The form body by hand: chat_id, caption and one file. (No extra crate needed.)
+fn multipart(chat: i64, field: &str, name: &str, mime: &str, bytes: &[u8], caption: &str) -> Vec<u8> {
+    // Only a plain file name of our own in the header.
+    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')).take(60).collect();
+    let safe = if safe.is_empty() { "file".to_string() } else { safe };
+    let caption: String = caption.chars().take(1000).collect();
+    let mut out = Vec::with_capacity(bytes.len() + 600);
+    let text_part = |out: &mut Vec<u8>, key: &str, value: &str| {
+        out.extend_from_slice(format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n").as_bytes());
+    };
+    text_part(&mut out, "chat_id", &chat.to_string());
+    if !caption.is_empty() {
+        text_part(&mut out, "caption", &caption);
+    }
+    out.extend_from_slice(
+        format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"{safe}\"\r\nContent-Type: {mime}\r\n\r\n").as_bytes(),
+    );
+    out.extend_from_slice(bytes);
+    out.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multipart_body_is_well_formed() {
+        let body = multipart(42, "document", "my sketch?.ino", "text/plain", b"void setup(){}", "Your code");
+        let text = String::from_utf8(body).unwrap();
+        assert!(text.contains("name=\"chat_id\"\r\n\r\n42\r\n"));
+        assert!(text.contains("filename=\"mysketch.ino\""));
+        assert!(text.contains("void setup(){}"));
+        assert!(text.ends_with(&format!("--{BOUNDARY}--\r\n")));
+    }
 }

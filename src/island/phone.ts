@@ -13,6 +13,8 @@ import { t, tMaybe, promptLanguage } from "../core/i18n";
 import { forReader } from "../core/level";
 import { checkPromise, reminderTime, splitLetter } from "./everyday";
 import { agentNameById } from "../core/agents";
+import { builderOnText, registerPhoneBuilder } from "./phoneBuilder";
+import { projectNotes } from "../core/memory";
 
 /** The deadline of the last letter explained on the phone, for "remind". */
 let lastDeadline: { at: string; what: string } | null = null;
@@ -101,6 +103,8 @@ async function handle(
   forwarded = false,
 ): Promise<string> {
   if (file) return handleFile(file, text, forwarded);
+  // "I want to build …": the Builder on the phone (it answers by itself).
+  if (!forwarded && !replyTo && (await builderOnText(text))) return "";
   // "remind": the deadline of the letter just explained.
   if (REMIND.test(text) && lastDeadline) {
     await Bridge.reminderAdd(lastDeadline.what, new Date(lastDeadline.at).getTime());
@@ -136,7 +140,8 @@ async function handle(
     return answerWhatsapp(who, incoming, named[2].trim());
   }
   const lower = text.trim().toLowerCase();
-  if (["/start", "/help", "help", "aide", "ayuda", "ajuda"].includes(lower)) return `${t("phone.help")}\n${t("phone.helpMore")}`;
+  if (["/start", "/help", "help", "aide", "ayuda", "ajuda"].includes(lower)) return `${t("phone.help")}\n${t("phone.helpMore")}\n${t("pb.helpLine")}`;
+  if (["/projects", "projects", "projets", "proyectos", "projetos", "مشاريعي", "where am i", "où j'en suis"].includes(lower)) return projectsText();
   if (["/status", "status", "statut", "estado"].includes(lower)) return statusText();
   if (lower === "/new") {
     await Bridge.telegramAsk("", true);
@@ -155,7 +160,18 @@ async function handle(
   );
 }
 
+/** "projects" from the phone: the project notebook, where each one stopped. */
+function projectsText(): string {
+  const notes = projectNotes().slice(0, 5);
+  if (notes.length === 0) return t("nb.none");
+  return [
+    t("nb.title"),
+    ...notes.map((n) => `📁 ${n.name}\n${t("nb.stopped")}: ${n.stopped || "…"}${n.next ? `\n${t("nb.nextLabel")}: ${n.next}` : ""}`),
+  ].join("\n\n");
+}
+
 export function registerPhone() {
+  registerPhoneBuilder();
   void onEvent<{
     text: string;
     replyTo?: { from: string; text: string } | null;

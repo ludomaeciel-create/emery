@@ -132,6 +132,14 @@ export const Bridge = {
   telegramReply: (text: string) => callOrThrow<void>("telegram_reply", { text }),
   /** A question from the phone, with its own conversation. */
   telegramAsk: (query: string, reset: boolean) => callOrThrow<string>("telegram_ask", { query, reset }),
+  /** Phone Builder: rich messages in your own Telegram chat. */
+  telegramButtons: (text: string, rows: { text: string; data: string }[][]) =>
+    callOrThrow<void>("telegram_buttons", { text, rows }),
+  telegramPhoto: (png: number[], caption: string) => callOrThrow<void>("telegram_photo", { png, caption }),
+  telegramDocument: (name: string, text: string, caption: string) =>
+    callOrThrow<void>("telegram_document", { name, text, caption }),
+  telegramQuiz: (question: string, options: string[], correct: number, explanation: string) =>
+    callOrThrow<void>("telegram_quiz", { question, options, correct, explanation }),
   /** Allow / Deny buttons on the phone for this request. */
   telegramApproval: (requestId: string, text: string) =>
     call<void>("telegram_approval", { requestId, text }),

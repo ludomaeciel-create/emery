@@ -605,6 +605,30 @@ async fn quiz_make(shared: State<'_, Shared>, material: String, reader: String) 
     voice::quiz(&model, &material, &reader).await
 }
 
+/// Phone Builder: a message with buttons in your Telegram chat.
+#[tauri::command]
+async fn telegram_buttons(app: AppHandle, text: String, rows: Vec<Vec<telegram::Button>>) -> Result<(), String> {
+    telegram::send_buttons(&app, &text, rows).await
+}
+
+/// Phone Builder: the wiring picture (PNG bytes) in your Telegram chat.
+#[tauri::command]
+async fn telegram_photo(app: AppHandle, png: Vec<u8>, caption: String) -> Result<(), String> {
+    telegram::send_file(&app, "sendPhoto", "photo", "wiring.png", "image/png", png, &caption).await
+}
+
+/// Phone Builder: a text file (the Arduino sketch, a simulator file) in your Telegram chat.
+#[tauri::command]
+async fn telegram_document(app: AppHandle, name: String, text: String, caption: String) -> Result<(), String> {
+    telegram::send_file(&app, "sendDocument", "document", &name, "text/plain", text.into_bytes(), &caption).await
+}
+
+/// Phone Builder: a native Telegram quiz question.
+#[tauri::command]
+async fn telegram_quiz(app: AppHandle, question: String, options: Vec<String>, correct: usize, explanation: String) -> Result<(), String> {
+    telegram::send_quiz(&app, &question, options, correct, &explanation).await
+}
+
 /// A small JSON job for the island (project notebook, "Your turn" exercises):
 /// the fast model first, the backup AI when Gemini's free limit is used up.
 #[tauri::command]
@@ -996,6 +1020,10 @@ pub fn run() {
             docs_reveal,
             quiz_make,
             ai_json,
+            telegram_buttons,
+            telegram_photo,
+            telegram_document,
+            telegram_quiz,
             backup_ai_ready,
             messages_access,
             message_reply,

@@ -279,6 +279,17 @@ you send through Emery.
 - [ ] 17.8 Settings → AI chat → paste a free **Groq** key (console.groq.com/keys). The dot turns green.
 - [ ] 17.9 When Gemini's free limit is reached, the chat still answers, with the note "Gemini's free limit is used up, so Emery's backup AI answered." This can only be tested on a day the free limit really runs out.
 
+## 18. Build from the phone (new)
+
+Telegram must be set up (section 4). Try **different** projects, not only the trash bin.
+- [ ] 18.1 On your phone, write to your Emery bot: *"I want to build a plant that tells me when it needs water"*. Emery answers with buttons: board → budget → level → parts you have (type them or tap Skip).
+- [ ] 18.2 After about 20 seconds you get: the project name and idea, the parts with ✅ have / 🛒 to buy and rough prices, the **wiring picture**, the list of connections, the **code as a .ino file**, the safety points, and "Also saved on your PC".
+- [ ] 18.3 Tap **📖 Step by step**, **✍️ Quiz me** (real Telegram quiz questions you can tap), **🧪 Test it before buying** (a BenchTwin file plus how to open it).
+- [ ] 18.4 Tap **🔁 I'm missing parts**, type *"no buzzer"*: Emery re-plans with what you have.
+- [ ] 18.5 Try two more: *"Je veux construire une alarme pour ma porte"* and *"I want to build a robot car I control with my phone"*. Each gets its own plan.
+- [ ] 18.6 *"I want to build a website"* → tap **🙅 Not electronics** → a normal answer.
+- [ ] 18.7 Write *"projects"*: the project notebook, where each coding project stopped.
+
 ## Still to build before launch
 - [ ] Installer, auto-update and welcome screen (next)
 - [ ] Voice auto-stop
