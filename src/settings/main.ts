@@ -333,7 +333,7 @@ function keyRow(opts: { key: string; label: string; placeholder: string; hasKey:
   };
 }
 
-function apiSection(hasGemini: boolean, hasClaude: boolean, hasOpenAi: boolean): HTMLElement {
+function apiSection(hasGemini: boolean, hasClaude: boolean, hasOpenAi: boolean, hasGroq: boolean): HTMLElement {
   const provider = h("select", {}) as HTMLSelectElement;
   provider.append(
     h("option", { value: "gemini", text: t("s.geminiFree") }),
@@ -343,6 +343,7 @@ function apiSection(hasGemini: boolean, hasClaude: boolean, hasOpenAi: boolean):
   provider.value = settings.chatProvider ?? "gemini";
 
   const gemini = keyRow({ key: "gemini-api-key", label: t("s.geminiKey"), placeholder: "AIza...", hasKey: hasGemini });
+  const groq = keyRow({ key: "groq-api-key", label: t("s.groqKey"), placeholder: "gsk_...", hasKey: hasGroq });
   const geminiModel = h("input", {
     type: "text",
     value: settings.geminiModel ?? "gemini-flash-latest",
@@ -364,6 +365,10 @@ function apiSection(hasGemini: boolean, hasClaude: boolean, hasOpenAi: boolean):
     gemini.row,
     h("div", { class: "row" }, h("label", { text: t("s.geminiModel") }), geminiModel),
     gemini.feedback,
+    // The free backup: answers when Gemini's free limit is used up.
+    h("div", { class: "hint", text: t("s.groqHint") }),
+    groq.row,
+    groq.feedback,
   );
 
   const claude = keyRow({ key: "anthropic-api-key", label: t("s.claudeKey"), placeholder: "sk-ant-...", hasKey: hasClaude });
@@ -1337,6 +1342,7 @@ async function main() {
   const hasGemini = (await Bridge.secretPresent("gemini-api-key")) ?? false;
   const hasTelegram = (await Bridge.secretPresent("telegram-token")) ?? false;
   const hasOpenAi = (await Bridge.secretPresent("openai-api-key")) ?? false;
+  const hasGroq = (await Bridge.secretPresent("groq-api-key")) ?? false;
   const hasMailPassword = (await Bridge.secretPresent("email-app-password")) ?? false;
 
   const keys = [
@@ -1358,7 +1364,7 @@ async function main() {
     journalSection(),
     arduinoSection(),
     wardrobeSection(),
-    apiSection(hasGemini, hasClaude, hasOpenAi),
+    apiSection(hasGemini, hasClaude, hasOpenAi, hasGroq),
     contactsSection(),
     everydaySection(),
     memorySection(),

@@ -907,10 +907,10 @@ export class Island {
       if (on) view.sync();
     }
 
-    // The chat and the history (its search box) are the only views with a
-    // text field, so they are the only times the island takes keyboard focus.
+    // The chat, the history (its search box) and "Your turn" (its code box) are
+    // the only views with a text field: the only times the island takes the keyboard.
     if (this.lastSyncedView !== State.view) {
-      const typing = (v: string | null) => v === "prompt" || v === "history";
+      const typing = (v: string | null) => v === "prompt" || v === "history" || v === "tryit";
       const wasTyping = typing(this.lastSyncedView);
       this.lastSyncedView = State.view;
       if (typing(State.view)) {

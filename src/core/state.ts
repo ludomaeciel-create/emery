@@ -321,6 +321,8 @@ class AppState {
   lastCwd = "";
   /** The quiz on screen. */
   quiz: import("../island/coach").QuizState | null = null;
+  /** "✍️ Your turn" exercise on screen. */
+  tryit: import("../island/coach").TryState | null = null;
   /** The agent the stuck card is about. */
   stuck: import("../island/coach").StuckInfo | null = null;
   /** Which pill each agent session belongs to. */

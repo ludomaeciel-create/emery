@@ -182,6 +182,9 @@ export const Bridge = {
   journalWrite: (text: string) => callOrThrow<void>("journal_write", { text }),
   /** Three questions (JSON text) on what the agent built. */
   quizMake: (material: string, reader: string) => callOrThrow<string>("quiz_make", { material, reader }),
+  /** A small JSON job (fast model, backup AI when Gemini's limit is used up). */
+  aiJson: (prompt: string) => callOrThrow<string>("ai_json", { prompt }),
+  backupAiReady: () => call<boolean>("backup_ai_ready"),
   snapshotPatch: (cwd: string, id: string) => callOrThrow<string>("snapshot_patch", { cwd, id }),
   snapshotList: () =>
     call<{ id: string; cwd: string; project: string; label: string; atMs: number }[]>("snapshot_list"),

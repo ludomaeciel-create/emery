@@ -10,6 +10,7 @@ pub const KNOWN_KEYS: &[&str] = &[
     "anthropic-api-key",
     "gemini-api-key",
     "openai-api-key",
+    "groq-api-key",
     "telegram-token",
     "email-app-password",
     "n8n-url",

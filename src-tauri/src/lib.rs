@@ -9,6 +9,7 @@ mod files;
 mod focus;
 mod fix;
 mod gemini;
+mod groq;
 mod gemini_hooks;
 mod agent_hooks;
 mod guard;
@@ -354,7 +355,7 @@ async fn telegram_ask(
     } else {
         gemini::send(&chats.gemini, &gemini_model, query, None).await
     }?;
-    Ok(reply.text)
+    Ok(groq::strip_marker(&reply.text))
 }
 
 /// The conversation held with you over Telegram.
@@ -602,6 +603,27 @@ fn docs_reveal() {
 async fn quiz_make(shared: State<'_, Shared>, material: String, reader: String) -> Result<String, String> {
     let model = shared.settings.lock().unwrap().gemini_model.clone();
     voice::quiz(&model, &material, &reader).await
+}
+
+/// A small JSON job for the island (project notebook, "Your turn" exercises):
+/// the fast model first, the backup AI when Gemini's free limit is used up.
+#[tauri::command]
+async fn ai_json(shared: State<'_, Shared>, prompt: String) -> Result<String, String> {
+    if prompt.len() > 60_000 {
+        return Err("Too much to send.".into());
+    }
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    let body = serde_json::json!({
+        "contents": [{ "role": "user", "parts": [{ "text": prompt }] }],
+        "generationConfig": { "responseMimeType": "application/json", "temperature": 0.3 },
+    });
+    voice::generate_fast(&model, &body).await
+}
+
+/// Whether the free backup AI (Groq) is set up.
+#[tauri::command]
+fn backup_ai_ready() -> bool {
+    groq::available()
 }
 
 /// The agent's last changes as a diff, for "What just happened?".
@@ -973,6 +995,8 @@ pub fn run() {
             docs_open_notes,
             docs_reveal,
             quiz_make,
+            ai_json,
+            backup_ai_ready,
             messages_access,
             message_reply,
             email_ready,

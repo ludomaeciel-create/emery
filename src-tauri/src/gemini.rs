@@ -127,6 +127,21 @@ pub async fn send(
         ));
         attempt = call(&key, LITE_MODEL, &plain).await;
     }
+    // Still out of free requests: the backup AI answers instead of stopping.
+    if matches!(&attempt, Err(e) if e.starts_with(LIMIT_MESSAGE)) && crate::groq::available() {
+        let messages = crate::groq::messages_from_gemini(Some(SYSTEM_PROMPT), &contents);
+        match crate::groq::ask(&messages, false).await {
+            Ok(text) => {
+                crate::log::line("gemini: limit reached, answered by Groq");
+                chat.contents
+                    .lock()
+                    .unwrap()
+                    .push(json!({ "role": "model", "parts": [{ "text": text.clone() }] }));
+                return Ok(ChatReply { text: format!("{text}\n\n{}", crate::groq::MARKER) });
+            }
+            Err(e) => crate::log::line(format!("groq backup failed: {e}")),
+        }
+    }
     let response = match attempt {
         Ok(v) => v,
         Err(err) => {

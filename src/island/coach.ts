@@ -19,11 +19,15 @@ import { askFresh, setMapHandler } from "../views/chat";
 import * as journal from "../core/journal";
 import type { Island } from "./island";
 import { rememberWork } from "../core/memory";
+import * as notebook from "./notebook";
+import { pickExercise, sameCode } from "./exercise";
 
 interface Turn {
   agentId: string;
   agent: string;
   project: string;
+  /** The folder the agent works in (for the project notebook). */
+  cwd: string;
   prompt: string;
   steps: string[];
   failures: { step: string; error: string; sig: string; journalId: string; after: string[] }[];
@@ -55,6 +59,7 @@ const MANY_FAILURES = 6;
 
 export function setCoachIsland(i: Island) {
   island = i;
+  notebook.setNotebookIsland(i);
   setMapHandler(() => void explainProject());
 }
 
@@ -76,10 +81,14 @@ function describe(tool: string, input: Record<string, unknown>): string {
   return what ? `${tool}: ${what.slice(0, 200)}` : tool;
 }
 
-export function onPrompt(session: string, agentId: string, agent: string, project: string, prompt: string) {
+export function onPrompt(session: string, agentId: string, agent: string, project: string, prompt: string, cwd = "") {
   if (!session) return;
+  const folder = cwd || turns.get(session)?.cwd || State.lastCwd || "";
+  // Back on a project after a while: where you stopped, what's next.
+  // Only for a request we saw arrive (hooks pass the folder), not a turn picked up midway.
+  if (prompt.trim() && cwd) notebook.onSessionPrompt(session, folder);
   turns.set(session, {
-    agentId, agent, project, prompt: prompt.slice(0, 800), steps: [], failures: [],
+    agentId, agent, project, cwd: folder, prompt: prompt.slice(0, 800), steps: [], failures: [],
     commands: {}, errors: {}, warned: false, finished: false,
   });
   // Keep only the recent sessions.
@@ -154,6 +163,8 @@ export function onStop(session: string) {
       steps: turn.steps,
       problems: turn.failures.length,
     });
+    // The project notebook: this folder's page, followed across days.
+    notebook.afterTurn(turn.cwd || State.lastCwd || "", turn.project, turn.prompt, turn.steps, turn.failures.map((f) => `${f.step}: ${firstLine(f.error)}`));
   }
   turn.finished = true;
   // Errors the agent got past: remember how, for next time.
@@ -342,6 +353,153 @@ export function quizNext() {
     quiz.onDone?.(quiz.results ?? []);
     Sound.play(quiz.score === quiz.questions.length ? "love" : "finish");
   }
+  State.notify();
+}
+
+// ── Your turn: the agent built it, now the student writes a piece ──────────────
+
+export interface TryState {
+  project: string;
+  file: string;
+  before: string;
+  answer: string;
+  after: string;
+  hint: string;
+  showHint: boolean;
+  showAnswer: boolean;
+  result: "" | "checking" | "right" | "close" | "wrong";
+  feedback: string;
+  /** Which exercise of this diff ("Another one" moves on). */
+  skip: number;
+  /** Counted in the learning journal already. */
+  scored: boolean;
+  diff: string;
+}
+
+/** A first hint that needs no AI: how the hidden code starts. */
+function offlineHint(answer: string): string {
+  const first = answer.split(/\r?\n/).find((l) => l.trim())?.trim() ?? "";
+  const lines = answer.split(/\r?\n/).filter((l) => l.trim()).length;
+  return t("try.startsWith", { start: first.slice(0, Math.min(14, Math.ceil(first.length / 3))), lines });
+}
+
+function setExercise(project: string, diff: string, skip: number): boolean {
+  const ex = pickExercise(diff, skip);
+  if (!ex) return false;
+  State.tryit = { project, ...ex, hint: offlineHint(ex.answer), showHint: false, showAnswer: false, result: "", feedback: "", skip, scored: false, diff };
+  void betterHint();
+  return true;
+}
+
+/** A real hint from the AI (what the hidden lines must do), when there is one. */
+async function betterHint() {
+  const ex = State.tryit;
+  if (!ex) return;
+  const prompt =
+    `A student is practising on code their coding agent just wrote, in ${ex.file}. These lines are hidden:\n${ex.answer}\n` +
+    `Code above the gap:\n${ex.before}\nCode below the gap:\n${ex.after}\n` +
+    'Reply with JSON only: {"hint": "one or two sentences saying what the hidden lines must do and which tool or function helps, without giving the code"}. ' +
+    forReader();
+  try {
+    const raw = await Bridge.aiJson(prompt);
+    const hint = (JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { hint?: string }).hint?.trim();
+    if (hint && State.tryit === ex) {
+      ex.hint = hint;
+      State.notify();
+    }
+  } catch {
+    /* the offline hint stays */
+  }
+}
+
+/** "✍️ Your turn" on the finished card. */
+export async function tryTurn(agentId: string | undefined) {
+  if (!island) return;
+  const entries = [...turns.entries()].filter(([, tn]) => !agentId || tn.agentId === agentId);
+  const [session, turn] = entries.at(-1) ?? [];
+  if (!turn || !session) return;
+  const changes = State.lastChanges;
+  const diff =
+    changes && changes.session === session ? ((await Bridge.snapshotPatch(changes.cwd, changes.snapshot).catch(() => "")) ?? "") : "";
+  if (!diff || !setExercise(turn.project, diff, 0)) {
+    State.noteMessage = t("try.noCode");
+    State.noteSticky = false;
+    island.alert("note");
+    Sound.play("blip");
+    State.notify();
+    return;
+  }
+  State.isPinned = true;
+  island.alert("tryit");
+  Sound.play("question");
+  State.notify();
+}
+
+function score(right: boolean) {
+  const ex = State.tryit;
+  if (!ex || ex.scored) return;
+  ex.scored = true;
+  journal.recordQuiz(ex.project, right ? 1 : 0, 1);
+}
+
+/** "Check": the same code passes at once; anything else is judged by the AI. */
+export async function tryCheck(attempt: string) {
+  const ex = State.tryit;
+  if (!ex || !attempt.trim() || ex.result === "checking") return;
+  if (sameCode(attempt, ex.answer)) {
+    ex.result = "right";
+    ex.feedback = "";
+    score(true);
+    Sound.play("proud");
+    State.notify();
+    return;
+  }
+  ex.result = "checking";
+  State.notify();
+  const prompt =
+    `A student is practising on code their coding agent wrote, in ${ex.file}.\nCode above the gap:\n${ex.before}\n` +
+    `The agent's lines for the gap:\n${ex.answer}\nCode below the gap:\n${ex.after}\n` +
+    `The student wrote for the gap:\n${attempt.slice(0, 3000)}\n` +
+    'Judge whether the student\'s lines would work in that place. Reply with JSON only: {"verdict": "right" | "close" | "wrong", ' +
+    '"feedback": "one or two encouraging sentences: what is good, and the one thing to fix if any, without writing the full answer"}. ' +
+    '"right" = works the same (different style or names are fine), "close" = small mistake (typo, missing bracket), "wrong" = does something else. ' +
+    forReader();
+  try {
+    const raw = await Bridge.aiJson(prompt);
+    const v = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { verdict?: string; feedback?: string };
+    if (State.tryit !== ex) return;
+    ex.result = v.verdict === "right" ? "right" : v.verdict === "close" ? "close" : "wrong";
+    ex.feedback = (v.feedback ?? "").trim();
+    if (ex.result === "right") score(true);
+    Sound.play(ex.result === "right" ? "proud" : "blip");
+  } catch {
+    // No AI to judge: it isn't the same code, so show how it differs.
+    if (State.tryit !== ex) return;
+    ex.result = "wrong";
+    ex.feedback = t("try.offline");
+    Sound.play("blip");
+  }
+  State.notify();
+}
+
+export function tryShowHint() {
+  if (!State.tryit) return;
+  State.tryit.showHint = true;
+  State.notify();
+}
+
+export function tryShowAnswer() {
+  if (!State.tryit) return;
+  State.tryit.showAnswer = true;
+  score(false);
+  State.notify();
+}
+
+/** "Another one": the next piece of the same changes. */
+export function tryAnother() {
+  const ex = State.tryit;
+  if (!ex) return;
+  setExercise(ex.project, ex.diff, ex.skip + 1);
   State.notify();
 }
 

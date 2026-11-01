@@ -313,7 +313,7 @@ function handleHook(island: Island, payload: HookPayload) {
       State.updateTask(agentId, "thinking");
       // The field is `prompt`; reading `message` meant this step was always blank.
       const asked = payload.prompt ?? payload.message;
-      coach.onPrompt(payload.session_id ?? "", agentId, agentLabel(validAgent), projectName, asked ?? "");
+      coach.onPrompt(payload.session_id ?? "", agentId, agentLabel(validAgent), projectName, asked ?? "", cwd);
       coach.checkPrompt(payload.session_id ?? "", agentLabel(validAgent), asked ?? "");
       if (asked) State.appendStep(agentId, asked.slice(0, 60));
       surface("overview", false);

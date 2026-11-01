@@ -262,6 +262,23 @@ you send through Emery.
 
 ---
 
+## 17. Emery follows your project, Your turn, backup AI (new)
+
+**Project notebook**
+- [ ] 17.1 In the **Emery Demo** folder, ask Claude Code to build something (the quiz game prompt works). When it finishes, wait **3 minutes**, then open Emery's chat and tap **🕘**. At the top, **Your projects** lists the folder; tap it to see **Where you stopped** and **Next step**.
+- [ ] 17.2 Tap **Copy for my agent**, then paste into Claude Code: the agent first says where the project stands.
+- [ ] 17.3 Tap **Where am I?**: Emery explains the project's state and what to do next.
+- [ ] 17.4 Welcome back: come back to the same folder **more than 2 hours later** and send the agent a request. Emery shows "Welcome back to … Last time … Next step …".
+
+**Your turn**
+- [ ] 17.5 When the agent finishes a turn that changed code, the green card shows **✍️ Your turn**. Tap it: some lines of the agent's code are hidden.
+- [ ] 17.6 Type the missing lines and press **Check** (or Ctrl+Enter). Exactly the same code passes at once; a different but working version passes after the AI checks it.
+- [ ] 17.7 **Hint** shows what the lines must do (without the code). **Show the answer** shows the agent's lines. **Another one** hides a different piece.
+
+**Backup AI (never stops)**
+- [ ] 17.8 Settings → AI chat → paste a free **Groq** key (console.groq.com/keys). The dot turns green.
+- [ ] 17.9 When Gemini's free limit is reached, the chat still answers, with the note "Gemini's free limit is used up, so Emery's backup AI answered." This can only be tested on a day the free limit really runs out.
+
 ## Still to build before launch
 - [ ] Installer, auto-update and welcome screen (next)
 - [ ] Voice auto-stop

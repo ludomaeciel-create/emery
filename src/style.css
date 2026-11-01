@@ -1998,3 +1998,150 @@ input[type="range"]::-webkit-slider-thumb {
   font-size: 10.5px;
   color: #8e939c;
 }
+
+/* ── Project notebook page (in the 🕘 memory list) ───────────────────────── */
+
+.nb-page {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 2px 0 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.3);
+}
+
+.nb-label {
+  font: 600 10px var(--font);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #a5b4fc;
+}
+
+.nb-text {
+  font: 400 12px/1.4 var(--font);
+  color: var(--ink);
+  unicode-bidi: plaintext;
+}
+
+.nb-meta {
+  font-size: 10.5px;
+  color: #8e939c;
+}
+
+.nb-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.nb-actions .btn {
+  font-size: 11.5px;
+  padding: 4px 10px;
+}
+
+/* ── Your turn (write a piece of the agent's code) ───────────────────────── */
+
+.try-body {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 14px 18px 12px 84px;
+  overflow-y: auto;
+}
+
+.try-title {
+  font-size: 13.5px;
+}
+
+.try-intro {
+  font-size: 11.5px;
+}
+
+.try-snippet {
+  position: relative;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.32);
+  padding: 6px 8px;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.try-code {
+  margin: 0;
+  font: 400 11px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+  color: #d6d9e0;
+  white-space: pre;
+  direction: ltr;
+  text-align: left;
+}
+
+.try-gap {
+  margin: 3px 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px dashed rgba(165, 169, 255, 0.7);
+  background: rgba(99, 102, 241, 0.18);
+  font: 500 11px var(--font);
+  color: #c7c9ff;
+}
+
+.try-input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--ink);
+  padding: 6px 8px;
+  font: 400 11.5px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+  direction: ltr;
+  text-align: left;
+}
+
+.try-input:focus {
+  outline: none;
+  border-color: rgba(165, 169, 255, 0.8);
+}
+
+.try-hint {
+  font-size: 11.5px;
+  color: #fde68a;
+}
+
+.try-feedback {
+  font: 500 12px/1.35 var(--font);
+  unicode-bidi: plaintext;
+}
+
+.try-feedback.right {
+  color: #86efac;
+}
+
+.try-feedback.close {
+  color: #fde68a;
+}
+
+.try-feedback.wrong {
+  color: #fca5a5;
+}
+
+.try-feedback.checking {
+  color: #a5a9ff;
+}
+
+.try-answer {
+  border-radius: 8px;
+  background: rgba(34, 197, 94, 0.12);
+  padding: 6px 8px;
+}
+
+.try-row .btn {
+  font-size: 11.5px;
+  padding: 5px 10px;
+}

@@ -191,6 +191,9 @@ function screenQuestion(): string {
   );
 }
 
+/** Rust adds this to an answer that came from the backup AI (groq.rs). */
+const BACKUP_MARKER = "[[emery:backup]]";
+
 /** Errors from Rust, in the user's language where Emery knows them. */
 function readableError(err: unknown): string {
   const text = String(err).replace(/^Error:\s*/, "");
@@ -495,8 +498,12 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
 
     try {
       const reply = await Bridge.chatSend(sent, context);
-      const replaced = override?.onReply?.(reply.text);
-      State.chatHistory.push({ id: nextId++, role: "assistant", content: typeof replaced === "string" ? replaced : reply.text });
+      // Answered by the backup AI (Gemini's free limit used up): say so, in the user's language.
+      const backup = reply.text.includes(BACKUP_MARKER);
+      const text = reply.text.replace(BACKUP_MARKER, "").trimEnd();
+      const replaced = override?.onReply?.(text);
+      const shown = typeof replaced === "string" ? replaced : text;
+      State.chatHistory.push({ id: nextId++, role: "assistant", content: backup ? `${shown}\n\n${t("backup.used")}` : shown });
       State.stateOverride = null;
       Sound.play("finish");
     } catch (err) {

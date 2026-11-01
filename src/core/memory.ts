@@ -39,12 +39,38 @@ export interface WorkItem {
   problems: number;
 }
 
+/**
+ * The project notebook: one page per folder an agent worked in. It follows the
+ * project across days, so a student who comes back knows where they stopped
+ * and what to do next (a chatbot forgets between chats and never sees the folder).
+ */
+export interface ProjectNote {
+  /** The folder, lower case, no trailing slash. */
+  key: string;
+  cwd: string;
+  name: string;
+  firstAt: number;
+  lastAt: number;
+  turns: number;
+  /** What is built so far and where the work stopped. */
+  stopped: string;
+  /** One concrete next step. Empty until Emery has summarised the project. */
+  next: string;
+  summarizedAt: number;
+  /** The last few requests, newest first. */
+  recent: { at: number; request: string; files: number; problems: number }[];
+}
+
 interface Data {
   chats: SavedChat[];
   work: WorkItem[];
+  projects: ProjectNote[];
 }
 
-let data: Data = { chats: [], work: [] };
+const MAX_PROJECTS = 60;
+const MAX_RECENT = 12;
+
+let data: Data = { chats: [], work: [], projects: [] };
 let saveTimer: number | null = null;
 let loaded = false;
 
@@ -66,6 +92,7 @@ function normalize(raw: unknown): Data {
   return {
     chats: Array.isArray(d.chats) ? d.chats.filter((c) => c && Array.isArray(c.messages)) : [],
     work: Array.isArray(d.work) ? d.work : [],
+    projects: Array.isArray(d.projects) ? d.projects.filter((p) => p && typeof p.key === "string") : [],
   };
 }
 
@@ -75,6 +102,7 @@ export function prune(d: Data, now = Date.now()): Data {
   return {
     chats: d.chats.filter((c) => c.updatedAt >= cutoff).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_CHATS),
     work: d.work.filter((w) => w.at >= cutoff).sort((a, b) => b.at - a.at).slice(0, MAX_WORK),
+    projects: (d.projects ?? []).filter((p) => p.lastAt >= cutoff).sort((a, b) => b.lastAt - a.lastAt).slice(0, MAX_PROJECTS),
   };
 }
 
@@ -82,11 +110,11 @@ export async function loadMemory() {
   try {
     data = prune(normalize(JSON.parse((await Bridge.memoryRead()) ?? "{}")));
   } catch {
-    data = { chats: [], work: [] };
+    data = { chats: [], work: [], projects: [] };
   }
   loaded = true;
   void onEvent<null>("memory-cleared", () => {
-    data = { chats: [], work: [] };
+    data = { chats: [], work: [], projects: [] };
     current = null;
     resumed = null;
   });
@@ -213,4 +241,75 @@ export function forgetChat(id: string) {
   data.chats = data.chats.filter((c) => c.id !== id);
   if (current?.id === id) current = null;
   save();
+}
+
+// ── Project notebook ─────────────────────────────────────────────────────────
+
+export function projectKey(cwd: string): string {
+  return cwd.replace(/[\\/]+$/, "").toLowerCase();
+}
+
+/** The notebook page of a folder, if an agent worked there before. */
+export function projectNote(cwd: string): ProjectNote | undefined {
+  if (!cwd) return undefined;
+  const key = projectKey(cwd);
+  return data.projects.find((p) => p.key === key);
+}
+
+/** Every project, most recent first. */
+export function projectNotes(): ProjectNote[] {
+  return [...data.projects].sort((a, b) => b.lastAt - a.lastAt);
+}
+
+/** "Write: src/app.js" → counts as a file change. */
+export function isFileChange(step: string): boolean {
+  return /^(Write|Edit|MultiEdit|NotebookEdit|write_to_file|replace_file_content|edit_file|create_file)\b/.test(step);
+}
+
+/**
+ * An agent finished a turn in this folder: the notebook page is updated at
+ * once, without any AI (the last request stands in for "where you stopped"
+ * until Emery has summarised it).
+ */
+export function noteTurn(cwd: string, name: string, request: string, steps: string[], problems: number): ProjectNote | null {
+  if (!on() || !loaded || !cwd) return null;
+  if (!request.trim() && steps.length === 0) return null;
+  const key = projectKey(cwd);
+  const now = Date.now();
+  let note = data.projects.find((p) => p.key === key);
+  if (!note) {
+    note = { key, cwd, name, firstAt: now, lastAt: now, turns: 0, stopped: "", next: "", summarizedAt: 0, recent: [] };
+    data.projects.unshift(note);
+  }
+  note.name = name || note.name;
+  note.lastAt = now;
+  note.turns += 1;
+  note.recent = [
+    { at: now, request: request.slice(0, 300), files: steps.filter(isFileChange).length, problems },
+    ...note.recent,
+  ].slice(0, MAX_RECENT);
+  if (!note.summarizedAt && request.trim()) note.stopped = request.slice(0, 300);
+  save();
+  return note;
+}
+
+export function setProjectSummary(key: string, stopped: string, next: string) {
+  const note = data.projects.find((p) => p.key === key);
+  if (!note) return;
+  note.stopped = stopped.slice(0, 500);
+  note.next = next.slice(0, 300);
+  note.summarizedAt = Date.now();
+  save();
+}
+
+/** A request the student can paste into any agent to pick the project up again. */
+export function resumePrompt(note: ProjectNote): string {
+  const asks = note.recent.slice(0, 5).map((r) => `- ${r.request}`).join("\n");
+  return (
+    `We are continuing my project "${note.name}" in this folder.\n` +
+    (note.stopped ? `Where we stopped: ${note.stopped}\n` : "") +
+    (asks ? `My last requests:\n${asks}\n` : "") +
+    (note.next ? `Next step: ${note.next}\n` : "") +
+    "First look at the files to see the current state, then tell me in two sentences where we are before changing anything."
+  );
 }

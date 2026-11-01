@@ -9,7 +9,8 @@ import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
 import { buildMessage } from "./message";
 import { buildGuard, buildStuck, buildTip, buildUndoRow } from "./safety";
-import { explainTurn, hasTurn, quizTurn } from "../island/coach";
+import { explainTurn, hasTurn, quizTurn, tryTurn } from "../island/coach";
+import { buildTryIt } from "./tryit";
 import { buildQuiz } from "./quiz";
 import { buildNudge } from "./nudge";
 import { buildHistory } from "./history";
@@ -403,7 +404,10 @@ function buildFinished(_actions: ViewActions): ViewHost {
   // "🧠 Quiz me": does the student understand what was just built?
   const quiz = h("button", { class: "btn secondary", text: t("quiz.button") }) as HTMLButtonElement;
   quiz.addEventListener("click", () => void quizTurn(State.focusTask?.id));
-  const row = h("div", { class: "actions" }, explain, quiz, undo.el);
+  // "✍️ Your turn": the agent built it, now the student writes a piece of it.
+  const tryIt = h("button", { class: "btn secondary", text: t("try.button") }) as HTMLButtonElement;
+  tryIt.addEventListener("click", () => void tryTurn(State.focusTask?.id));
+  const row = h("div", { class: "actions" }, explain, quiz, tryIt, undo.el);
   const el = h("div", { class: "view" }, card("green", stack(116, 16, who, title, row)));
   return {
     el,
@@ -412,6 +416,7 @@ function buildFinished(_actions: ViewActions): ViewHost {
       const turn = hasTurn(State.focusTask?.id);
       explain.style.display = turn ? "" : "none";
       quiz.style.display = turn ? "" : "none";
+      tryIt.style.display = turn && State.lastChanges?.count ? "" : "none";
       clear(who);
       who.append(agentWho(State.focusTask, t("finished.who", { agent: agentName(State.focusTask) })));
       title.textContent = State.focusTask?.steps.at(-1) ?? t("finished.default");
@@ -551,6 +556,7 @@ export function buildViews(
   map.set("history", buildHistory({ openChat: () => actions.setView("prompt"), collapse: () => actions.collapse() }));
   map.set("tip", buildTip({ collapse: () => actions.collapse() }));
   map.set("quiz", buildQuiz({ collapse: () => actions.collapse() }));
+  map.set("tryit", buildTryIt({ collapse: () => actions.collapse() }));
   map.set("stuck", buildStuck({ collapse: () => actions.collapse() }));
   map.set("guard", buildGuard({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("message", buildMessage({ collapse: () => actions.collapse(), notify: () => State.notify() }));
