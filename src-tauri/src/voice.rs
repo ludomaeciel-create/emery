@@ -369,7 +369,7 @@ $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)); Set-Clipb
 pub fn press_paste() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
-        VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
+        VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
     };
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -408,9 +408,33 @@ pub fn press_paste() -> bool {
             inputs.push(key(vk, true));
         }
     }
-    inputs.extend([key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)]);
-    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
-    sent as usize == inputs.len()
+    // Apps with "key tips" (Windows 11 Notepad, Paint, Office) show their menu
+    // letters when an Alt shortcut is let go, whatever we do, and a Ctrl+V then
+    // vanishes into that menu (seen on Notepad). Escape closes the letters and
+    // is harmless in those apps' text. Never sent elsewhere: in WhatsApp,
+    // Telegram or a browser's address bar Escape can close or undo things.
+    if shows_key_tips(&crate::focus::active_window().exe) {
+        inputs.push(key(VK_ESCAPE, false));
+        inputs.push(key(VK_ESCAPE, true));
+    }
+    let before = inputs.len();
+    if before > 0 {
+        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+        if sent as usize != before {
+            return false;
+        }
+        // Give the app a moment to close its menu before the paste arrives.
+        std::thread::sleep(std::time::Duration::from_millis(60));
+    }
+    let paste = [key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)];
+    let sent = unsafe { SendInput(&paste, std::mem::size_of::<INPUT>() as i32) };
+    sent as usize == paste.len()
+}
+
+/// Apps that open their menu letters ("key tips") when Alt is let go.
+pub fn shows_key_tips(exe: &str) -> bool {
+    ["notepad.exe", "mspaint.exe", "winword.exe", "excel.exe", "powerpnt.exe", "onenote.exe", "wordpad.exe"]
+        .contains(&exe.to_lowercase().as_str())
 }
 
 /// Called the moment an Emery shortcut is pressed, while Alt is still held.
@@ -996,4 +1020,18 @@ pub fn open_file(path: &str, reveal: bool) -> Result<(), String> {
     }
     platform::open_url(&p.to_string_lossy());
     Ok(())
+}
+
+#[cfg(test)]
+mod key_tip_tests {
+    use super::shows_key_tips;
+
+    #[test]
+    fn escape_only_where_menu_letters_appear() {
+        assert!(shows_key_tips("notepad.exe"));
+        assert!(shows_key_tips("WINWORD.EXE"));
+        assert!(!shows_key_tips("whatsapp.exe"));
+        assert!(!shows_key_tips("telegram.exe"));
+        assert!(!shows_key_tips("chrome.exe"));
+    }
 }
