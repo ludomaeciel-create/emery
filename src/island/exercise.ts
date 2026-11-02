@@ -14,12 +14,16 @@ export interface Exercise {
 
 const CODE_EXT = /\.(js|mjs|cjs|jsx|ts|tsx|py|ino|c|cc|cpp|h|hpp|java|kt|cs|go|rs|rb|php|swift|html|css|scss|vue|svelte|lua|dart|sh|ps1)$/i;
 
+/** Languages where a line starting with # is a comment (in CSS it's a style rule, in C a directive). */
+const HASH_COMMENTS = /\.(py|sh|rb|ps1|r|pl|toml|ya?ml)$/i;
+
 /** A line worth hiding: real code, not a brace, a blank, an import or a comment. */
-export function meaningful(line: string): boolean {
+export function meaningful(line: string, file = ""): boolean {
   const s = line.trim();
   if (s.length < 6) return false;
   if (/^[{}()[\];,]+$/.test(s)) return false;
-  if (/^(\/\/|#(?!include)|\/\*|\*|<!--|--)/.test(s)) return false;
+  if (/^(\/\/|\/\*|\*|<!--|--)/.test(s)) return false;
+  if (s.startsWith("#") && HASH_COMMENTS.test(file)) return false;
   if (/^(import|from|using|package|#include|require\(|export \{)/.test(s)) return false;
   if (/^<\/?[a-z0-9]+>$/i.test(s)) return false;
   return true;
@@ -79,7 +83,7 @@ export function pickExercise(diff: string, skip = 0): Exercise | null {
       let j = i;
       while (j < hunk.lines.length && hunk.lines[j][1]) j++;
       const run = hunk.lines.slice(i, j).map(([t]) => t);
-      const score = run.filter(meaningful).length;
+      const score = run.filter((l) => meaningful(l, hunk.file)).length;
       if (score > 0) cands.push({ hunk, start: i, len: j - i, score });
       i = j;
     }
@@ -89,7 +93,7 @@ export function pickExercise(diff: string, skip = 0): Exercise | null {
   const c = cands[skip % cands.length];
   // Hide 1–3 meaningful lines from the middle of the run.
   const idx: number[] = [];
-  for (let k = c.start; k < c.start + c.len; k++) if (meaningful(c.hunk.lines[k][0])) idx.push(k);
+  for (let k = c.start; k < c.start + c.len; k++) if (meaningful(c.hunk.lines[k][0], c.hunk.file)) idx.push(k);
   const take = Math.min(idx.length >= 6 ? 3 : idx.length >= 3 ? 2 : 1, idx.length);
   // Another try on the same block moves the gap along it.
   const room = idx.length - take + 1;
