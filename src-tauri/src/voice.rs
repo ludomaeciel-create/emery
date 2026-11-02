@@ -413,6 +413,37 @@ pub fn press_paste() -> bool {
     sent as usize == inputs.len()
 }
 
+/// Called the moment an Emery shortcut is pressed, while Alt is still held.
+/// Emery takes the shortcut's letter, so the app in front sees Alt go down and
+/// up with nothing in between: Windows reads that as "show the menu"
+/// (Notepad's F E V letters), and the next Ctrl+V vanishes into it. Tapping a
+/// harmless unassigned key now tells Windows Alt was used with a key.
+#[cfg(windows)]
+pub fn mask_alt_menu() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    };
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(0xE8),
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(false), key(true)];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn mask_alt_menu() {}
+
 #[cfg(not(windows))]
 pub fn press_paste() -> bool {
     false

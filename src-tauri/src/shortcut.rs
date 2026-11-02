@@ -35,6 +35,8 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 .unwrap_or("toggle");
             match event.state() {
                 ShortcutState::Pressed => {
+                    // Alt is still held: keep the app in front from opening its menu when it's released.
+                    crate::voice::mask_alt_menu();
                     let _ = app.emit_to(WINDOW_LABEL, "tray", what.to_string());
                 }
                 // Hold to talk: letting go of the voice or dictation keys ends the recording.
