@@ -180,13 +180,17 @@ async function svgToPng(svg: string): Promise<number[]> {
       img.onerror = () => reject(new Error("diagram"));
       img.src = url;
     });
+    // Telegram crops very wide pictures in the chat (only the board in the
+    // middle showed), so the canvas is never wider than 3:2; the diagram sits
+    // in the middle of it, whole.
+    const canvasH = Math.max(h, Math.round(w / 1.5));
     const canvas = document.createElement("canvas");
     canvas.width = w * scale;
-    canvas.height = h * scale;
+    canvas.height = canvasH * scale;
     const ctx = canvas.getContext("2d")!;
     ctx.fillStyle = "#14161b";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, ((canvasH - h) / 2) * scale, w * scale, h * scale);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/png"));
     if (!blob) throw new Error("diagram");
     return Array.from(new Uint8Array(await blob.arrayBuffer()));
