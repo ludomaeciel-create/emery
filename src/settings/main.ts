@@ -572,7 +572,7 @@ function accelFrom(e: KeyboardEvent): string | null {
 
 type ShortcutKind = "main" | "voice" | "dictate";
 const SHORTCUT_FIELD = { main: "shortcut", voice: "voiceShortcut", dictate: "dictateShortcut" } as const;
-const SHORTCUT_DEFAULT = { main: "Ctrl+Alt+Space", voice: "Ctrl+Alt+V", dictate: "Ctrl+Alt+D" } as const;
+const SHORTCUT_DEFAULT = { main: "Ctrl+Alt+Space", voice: "Ctrl+Alt+V", dictate: "Ctrl+Shift+Space" } as const;
 const SHORTCUT_LABEL = { main: "s.shortcut", voice: "s.voiceShortcut", dictate: "s.dictateShortcut" } as const;
 const SHORTCUT_HINT = { main: "s.shortcutHint", voice: "s.voiceShortcutHint", dictate: "s.dictateShortcutHint" } as const;
 

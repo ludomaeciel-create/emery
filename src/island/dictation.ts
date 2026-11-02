@@ -1,4 +1,4 @@
-// Dictation (Ctrl+Alt+D): press, speak, press again — Emery writes it down
+// Dictation (Ctrl+Shift+Space): hold while you speak (or tap, speak, tap again) — Emery writes it down
 // cleanly and types it where your cursor is, in any app. Ending with "make it
 // shorter" or "more polite" changes the text instead of being typed.
 //
@@ -73,7 +73,7 @@ export async function toggleDictation(island: Island) {
   }
   dictating = true;
   Sound.play("peek");
-  const key = State.settings.dictateShortcut || "Ctrl+Alt+D";
+  const key = State.settings.dictateShortcut || "Ctrl+Shift+Space";
   show(island, t("dictate.listening", { key }), true);
   State.stateOverride = "searching";
   State.notify();

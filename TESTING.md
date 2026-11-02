@@ -123,7 +123,7 @@ Install the Antigravity CLI (`agy`) and/or the Antigravity 2.0 app first.
 ## 10. Voice and shortcuts
 - [ ] 10.1 Ctrl+Alt+Space opens and closes the chat
 - [ ] 10.2 Ctrl+Alt+V: try "open YouTube and play lofi", "find my CV" and "take a note …"
-- [ ] 10.3 Ctrl+Alt+D dictation types where the cursor is; saying "… make it shorter" at the end shortens it
+- [ ] 10.3 Ctrl+Shift+Space dictation (hold while talking) types where the cursor is; saying "… make it shorter" at the end shortens it
 - [ ] 10.4 Change a shortcut in Settings. The new one works and the old one doesn't
 - [ ] 10.5 Press Ctrl+Alt+V and say nothing. It stops on its own and says it heard nothing
 - [ ] 10.6 Block the microphone in Windows privacy settings. You get a clear message and nothing freezes

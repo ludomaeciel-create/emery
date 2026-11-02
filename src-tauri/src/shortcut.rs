@@ -1,9 +1,11 @@
 // Global shortcuts, changeable in Settings ("" turns one off):
 //   * Ctrl+Alt+Space opens or closes Emery on the chat;
 //   * Ctrl+Alt+V opens Emery and starts listening (voice to action);
-//   * Ctrl+Alt+D dictates: speak, and the text is typed where your cursor is.
+//   * Ctrl+Shift+Space dictates: speak, and the text is typed where your cursor is.
+//     (No Alt: letting go of Alt opens the menu letters in Notepad and Office.)
 
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -13,11 +15,14 @@ use crate::log;
 
 pub const DEFAULT: &str = "Ctrl+Alt+Space";
 pub const DEFAULT_VOICE: &str = "Ctrl+Alt+V";
-pub const DEFAULT_DICTATE: &str = "Ctrl+Alt+D";
+pub const DEFAULT_DICTATE: &str = "Ctrl+Shift+Space";
 
 /// The three shortcuts, in this order, and what each one tells the island.
 pub type Accels<'a> = [&'a str; 3];
 const WHAT: [&str; 3] = ["toggle", "voice", "dictate"];
+
+/// Shortcuts currently held down (pressed, not yet let go).
+static HELD: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
 
 /// Each registered shortcut and the word it sends.
 static REGISTERED: Mutex<Vec<(Shortcut, &'static str)>> = Mutex::new(Vec::new());
@@ -33,6 +38,20 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 .find(|(s, _)| s == shortcut)
                 .map(|(_, w)| *w)
                 .unwrap_or("toggle");
+            // Holding the keys makes Windows repeat the press: only the first
+            // one counts until they are let go (a repeat used to stop and
+            // restart the recording, and stray letters leaked into other windows).
+            // If the "let go" never arrives, a press counts again after 30 s.
+            {
+                let mut held = HELD.lock().unwrap();
+                let now = Instant::now();
+                held.retain(|(_, at)| now.duration_since(*at) < Duration::from_secs(30));
+                match event.state() {
+                    ShortcutState::Pressed if held.iter().any(|(w, _)| *w == what) => return,
+                    ShortcutState::Pressed => held.push((what, now)),
+                    ShortcutState::Released => held.retain(|(w, _)| *w != what),
+                }
+            }
             match event.state() {
                 ShortcutState::Pressed => {
                     // Alt is still held: keep the app in front from opening its menu when it's released.

@@ -248,7 +248,7 @@ export const DEFAULT_SETTINGS: Settings = {
   telegramChatId: "",
   telegramApprovals: true,
   telegramOnlyAway: true,
-  dictateShortcut: "Ctrl+Alt+D",
+  dictateShortcut: "Ctrl+Shift+Space",
   contacts: [],
   emailFrom: "",
   smtpHost: "",

@@ -251,10 +251,17 @@ fn settings_path() -> PathBuf {
 }
 
 pub fn load() -> Settings {
-    match std::fs::read(settings_path()) {
+    let mut s: Settings = match std::fs::read(settings_path()) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
         Err(_) => Settings::default(),
+    };
+    // The old dictation default used Alt, and letting go of Alt opens the menu
+    // letters in Notepad and Office (the text then never arrived). Only the
+    // untouched old default moves; a shortcut the user picked stays.
+    if s.dictate_shortcut.trim().eq_ignore_ascii_case("Ctrl+Alt+D") {
+        s.dictate_shortcut = crate::shortcut::DEFAULT_DICTATE.into();
     }
+    s
 }
 
 pub fn save(settings: &Settings) -> std::io::Result<()> {
