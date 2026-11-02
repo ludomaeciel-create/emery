@@ -1,5 +1,6 @@
 // Global shortcuts, changeable in Settings ("" turns one off):
-//   * Ctrl+Alt+Space opens or closes Emery on the chat;
+//   * Ctrl+Alt+Z opens or closes Emery on the chat (Ctrl+Alt+Space belongs to the
+//     Claude desktop app, so it opened Claude instead of Emery);
 //   * Ctrl+Alt+V opens Emery and starts listening (voice to action);
 //   * Ctrl+Shift+Space dictates: speak, and the text is typed where your cursor is.
 //     (No Alt: letting go of Alt opens the menu letters in Notepad and Office.)
@@ -13,7 +14,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use crate::island::WINDOW_LABEL;
 use crate::log;
 
-pub const DEFAULT: &str = "Ctrl+Alt+Space";
+pub const DEFAULT: &str = "Ctrl+Alt+Z";
 pub const DEFAULT_VOICE: &str = "Ctrl+Alt+V";
 pub const DEFAULT_DICTATE: &str = "Ctrl+Shift+Space";
 

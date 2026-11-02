@@ -239,7 +239,7 @@ export const DEFAULT_SETTINGS: Settings = {
   chatProvider: "gemini",
   geminiModel: "gemini-flash-latest",
   openaiModel: "gpt-5.4-mini",
-  shortcut: "Ctrl+Alt+Space",
+  shortcut: "Ctrl+Alt+Z",
   voiceShortcut: "Ctrl+Alt+V",
   language: "auto",
   palette: "coral",

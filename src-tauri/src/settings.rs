@@ -261,6 +261,11 @@ pub fn load() -> Settings {
     if s.dictate_shortcut.trim().eq_ignore_ascii_case("Ctrl+Alt+D") {
         s.dictate_shortcut = crate::shortcut::DEFAULT_DICTATE.into();
     }
+    // The old main default is the Claude desktop app's own shortcut: pressing
+    // it opened Claude, not Emery. Only the untouched old default moves.
+    if s.shortcut.trim().eq_ignore_ascii_case("Ctrl+Alt+Space") {
+        s.shortcut = crate::shortcut::DEFAULT.into();
+    }
     s
 }
 

@@ -121,7 +121,7 @@ Install the Antigravity CLI (`agy`) and/or the Antigravity 2.0 app first.
 - [ ] 9.10 **🧪 Test it before you buy**: on a plan with an Arduino Uno/Nano, click "Try it in BenchTwin" → BenchTwin opens in the browser and the project file is selected in Explorer → in BenchTwin: File ▾ → Share / Import… → Choose a file → Open project → ▶ Simulate. The parts, wires and code are there and it runs. Parts BenchTwin doesn't have are listed as "test these for real"
 
 ## 10. Voice and shortcuts
-- [ ] 10.1 Ctrl+Alt+Space opens and closes the chat
+- [ ] 10.1 Ctrl+Alt+Z opens and closes the chat
 - [ ] 10.2 Ctrl+Alt+V: try "open YouTube and play lofi", "find my CV" and "take a note …"
 - [ ] 10.3 Ctrl+Shift+Space dictation (hold while talking) types where the cursor is; saying "… make it shorter" at the end shortens it
 - [ ] 10.4 Change a shortcut in Settings. The new one works and the old one doesn't
