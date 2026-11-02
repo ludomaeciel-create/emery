@@ -15,10 +15,23 @@ let listenTimer: number | null = null;
 
 /** Speech louder than this counts as talking (0–1 scale, after the browser's own gain control). */
 const TALK_LEVEL = 0.035;
-/** Stop this long after the person stops talking. */
-const SILENCE_MS = 1600;
+/** Stop this long after the person stops talking (long enough to think mid-sentence). */
+const SILENCE_MS = 3000;
 /** Give up if nothing is said at all for this long. */
-const NOTHING_MS = 8000;
+const NOTHING_MS = 10_000;
+
+/**
+ * Hold to talk: while the shortcut keys are held down, silence never ends the
+ * recording (letting go does). In case the "let go" never arrives, holding
+ * ends by itself after 30 seconds.
+ */
+let holding = false;
+let holdTimer: number | null = null;
+export function setHolding(on: boolean) {
+  holding = on;
+  if (holdTimer != null) window.clearTimeout(holdTimer);
+  holdTimer = on ? window.setTimeout(() => (holding = false), 30_000) : null;
+}
 
 /** Watches the microphone level and calls `done` once the person has spoken and then gone quiet. */
 function watchSilence(s: MediaStream, done: () => void) {
@@ -40,6 +53,11 @@ function watchSilence(s: MediaStream, done: () => void) {
       if (level > TALK_LEVEL) {
         talked = true;
         lastLoud = now;
+      }
+      // Keys held down: the person is still talking or thinking.
+      if (holding) {
+        lastLoud = now;
+        return;
       }
       if ((talked && now - lastLoud > SILENCE_MS) || (!talked && now - started > NOTHING_MS)) {
         stopWatching();

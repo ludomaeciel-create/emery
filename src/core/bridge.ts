@@ -153,7 +153,7 @@ export const Bridge = {
   /** "shorter" | "polite" | "friendly" | "fix" */
   voiceRewrite: (text: string, how: string) => callOrThrow<string>("voice_rewrite", { text, how }),
   /** Recording → clean text, pasted where the cursor is. Returns the text. */
-  dictate: (audio: string) => callOrThrow<string>("dictate", { audio }),
+  dictate: (audio: string, language: string) => callOrThrow<string>("dictate", { audio, language }),
 
   // ── Safety net ────────────────────────────────────────────────────────────
   riskOf: (tool: string, input: Record<string, unknown>, cwd: string) =>

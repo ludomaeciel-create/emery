@@ -8,7 +8,7 @@
 import { Bridge } from "../core/bridge";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
-import { t } from "../core/i18n";
+import { t, promptLanguage } from "../core/i18n";
 import { isRecording, startRecording, stopRecording } from "../core/recorder";
 import type { Island } from "./island";
 
@@ -41,7 +41,7 @@ async function finish(island: Island) {
     }
     show(island, t("dictate.working"), true);
     State.stateOverride = "thinking";
-    await Bridge.dictate(audio);
+    await Bridge.dictate(audio, promptLanguage());
     State.stateOverride = null;
     island.collapse();
     Sound.play("send");

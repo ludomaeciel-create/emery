@@ -26,9 +26,6 @@ static REGISTERED: Mutex<Vec<(Shortcut, &'static str)>> = Mutex::new(Vec::new())
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, shortcut, event| {
-            if event.state() != ShortcutState::Pressed {
-                return;
-            }
             let what = REGISTERED
                 .lock()
                 .unwrap()
@@ -36,7 +33,16 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
                 .find(|(s, _)| s == shortcut)
                 .map(|(_, w)| *w)
                 .unwrap_or("toggle");
-            let _ = app.emit_to(WINDOW_LABEL, "tray", what.to_string());
+            match event.state() {
+                ShortcutState::Pressed => {
+                    let _ = app.emit_to(WINDOW_LABEL, "tray", what.to_string());
+                }
+                // Hold to talk: letting go of the voice or dictation keys ends the recording.
+                ShortcutState::Released if what == "voice" || what == "dictate" => {
+                    let _ = app.emit_to(WINDOW_LABEL, "tray", format!("{what}-up"));
+                }
+                _ => {}
+            }
         })
         .build()
 }

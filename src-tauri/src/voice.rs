@@ -305,22 +305,25 @@ const MAX_DICTATION_B64: usize = 2_800_000;
 
 /// Dictation: the recording → clean written text, ready to paste. A closing
 /// instruction ("…make it shorter", "…in English") is applied, not typed.
-pub async fn dictate(model: &str, audio_b64: String) -> Result<String, String> {
+pub async fn dictate(model: &str, audio_b64: String, language: &str) -> Result<String, String> {
     if audio_b64.len() > MAX_DICTATION_B64 {
         return Err("That recording is too long. Keep dictation under a minute.".into());
     }
     let body = json!({
         "contents": [{ "role": "user", "parts": [
             { "inline_data": { "mime_type": "audio/wav", "data": audio_b64 } },
-            { "text": "Write down what this person dictates, as clean written text in the language they speak: \
-    punctuation and capitals, no filler words (um, uh, euh, like), no false starts, keep their own words. \
-    If they end with an instruction about the text itself (make it shorter, more polite, more formal, \
-    translate it, make it a list), apply it and leave the instruction out. \
-    Reply with the text only. If nothing was said, reply with nothing." },
+            { "text": format!("Write down what this person dictates, as clean written text. They most likely speak {language}, \
+but write in whatever language they actually speak; never translate. People pause to think, hesitate, repeat words and \
+correct themselves (\"no, I mean…\", \"sorry, …\"): write only what they finally mean, in clear sentences with punctuation \
+and capitals. Leave out filler words (um, uh, euh, like, tu vois) and false starts, but keep their own words and meaning; \
+never add ideas they didn't say, and when a word is unclear, choose the one that fits the sentence. \
+If they end with an instruction about the text itself (make it shorter, more polite, more formal, \
+translate it, make it a list), apply it and leave the instruction out. \
+Reply with the text only. If nothing was said, reply with nothing.") },
         ]}],
         "generationConfig": { "temperature": 0.2 },
     });
-    let text = generate_fast(model, &body).await?;
+    let text = generate(model, &body).await?;
     if text.is_empty() {
         return Err("Emery didn't hear anything.".into());
     }
@@ -365,7 +368,7 @@ $t = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)); Set-Clipb
 #[cfg(windows)]
 pub fn press_paste() -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
         VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT, VK_V,
     };
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
@@ -384,18 +387,28 @@ pub fn press_paste() -> bool {
             },
         },
     };
-    // Let go of anything still held from the shortcut first: Alt held down
-    // would turn Ctrl+V into Ctrl+Alt+V, which is Emery's own voice shortcut.
-    let inputs = [
-        key(VK_MENU, true),
-        key(VK_SHIFT, true),
-        key(VK_LWIN, true),
-        key(VK_RWIN, true),
-        key(VK_CONTROL, false),
-        key(VK_V, false),
-        key(VK_V, true),
-        key(VK_CONTROL, true),
-    ];
+    let held = |vk: VIRTUAL_KEY| -> bool {
+        let state = unsafe { GetAsyncKeyState(vk.0 as i32) } as u16;
+        (state & 0x8000) != 0
+    };
+    // Let go only of what is really still held from the shortcut: Alt held down
+    // would turn Ctrl+V into Ctrl+Alt+V (Emery's voice shortcut). A lone Alt
+    // release must never be sent: Windows reads it as "open the menu" (Notepad
+    // shows its F E V letters) and the paste vanishes into that menu. So a
+    // harmless unassigned key goes first, which tells Windows Alt was used.
+    const MASK: VIRTUAL_KEY = VIRTUAL_KEY(0xE8);
+    let mut inputs = Vec::with_capacity(12);
+    if held(VK_MENU) {
+        inputs.push(key(MASK, false));
+        inputs.push(key(MASK, true));
+        inputs.push(key(VK_MENU, true));
+    }
+    for vk in [VK_SHIFT, VK_LWIN, VK_RWIN] {
+        if held(vk) {
+            inputs.push(key(vk, true));
+        }
+    }
+    inputs.extend([key(VK_CONTROL, false), key(VK_V, false), key(VK_V, true), key(VK_CONTROL, true)]);
     let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
     sent as usize == inputs.len()
 }

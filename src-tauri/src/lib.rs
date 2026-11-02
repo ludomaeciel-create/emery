@@ -398,9 +398,10 @@ async fn voice_rewrite(shared: State<'_, Shared>, text: String, how: String) -> 
 
 /// Dictation: recording → clean text, typed where the cursor is. Returns the text.
 #[tauri::command]
-async fn dictate(shared: State<'_, Shared>, audio: String) -> Result<String, String> {
+async fn dictate(shared: State<'_, Shared>, audio: String, language: Option<String>) -> Result<String, String> {
     let model = shared.settings.lock().unwrap().gemini_model.clone();
-    let text = voice::dictate(&model, audio).await?;
+    let language = language.filter(|l| !l.trim().is_empty()).unwrap_or_else(|| "English".into());
+    let text = voice::dictate(&model, audio, &language).await?;
     let pasted = text.clone();
     tauri::async_runtime::spawn_blocking(move || voice::paste(&pasted))
         .await

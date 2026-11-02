@@ -11,6 +11,7 @@ import { setLanguage } from "./core/i18n";
 import { setPalette } from "./pal/octopus";
 import { setOutfit } from "./pal/outfits";
 import { listenNow } from "./views/chat";
+import { isRecording, setHolding } from "./core/recorder";
 import { registerPhone } from "./island/phone";
 import { toggleDictation } from "./island/dictation";
 import { replyByVoice } from "./views/message";
@@ -53,8 +54,29 @@ async function main() {
     void Bridge.setPaused(on);
   };
 
+  // Hold to talk: a press that starts a recording and lasts this long is a
+  // hold, so letting go stops it. A quick tap keeps listening hands-free.
+  const HOLD_MS = 700;
+  let heldSince = 0;
+  const pressStarts = () => {
+    heldSince = isRecording() ? 0 : Date.now();
+    setHolding(heldSince > 0);
+  };
+  const letGo = (stop: () => void) => {
+    const held = heldSince > 0 && Date.now() - heldSince >= HOLD_MS;
+    heldSince = 0;
+    setHolding(false);
+    if (held && isRecording()) stop();
+  };
+
   await onEvent<string>("tray", (what) => {
     switch (what) {
+      case "voice-up":
+        letGo(() => listenNow());
+        break;
+      case "dictate-up":
+        letGo(() => void toggleDictation(island));
+        break;
       case "settings":
         setPaused(false);
         island.alert("settings");
@@ -76,10 +98,12 @@ async function main() {
           break;
         }
         if (State.mode !== "expanded" || State.view !== "prompt") island.alert("prompt");
+        pressStarts();
         window.setTimeout(listenNow, 150);
         break;
       case "dictate":
         setPaused(false);
+        pressStarts();
         void toggleDictation(island);
         break;
       case "toggle":
