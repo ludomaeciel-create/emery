@@ -20,6 +20,7 @@ import { forReader } from "../core/level";
 import { checkScam } from "../core/scam";
 import * as journal from "../core/journal";
 import { setOutfit } from "../pal/outfits";
+import { hasTurn, tryTurn } from "./coach";
 import { askFresh, lookNow, setQuickActions, setVoiceExtras, showActionCard, type QuickAction } from "../views/chat";
 import type { Island } from "./island";
 
@@ -437,7 +438,12 @@ function quickActions(): QuickAction[] {
       { label: t("ev.qStudy"), run: () => void studyFromFile(file) },
     ];
   }
+  // The last agent turn changed code: "Your turn" stays reachable here after
+  // the green card has closed (until the agent's next turn).
+  const tryIt: QuickAction[] =
+    hasTurn(undefined) && State.lastChanges?.count ? [{ label: t("try.button"), run: () => void tryTurn(undefined) }] : [];
   return [
+    ...tryIt,
     { label: t("ev.qHomework"), run: () => lookNow("homework") },
     { label: t("ev.qStudyNotes"), run: () => void studyFromFile(null) },
     State.focus
