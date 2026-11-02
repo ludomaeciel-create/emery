@@ -290,6 +290,11 @@ Telegram must be set up (section 4). Try **different** projects, not only the tr
 - [ ] 18.6 *"I want to build a website"* → tap **🙅 Not electronics** → a normal answer.
 - [ ] 18.7 Write *"projects"*: the project notebook, where each coding project stopped.
 
+## Parked (finish later)
+
+- **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.
+- Antigravity, Cursor, section 8 (Arduino board), section 16 (school pilot): see their sections.
+
 ## Still to build before launch
 - [ ] Installer, auto-update and welcome screen (next)
 - [ ] Voice auto-stop
