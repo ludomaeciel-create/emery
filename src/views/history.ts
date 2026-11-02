@@ -5,7 +5,7 @@ import { h, clear } from "./dom";
 import type { ViewHost } from "./views";
 import { State } from "../core/state";
 import { t, lang } from "../core/i18n";
-import { dayLabel, memoryData, projectNotes, resumePrompt, type ProjectNote, type SavedChat, type WorkItem } from "../core/memory";
+import { cleanRequest, dayLabel, memoryData, projectNotes, resumePrompt, type ProjectNote, type SavedChat, type WorkItem } from "../core/memory";
 import { askFresh, continueChat } from "./chat";
 import { forReader } from "../core/level";
 
@@ -152,7 +152,7 @@ export function buildHistory(hooks: { openChat(): void; collapse(): void }): Vie
           "button",
           { class: "hist-row", title: t("mem.recap") },
           h("span", { class: "hist-icon", text: "🛠" }),
-          h("span", { class: "hist-text", text: `${w.project} · ${w.request || w.agent}` }),
+          h("span", { class: "hist-text", text: `${w.project} · ${cleanRequest(w.request) || w.agent}` }),
           h("span", { class: "hist-time", text: time }),
         );
         row.addEventListener("click", () =>

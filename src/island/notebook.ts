@@ -14,7 +14,7 @@ import { State } from "../core/state";
 import { t, lang } from "../core/i18n";
 import { forReader } from "../core/level";
 import { Sound } from "../core/sound";
-import { noteTurn, projectNote, setProjectSummary, type ProjectNote } from "../core/memory";
+import { cleanRequest, noteTurn, projectNote, setProjectSummary, type ProjectNote } from "../core/memory";
 import type { Island } from "./island";
 
 /** A project untouched this long gets a "welcome back". */
@@ -67,7 +67,7 @@ export function afterTurn(cwd: string, name: string, request: string, steps: str
   const note = noteTurn(cwd, name, request, steps, problems.length);
   if (!note) return;
   const p = pending.get(note.key) ?? { steps: [], problems: [] };
-  if (request.trim()) p.steps.push(`Asked: ${request.slice(0, 300)}`);
+  if (request.trim()) p.steps.push(`Asked: ${cleanRequest(request).slice(0, 300)}`);
   p.steps.push(...steps.slice(-15));
   p.problems.push(...problems.slice(-3));
   p.steps = p.steps.slice(-40);
@@ -98,7 +98,8 @@ async function summarize(key: string, cwd: string) {
     "\nReply with JSON only: " +
     '{"stopped": "one or two sentences: what the project can do now and where the work stopped (unfinished parts, open errors)", ' +
     '"next": "one concrete next step the student could ask their agent, as a short request"}. ' +
-    "Use only what is written above. " +
+    "Use only what is written above. \"stopped\" describes only work that was really done or started in the steps above; " +
+    "never present an idea for later as unfinished or pending work (that belongs in \"next\"). " +
     forReader();
   try {
     const raw = await Bridge.aiJson(prompt);

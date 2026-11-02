@@ -185,6 +185,11 @@ export function takeResumed(): string {
   return r ? r.recap : "";
 }
 
+/** A request as the student meant it: Claude Code's "<pasted_content …>" label removed. */
+export function cleanRequest(text: string): string {
+  return text.replace(/<\/?pasted_content[^>]*>/gi, " ").replace(/\s+/g, " ").trim();
+}
+
 /** An agent finished a turn: remember what was built. */
 export function rememberWork(item: Omit<WorkItem, "id" | "at">) {
   if (!on() || !loaded) return;
@@ -193,7 +198,7 @@ export function rememberWork(item: Omit<WorkItem, "id" | "at">) {
     ...item,
     id: newId(),
     at: Date.now(),
-    request: item.request.slice(0, 400),
+    request: cleanRequest(item.request).slice(0, 400),
     steps: item.steps.slice(-12).map((s) => s.slice(0, 160)),
   });
   save();
@@ -285,10 +290,10 @@ export function noteTurn(cwd: string, name: string, request: string, steps: stri
   note.lastAt = now;
   note.turns += 1;
   note.recent = [
-    { at: now, request: request.slice(0, 300), files: steps.filter(isFileChange).length, problems },
+    { at: now, request: cleanRequest(request).slice(0, 300), files: steps.filter(isFileChange).length, problems },
     ...note.recent,
   ].slice(0, MAX_RECENT);
-  if (!note.summarizedAt && request.trim()) note.stopped = request.slice(0, 300);
+  if (!note.summarizedAt && request.trim()) note.stopped = cleanRequest(request).slice(0, 300);
   save();
   return note;
 }

@@ -1919,6 +1919,8 @@ input[type="range"]::-webkit-slider-thumb {
 
 .hist-stack {
   gap: 8px;
+  /* Room for the octopus on the left, like the quiz and Your turn cards. */
+  padding-inline-start: 72px;
 }
 
 .hist-head {
