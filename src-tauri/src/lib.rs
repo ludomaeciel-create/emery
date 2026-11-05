@@ -69,6 +69,12 @@ pub struct BootInfo {
     cursor_poll: bool,
 }
 
+/// A page's own startup report (see src/errlog.ts).
+#[tauri::command]
+fn log_ui(webview: tauri::Webview, line: String) {
+    log::line(format!("ui {}: {}", webview.label(), line.chars().take(1500).collect::<String>()));
+}
+
 #[tauri::command]
 fn boot(app: AppHandle, shared: State<Shared>, webview: tauri::Webview) -> BootInfo {
     log::line(format!("ui ready: {}", webview.label()));
@@ -985,6 +991,7 @@ pub fn run() {
         .manage(fix::Fixes::default())
         .manage(PhoneChats::default())
         .invoke_handler(tauri::generate_handler![
+            log_ui,
             boot,
             save_settings,
             set_collapsed,

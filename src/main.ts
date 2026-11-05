@@ -1,6 +1,7 @@
 // Entry point: boot the bridge, wire the island, start the greeting.
 
 import "./style.css";
+import { uiLog } from "./errlog";
 import { Bridge, IS_TAURI, onEvent } from "./core/bridge";
 import { Sound } from "./core/sound";
 import { State, type Settings } from "./core/state";
@@ -205,4 +206,4 @@ async function main() {
   }
 }
 
-void main();
+main().catch((e: unknown) => uiLog(`island start failed: ${(e as { stack?: string })?.stack ?? String(e)}`));
