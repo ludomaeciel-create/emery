@@ -70,7 +70,8 @@ pub struct BootInfo {
 }
 
 #[tauri::command]
-fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
+fn boot(app: AppHandle, shared: State<Shared>, webview: tauri::Webview) -> BootInfo {
+    log::line(format!("ui ready: {}", webview.label()));
     let mut settings = shared.settings.lock().unwrap().clone();
     // The real state of ~/.claude/settings.json wins over whatever we stored.
     settings.hooks_installed = hooks::status().installed;
@@ -958,8 +959,19 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            // Runs in the Emery that was already open: a second start hands over
+            // to it and quits. Logged, because a stuck first Emery otherwise
+            // looks like "it starts but never shows".
+            log::line("another start handed over to this Emery (only one runs at a time)".to_string());
             let _ = app.emit_to(island::WINDOW_LABEL, "tray", "open".to_string());
         }))
+        .on_page_load(|webview, payload| {
+            let event = match payload.event() {
+                tauri::webview::PageLoadEvent::Started => "loading",
+                tauri::webview::PageLoadEvent::Finished => "loaded",
+            };
+            log::line(format!("page {event}: {} ({})", webview.label(), payload.url()));
+        })
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, None))
         .plugin(shortcut::plugin())
         .manage(Shared {
