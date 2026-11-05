@@ -9,6 +9,7 @@
 //   • Emery's "Why?" needs internet; everything else works offline.
 
 import "./lab.css";
+import { listen } from "@tauri-apps/api/event";
 import { Bridge } from "../core/bridge";
 import { DEFAULT_SETTINGS, State } from "../core/state";
 import { setLanguage } from "../core/i18n";
@@ -548,7 +549,10 @@ async function start() {
 }
 
 // The lab window is created hidden when Emery starts. Build the 3D scene only
-// once it is actually shown, so it costs nothing until the student opens it.
-if (document.visibilityState === "visible") void start();
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void start());
-window.addEventListener("focus", () => void start());
+// when Emery opens it ("lab-open"), so it costs nothing at startup. (A hidden
+// WebView2 window still reports itself "visible", so that can't be used.)
+// Outside Emery (a plain browser, for testing) there is no event: start now.
+if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+  void listen("lab-open", () => void start());
+  window.addEventListener("focus", () => void start());
+} else void start();

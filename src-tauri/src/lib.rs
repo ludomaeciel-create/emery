@@ -942,6 +942,8 @@ pub fn show_lab_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("lab") {
         let _ = win.maximize();
     }
+    // The page builds its 3D scene only now, not when Emery starts.
+    let _ = app.emit_to("lab", "lab-open", ());
 }
 
 #[tauri::command]
