@@ -1,0 +1,206 @@
+// The circuit on the bench, as plain data (saved to disk as JSON).
+//
+//   • Placed parts sit at a spot on the mat and can be turned: Arduino,
+//     breadboard, LED, push button. LEDs and buttons plug into breadboard holes
+//     when their legs land on them.
+//   • Linked parts join two pins: jumper wires and resistors.
+//
+// Pins are named: Arduino "D13", "GND", "5V"…; breadboard holes "a1"…"j30" and
+// rails "tp1" (top +), "tn1" (top −), "bp1", "bn1"; LED legs "A" (anode, the
+// long leg) and "K"; button legs "1a", "1b" (one side) and "2a", "2b".
+
+import * as THREE from "three";
+import { makeBreadboard, makeUno } from "./parts";
+
+export type PlacedType = "uno" | "breadboard" | "led" | "button";
+export type LinkedType = "wire" | "resistor";
+
+export interface Placed {
+  id: string;
+  type: PlacedType;
+  x: number;
+  z: number;
+  /** Quarter turns, 0–3. */
+  rot: number;
+  color?: string;
+}
+
+export interface PinRef {
+  part: string;
+  pin: string;
+}
+
+export interface Linked {
+  id: string;
+  type: LinkedType;
+  a: PinRef;
+  b: PinRef;
+  color?: string;
+  ohms?: number;
+}
+
+export interface Circuit {
+  parts: Placed[];
+  links: Linked[];
+  /** Which ready program the chip runs (until code editing exists). */
+  program: string;
+}
+
+export const emptyCircuit = (): Circuit => ({ parts: [], links: [], program: "blink" });
+
+export const BB_HEIGHT = 9;
+
+// ─── Local pin positions of each part type (part origin, no turn) ─────────────
+
+let unoPins: Map<string, THREE.Vector3> | null = null;
+let bbHoles: Map<string, THREE.Vector3> | null = null;
+
+export function unoPinMap(): Map<string, THREE.Vector3> {
+  if (!unoPins) {
+    const u = makeUno();
+    unoPins = new Map(u.pins.map((n) => [n, u.pin(n)]));
+  }
+  return unoPins;
+}
+
+export function breadboardHoles(): Map<string, THREE.Vector3> {
+  if (!bbHoles) bbHoles = makeBreadboard().holes;
+  return bbHoles;
+}
+
+const LEGS: Record<"led" | "button", Record<string, [number, number]>> = {
+  led: { A: [-1.27, 0], K: [1.27, 0] },
+  button: { "1a": [-3.81, -3.2], "1b": [-3.81, 3.2], "2a": [3.81, -3.2], "2b": [3.81, 3.2] },
+};
+
+/** Footprint size on the mat (for placing and picking), before turning. */
+export const SIZE: Record<PlacedType, [number, number]> = {
+  uno: [68.6, 53.4],
+  breadboard: [84, 56],
+  led: [6, 6],
+  button: [8, 8],
+};
+
+export function legNames(type: PlacedType): string[] {
+  if (type === "led" || type === "button") return Object.keys(LEGS[type]);
+  return [];
+}
+
+function turn(v: THREE.Vector3, rot: number): THREE.Vector3 {
+  const a = (-rot * Math.PI) / 2;
+  const c = Math.cos(a), s = Math.sin(a);
+  return new THREE.Vector3(v.x * c - v.z * s, v.y, v.x * s + v.z * c);
+}
+
+/** Height a placed part stands at: on a breadboard if its legs are in holes. */
+export function standHeight(c: Circuit, p: Placed): number {
+  return p.type === "led" || p.type === "button" ? (insertion(c, p) ? BB_HEIGHT : 0) : 0;
+}
+
+/** World position of a pin of a placed part (legs: where they touch down). */
+export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
+  const p = c.parts.find((q) => q.id === ref.part);
+  if (!p) return null;
+  let local: THREE.Vector3 | undefined;
+  if (p.type === "uno") local = unoPinMap().get(ref.pin);
+  else if (p.type === "breadboard") local = breadboardHoles().get(ref.pin);
+  else {
+    const l = LEGS[p.type][ref.pin];
+    if (l) local = new THREE.Vector3(l[0], 0, l[1]);
+  }
+  if (!local) return null;
+  const w = turn(local, p.rot);
+  const y = p.type === "led" || p.type === "button" ? standHeight(c, p) : local.y;
+  return new THREE.Vector3(p.x + w.x, y, p.z + w.z);
+}
+
+/** Every connectable pin in the circuit (holes and Arduino pins), for the wire tool. */
+export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
+  const out: { ref: PinRef; pos: THREE.Vector3 }[] = [];
+  for (const p of c.parts) {
+    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : [];
+    for (const n of names) {
+      const pos = pinWorld(c, { part: p.id, pin: n });
+      if (pos) out.push({ ref: { part: p.id, pin: n }, pos });
+    }
+  }
+  return out;
+}
+
+/** Which breadboard hole each leg of an LED or button sits in, or null if not plugged in. */
+export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null {
+  if (p.type !== "led" && p.type !== "button") return null;
+  const legs = LEGS[p.type];
+  const out: Record<string, PinRef> = {};
+  for (const [leg, [lx, lz]] of Object.entries(legs)) {
+    const w = turn(new THREE.Vector3(lx, 0, lz), p.rot);
+    const at = new THREE.Vector3(p.x + w.x, 0, p.z + w.z);
+    let found: PinRef | null = null;
+    for (const bb of c.parts) {
+      if (bb.type !== "breadboard") continue;
+      for (const [name, local] of breadboardHoles()) {
+        const hw = turn(local, bb.rot);
+        if (Math.hypot(bb.x + hw.x - at.x, bb.z + hw.z - at.z) < 0.6) {
+          found = { part: bb.id, pin: name };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (!found) return null;
+    out[leg] = found;
+  }
+  return out;
+}
+
+/**
+ * Where to put an LED or button dropped near (x, z): if its first leg is close
+ * to a breadboard hole, shift it so every leg lands exactly in a hole.
+ */
+export function snap(c: Circuit, p: Placed): Placed {
+  if (p.type !== "led" && p.type !== "button") return p;
+  const [first] = Object.values(LEGS[p.type]);
+  const w = turn(new THREE.Vector3(first[0], 0, first[1]), p.rot);
+  const leg = new THREE.Vector2(p.x + w.x, p.z + w.z);
+  let best: { d: number; x: number; z: number } | null = null;
+  for (const bb of c.parts) {
+    if (bb.type !== "breadboard") continue;
+    for (const [, local] of breadboardHoles()) {
+      const hw = turn(local, bb.rot);
+      const d = Math.hypot(bb.x + hw.x - leg.x, bb.z + hw.z - leg.y);
+      if (d < 3 && (!best || d < best.d)) best = { d, x: bb.x + hw.x, z: bb.z + hw.z };
+    }
+  }
+  if (!best) return p;
+  const moved = { ...p, x: p.x + best.x - leg.x, z: p.z + best.z - leg.y };
+  return insertion(c, moved) ? moved : p;
+}
+
+/** Parts whose legs sit in this breadboard (they move with it). */
+export function riders(c: Circuit, bbId: string): string[] {
+  return c.parts.filter((p) => {
+    const ins = insertion(c, p);
+    return ins && Object.values(ins).some((r) => r.part === bbId);
+  }).map((p) => p.id);
+}
+
+/** A part's footprint rectangle on the mat (for picking an empty spot). */
+export function footprint(p: Placed): { x0: number; z0: number; x1: number; z1: number } {
+  const [w, d] = SIZE[p.type];
+  const [hw, hd] = p.rot % 2 ? [d / 2, w / 2] : [w / 2, d / 2];
+  // The Uno's origin is its board centre; same for the others.
+  return { x0: p.x - hw, z0: p.z - hd, x1: p.x + hw, z1: p.z + hd };
+}
+
+let counter = 0;
+export function newId(c: Circuit, prefix: string): string {
+  const used = new Set([...c.parts.map((p) => p.id), ...c.links.map((l) => l.id)]);
+  let id = "";
+  do id = `${prefix}${++counter}`;
+  while (used.has(id));
+  return id;
+}
+
+export function clone(c: Circuit): Circuit {
+  return JSON.parse(JSON.stringify(c)) as Circuit;
+}

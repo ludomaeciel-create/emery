@@ -10,6 +10,7 @@ mod focus;
 mod fix;
 mod gemini;
 mod groq;
+mod lab;
 mod gemini_hooks;
 mod agent_hooks;
 mod guard;
@@ -992,6 +993,10 @@ pub fn run() {
         .manage(PhoneChats::default())
         .invoke_handler(tauri::generate_handler![
             log_ui,
+            lab::lab_list,
+            lab::lab_save,
+            lab::lab_load,
+            lab::lab_delete,
             boot,
             save_settings,
             set_collapsed,

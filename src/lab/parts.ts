@@ -128,8 +128,9 @@ export function makeDesk(): THREE.Group {
 
 export interface Uno {
   group: THREE.Group;
-  /** Top of the header socket for a pin name: "13", "GND", "5V", … */
+  /** Top of the header socket for a pin name: "D13", "GND", "5V", … (local) */
   pin(name: string): THREE.Vector3;
+  pins: string[];
   setPowerLed(on: boolean): void;
   setPin13Led(on: boolean): void;
 }
@@ -137,7 +138,7 @@ export interface Uno {
 const metal = () => std("#C8CDD2", { metalness: 0.9, roughness: 0.28 });
 const black = () => std("#17191C", { roughness: 0.5 });
 
-export function makeUno(AX = -62, AZ = 4): Uno {
+export function makeUno(AX = 0, AZ = 0): Uno {
   const g = new THREE.Group();
   const BW = 68.6, BD = 53.4, PCB = 1.6;
   const pcbTex = canvasTex(1372, 1068, (c) => {
@@ -201,8 +202,8 @@ export function makeUno(AX = -62, AZ = 4): Uno {
   header(8, d1 + 21.6, zTop);
   header(8, AX - 12, zBot);
   header(6, AX + 11, zBot);
-  const topRow = ["SCL", "SDA", "AREF", "GND", "13", "12", "11", "10", "9", "8"];
-  const topRow2 = ["7", "6", "5", "4", "3", "2", "1", "0"];
+  const topRow = ["SCL", "SDA", "AREF", "GND", "D13", "D12", "D11", "D10", "D9", "D8"];
+  const topRow2 = ["D7", "D6", "D5", "D4", "D3", "D2", "D1", "D0"];
   const power = ["NC", "IOREF", "RESET", "3V3", "5V", "GND2", "GND3", "VIN"];
   const analog = ["A0", "A1", "A2", "A3", "A4", "A5"];
   const pin = (name: string) => {
@@ -219,6 +220,7 @@ export function makeUno(AX = -62, AZ = 4): Uno {
   return {
     group: g,
     pin,
+    pins: [...topRow, ...topRow2, ...power.filter((p) => p !== "NC"), ...analog],
     setPowerLed: (on) => { onMat.emissiveIntensity = on ? 1.6 : 0; },
     setPin13Led: (on) => { lMat.emissiveIntensity = on ? 1.5 : 0; },
   };
@@ -232,10 +234,12 @@ export interface Breadboard {
   hole(col: number, row: string): THREE.Vector3;
   /** Rail hole: column 1–30; rail "top+", "top-", "bot+", "bot-". */
   rail(col: number, rail: string): THREE.Vector3;
+  /** Every hole by name: "a1"…"j30", rails "tp1" (top +), "tn1", "bp1", "bn1". */
+  holes: Map<string, THREE.Vector3>;
   height: number;
 }
 
-export function makeBreadboard(BX = 58, BZ = 4): Breadboard {
+export function makeBreadboard(BX = 0, BZ = 0): Breadboard {
   const g = new THREE.Group();
   const BBW = 84, BBD = 56, BBH = 9, cols = 30, pitch = 2.54;
   const x0 = -((cols - 1) * pitch) / 2;
@@ -264,8 +268,15 @@ export function makeBreadboard(BX = 58, BZ = 4): Breadboard {
   top.position.set(BX, BBH + 0.02, BZ);
   top.receiveShadow = true;
   g.add(top);
+  const holes = new Map<string, THREE.Vector3>();
+  for (let col = 1; col <= cols; col++) {
+    for (let r = 0; r < 10; r++) holes.set(`${"abcdefghij"[r]}${col}`, new THREE.Vector3(BX + x0 + (col - 1) * pitch, BBH, BZ + rowZ(r)));
+    if ((col - 1) % 6 !== 5)
+      for (const [name, key] of [["tp", "top+"], ["tn", "top-"], ["bp", "bot+"], ["bn", "bot-"]]) holes.set(`${name}${col}`, new THREE.Vector3(BX + x0 + (col - 1) * pitch, BBH, BZ + railZ[key]));
+  }
   return {
     group: g,
+    holes,
     height: BBH,
     hole: (col, row) => new THREE.Vector3(BX + x0 + (col - 1) * pitch, BBH, BZ + rowZ("abcdefghij".indexOf(row))),
     rail: (col, r) => new THREE.Vector3(BX + x0 + (col - 1) * pitch, BBH, BZ + railZ[r]),
@@ -276,7 +287,8 @@ export function makeBreadboard(BX = 58, BZ = 4): Breadboard {
 
 export interface Led {
   group: THREE.Group;
-  setLevel(level: 0 | 1 | 2): void; // off, on, too bright (no resistor)
+  /** 0 = off, 1 = normal, above 1 = too much current. */
+  setLevel(level: number): void;
 }
 
 const glowTextures = new Map<string, THREE.Texture>();
@@ -296,39 +308,74 @@ function glowTex(color: string) {
   return t;
 }
 
-export function makeLed(color: string, anode: THREE.Vector3, cathode: THREE.Vector3): Led {
+/** A 5 mm LED standing on its legs: anode (long leg) at x −1.27, cathode at +1.27. */
+export function makeLed(color: string): Led {
   const g = new THREE.Group();
   const body = std(color, { transparent: true, opacity: 0.92, roughness: 0.15, emissive: color, emissiveIntensity: 0 });
   const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
-  const mid = anode.clone().add(cathode).multiplyScalar(0.5);
-  for (const p of [anode, cathode]) {
+  for (const x of [-1.27, 1.27]) {
     const l = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 4), leg);
-    l.position.set(p.x, p.y + 2, p.z);
+    l.position.set(x, 2, 0);
     g.add(l);
   }
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 1, 28), body);
-  rim.position.set(mid.x, mid.y + 4.5, mid.z);
+  rim.position.set(0, 4.5, 0);
+  const flat = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.02, 6.2), body); // flat side marks the cathode
+  flat.position.set(2.75, 4.5, 0);
+  flat.visible = false;
   const cylb = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 5, 28), body);
-  cylb.position.set(mid.x, mid.y + 7.5, mid.z);
+  cylb.position.set(0, 7.5, 0);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), body);
-  dome.position.set(mid.x, mid.y + 10, mid.z);
+  dome.position.set(0, 10, 0);
   g.add(rim, cylb, dome);
   shadowed(g);
   const light = new THREE.PointLight(color, 0, 60, 2);
-  light.position.set(mid.x, mid.y + 9, mid.z);
+  light.position.set(0, 9, 0);
   g.add(light);
   const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-  glow.scale.set(26, 26, 1);
-  glow.position.set(mid.x, mid.y + 8.5, mid.z);
+  glow.position.set(0, 8.5, 0);
   glow.visible = false;
+  glow.raycast = () => {};
   g.add(glow);
   return {
     group: g,
     setLevel(level) {
-      body.emissiveIntensity = level === 0 ? 0 : level === 1 ? 2.6 : 4.5;
-      light.intensity = level === 0 ? 0 : level === 1 ? 900 : 1600;
-      glow.visible = level > 0;
-      glow.scale.setScalar(level === 2 ? 38 : 26);
+      const k = Math.min(level, 1.8);
+      body.emissiveIntensity = k * 2.6;
+      light.intensity = k * 900;
+      glow.visible = k > 0.02;
+      glow.scale.setScalar(18 + k * 10);
+    },
+  };
+}
+
+// ─── Push button (6 mm, straddles the middle channel) ─────────────────────────
+
+export interface Button {
+  group: THREE.Group;
+  setPressed(down: boolean): void;
+}
+
+/** Legs at (±3.81, ±3.2): two columns three holes apart, rows e and f. */
+export function makeButton(): Button {
+  const g = new THREE.Group();
+  const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
+  for (const [x, z] of [[-3.81, -3.2], [-3.81, 3.2], [3.81, -3.2], [3.81, 3.2]]) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(0.6, 3, 0.3), leg);
+    l.position.set(x, 1.5, z);
+    g.add(l);
+  }
+  box(g, 6.2, 3.4, 6.2, std("#141619", { roughness: 0.5 }), 0, 3.2, 0, 0.3);
+  const metalTop = box(g, 6.2, 0.3, 6.2, std("#C8CDD2", { metalness: 0.8, roughness: 0.35 }), 0, 5.05, 0);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 2.2, 24), std("#E04A4A", { roughness: 0.4 }));
+  cap.position.set(0, 6.3, 0);
+  g.add(cap);
+  metalTop.castShadow = true;
+  shadowed(g);
+  return {
+    group: g,
+    setPressed(down) {
+      cap.position.y = down ? 5.6 : 6.3;
     },
   };
 }

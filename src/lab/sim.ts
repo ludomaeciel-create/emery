@@ -2,7 +2,7 @@
 // the project's compiled program. Nothing here is faked: the LEDs follow the
 // chip's real pin registers and the serial monitor shows what the code prints.
 
-import { AVRIOPort, AVRTimer, AVRUSART, CPU, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, usart0Config } from "avr8js";
+import { AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, usart0Config } from "avr8js";
 
 const CLOCK = 16_000_000;
 
@@ -44,6 +44,12 @@ export class Uno {
     this.reset();
   }
 
+  /** Put another program on the chip (it starts from the beginning). */
+  load(program: Uint16Array) {
+    this.program = program;
+    this.reset();
+  }
+
   /** Simulated seconds since the program started. */
   get time() {
     return this.cpu.cycles / CLOCK;
@@ -51,6 +57,23 @@ export class Uno {
 
   isHigh(pin: number) {
     return this.levels[pin] === 1;
+  }
+
+  private where(pin: number): [AVRIOPort, number] {
+    return pin < 8 ? [this.ports.d, pin] : pin < 14 ? [this.ports.b, pin - 8] : [this.ports.c, pin - 14];
+  }
+
+  /** How the code set this pin up: output (high/low) or input (with pull-up?). */
+  mode(pin: number): "out-high" | "out-low" | "in" | "in-pullup" {
+    const [port, bit] = this.where(pin);
+    const s = port.pinState(bit);
+    return s === PinState.High ? "out-high" : s === PinState.Low ? "out-low" : s === PinState.InputPullUp ? "in-pullup" : "in";
+  }
+
+  /** What the outside world drives onto an input pin (a button, a wire to 5 V…). */
+  setInput(pin: number, high: boolean) {
+    const [port, bit] = this.where(pin);
+    port.setPin(bit, high);
   }
 
   reset() {

@@ -1,48 +1,49 @@
-// The 3D bench: renderer, lights, the desk, camera views, picking and the
-// little "drop in" animation when a build step places parts.
+// The 3D bench: renderer, lights, desk, camera views, and drawing whatever
+// circuit is in the model (rebuilding only the parts that changed).
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { makeDesk } from "./parts";
+import { arch, hop, makeBreadboard, makeButton, makeDesk, makeLed, makeResistor, makeUno, makeWire, type Button, type Led, type Uno } from "./parts";
+import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
 
-export const VIEW_NAMES: Record<View, string> = {
-  home: "Overview",
-  top: "Bird's eye",
-  n: "North",
-  e: "East",
-  s: "South",
-  w: "West",
-  eye: "Eye level",
+/** Azimuth (0 = from the south/front, 90 = east), elevation. */
+const VIEWS: Record<View, [number, number]> = {
+  home: [-35, 40],
+  s: [0, 36],
+  e: [90, 36],
+  n: [180, 36],
+  w: [270, 36],
+  eye: [0, 12],
+  top: [0, 89.5],
 };
 
-/** Azimuth (0 = from the south/front, 90 = east), elevation, distance. */
-const VIEWS: Record<View, [number, number, number]> = {
-  home: [-35, 40, 430],
-  s: [0, 36, 420],
-  e: [90, 36, 420],
-  n: [180, 36, 420],
-  w: [270, 36, 420],
-  eye: [0, 12, 400],
-  top: [0, 89.5, 430],
-};
-
-const CENTER = new THREE.Vector3(-2, 8, 6);
+interface Drawn {
+  sig: string;
+  group: THREE.Group;
+  led?: Led;
+  button?: Button;
+  uno?: Uno;
+}
 
 export class Bench {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly controls: OrbitControls;
-  private parts = new Map<string, THREE.Group>();
-  private drops: { o: THREE.Group; t0: number }[] = [];
+  private drawn = new Map<string, Drawn>();
+  private drops = new Map<string, number>();
   private tween: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t0: number } | null = null;
   private highlight: THREE.BoxHelper | null = null;
-  private pulse: { o: THREE.Object3D; t0: number } | null = null;
+  private highlightId: string | null = null;
+  private pulseT0 = 0;
+  private ghost: THREE.Group | null = null;
+  private markers: THREE.Mesh[] = [];
+  private center = new THREE.Vector3(-2, 8, 6);
+  private radius = 160;
   view: View | null = "home";
-  onPick: (id: string | null) => void = () => {};
   onView: (v: View | null) => void = () => {};
 
   constructor(private host: HTMLElement) {
@@ -51,19 +52,19 @@ export class Bench {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    host.appendChild(this.renderer.domElement);
+    host.prepend(this.renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.55;
     this.scene.background = new THREE.Color("#3A2A1E");
-    this.scene.fog = new THREE.Fog("#3A2A1E", 700, 1600);
+    this.scene.fog = new THREE.Fog("#3A2A1E", 800, 1800);
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#9aa4b2", 0.6));
     const sun = new THREE.DirectionalLight("#FFF1DE", 2.4);
     sun.position.set(-80, 220, 140);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 10, far: 700 });
+    Object.assign(sun.shadow.camera, { left: -220, right: 220, top: 220, bottom: -220, near: 10, far: 700 });
     sun.shadow.bias = -0.0004;
     this.scene.add(sun);
     this.scene.add(makeDesk());
@@ -72,10 +73,9 @@ export class Bench {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 90;
-    this.controls.maxDistance = 900;
+    this.controls.minDistance = 60;
+    this.controls.maxDistance = 1000;
     this.controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never under the desk
-    this.controls.target.copy(CENTER);
     this.controls.addEventListener("start", () => {
       this.tween = null;
       if (this.view) {
@@ -83,9 +83,8 @@ export class Bench {
         this.onView(null);
       }
     });
-    this.place(VIEWS.home, CENTER, true);
+    this.place(VIEWS.home, true);
 
-    this.pickHandlers();
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
     const loop = (now: number) => {
@@ -95,6 +94,10 @@ export class Bench {
     requestAnimationFrame(loop);
   }
 
+  get canvas() {
+    return this.renderer.domElement;
+  }
+
   private resize() {
     const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
     this.renderer.setSize(w, h, false);
@@ -102,13 +105,18 @@ export class Bench {
     this.camera.updateProjectionMatrix();
   }
 
-  private spot([az, el, d]: [number, number, number], target: THREE.Vector3) {
-    const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
-    return new THREE.Vector3(target.x + d * Math.cos(e) * Math.sin(a), target.y + d * Math.sin(e), target.z + d * Math.cos(e) * Math.cos(a));
+  // ─── Camera ──────────────────────────────────────────────────────────────────
+
+  /** Distance that shows a sphere of `radius` whole, whatever the window shape. */
+  private fitDistance(radius: number) {
+    const v = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const h = Math.atan(Math.tan(v) * this.camera.aspect);
+    return (radius * 1.15) / Math.sin(Math.min(v, h));
   }
 
-  private place(v: [number, number, number], target: THREE.Vector3, instant: boolean) {
-    const to = this.spot(v, target);
+  private place([az, el]: [number, number], instant: boolean, target = this.center, distance = this.fitDistance(this.radius)) {
+    const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
+    const to = new THREE.Vector3(target.x + distance * Math.cos(e) * Math.sin(a), target.y + distance * Math.sin(e), target.z + distance * Math.cos(e) * Math.cos(a));
     if (instant) {
       this.camera.position.copy(to);
       this.controls.target.copy(target);
@@ -118,10 +126,28 @@ export class Bench {
     this.tween = { from: this.camera.position.clone(), to, tFrom: this.controls.target.clone(), tTo: target.clone(), t0: performance.now() };
   }
 
+  /** Frame everything on the bench (or the empty mat). */
+  private measure() {
+    const box = new THREE.Box3();
+    for (const d of this.drawn.values()) box.expandByObject(d.group);
+    if (box.isEmpty()) {
+      this.center.set(-4, 0, 6);
+      this.radius = 150;
+      return;
+    }
+    box.getCenter(this.center);
+    this.radius = Math.max(60, box.getSize(new THREE.Vector3()).length() / 2);
+  }
+
   setView(v: View) {
     this.view = v;
-    this.place(VIEWS[v], CENTER, false);
+    this.measure();
+    this.place(VIEWS[v], false);
     this.onView(v);
+  }
+
+  fit() {
+    this.setView(this.view ?? "home");
   }
 
   zoom(factor: number) {
@@ -132,34 +158,97 @@ export class Bench {
 
   /** Look closely at one part (for "Show me"). */
   focus(id: string) {
-    const o = this.parts.get(id);
-    if (!o) return;
-    const box = new THREE.Box3().setFromObject(o);
+    const d = this.drawn.get(id);
+    if (!d) return;
+    const box = new THREE.Box3().setFromObject(d.group);
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3()).length();
     this.view = null;
     this.onView(null);
-    this.place([-20, 42, Math.max(140, size * 2.6)], c, false);
+    this.place([-20, 42], false, c, Math.max(110, size * 2.4));
     this.select(id);
-    this.pulse = { o, t0: performance.now() };
+    this.pulseT0 = performance.now();
   }
 
-  add(id: string, o: THREE.Group, animate: boolean) {
-    if (this.parts.has(id)) return;
-    this.parts.set(id, o);
-    this.scene.add(o);
-    if (animate) {
-      o.position.y = 60;
-      this.drops.push({ o, t0: performance.now() });
-    } else o.position.y = 0;
+  // ─── Drawing the circuit ─────────────────────────────────────────────────────
+
+  private build(c: Circuit, p: Placed): Drawn {
+    if (p.type === "uno") {
+      const uno = makeUno();
+      return { sig: "", group: uno.group, uno };
+    }
+    if (p.type === "breadboard") return { sig: "", group: makeBreadboard().group };
+    if (p.type === "led") {
+      const led = makeLed(p.color ?? "#FF3B4E");
+      return { sig: "", group: led.group, led };
+    }
+    const button = makeButton();
+    void c;
+    return { sig: "", group: button.group, button };
   }
 
-  remove(id: string) {
-    const o = this.parts.get(id);
-    if (!o) return;
-    this.scene.remove(o);
-    this.parts.delete(id);
-    if (this.highlight && this.highlight.userData.id === id) this.select(null);
+  private linkPoints(c: Circuit, l: Linked): [THREE.Vector3, THREE.Vector3] | null {
+    const a = pinWorld(c, l.a), b = pinWorld(c, l.b);
+    return a && b ? [a, b] : null;
+  }
+
+  /** Bring the scene in line with the model. New parts drop in if `animate`. */
+  sync(c: Circuit, animate: boolean) {
+    const seen = new Set<string>();
+    for (const p of c.parts) {
+      seen.add(p.id);
+      const y = standHeight(c, p);
+      const sig = `${p.type}|${p.color ?? ""}`;
+      let d = this.drawn.get(p.id);
+      if (!d || d.sig !== sig) {
+        if (d) this.scene.remove(d.group);
+        d = { ...this.build(c, p), sig };
+        d.group.userData.id = p.id;
+        this.drawn.set(p.id, d);
+        this.scene.add(d.group);
+        if (animate) this.drops.set(p.id, performance.now());
+      }
+      d.group.userData.baseY = y;
+      if (!this.drops.has(p.id)) d.group.position.set(p.x, y, p.z);
+      else d.group.position.x = p.x, d.group.position.z = p.z;
+      d.group.rotation.y = (p.rot * Math.PI) / 2;
+    }
+    for (const l of c.links) {
+      seen.add(l.id);
+      const pts = this.linkPoints(c, l);
+      if (!pts) continue;
+      const [a, b] = pts;
+      const sig = `${l.type}|${l.color}|${a.toArray().map((v) => v.toFixed(2))}|${b.toArray().map((v) => v.toFixed(2))}`;
+      const d = this.drawn.get(l.id);
+      if (d && d.sig === sig) continue;
+      if (d) this.scene.remove(d.group);
+      const group = l.type === "resistor" ? makeResistor(a, b) : makeWire(route(a, b), l.color ?? "#E2464F");
+      group.userData.id = l.id;
+      this.drawn.set(l.id, { sig, group });
+      this.scene.add(group);
+    }
+    for (const [id, d] of this.drawn) {
+      if (seen.has(id)) continue;
+      this.scene.remove(d.group);
+      this.drawn.delete(id);
+      if (this.highlightId === id) this.select(null);
+    }
+    if (this.highlightId) this.select(this.highlightId);
+  }
+
+  setLed(id: string, level: number) {
+    this.drawn.get(id)?.led?.setLevel(level);
+  }
+
+  setPressed(id: string, down: boolean) {
+    this.drawn.get(id)?.button?.setPressed(down);
+  }
+
+  setBoardLeds(power: boolean, pin13: boolean) {
+    for (const d of this.drawn.values()) {
+      d.uno?.setPowerLed(power);
+      d.uno?.setPin13Led(pin13);
+    }
   }
 
   select(id: string | null) {
@@ -168,37 +257,83 @@ export class Bench {
       this.highlight.dispose();
       this.highlight = null;
     }
-    const o = id ? this.parts.get(id) : null;
-    if (o) {
-      this.highlight = new THREE.BoxHelper(o, 0xff6f86);
-      this.highlight.userData.id = id;
+    this.highlightId = id;
+    const d = id ? this.drawn.get(id) : null;
+    if (d) {
+      this.highlight = new THREE.BoxHelper(d.group, 0xff6f86);
       this.scene.add(this.highlight);
     }
   }
 
-  private pickHandlers() {
-    const el = this.renderer.domElement;
-    const ray = new THREE.Raycaster();
-    let down: { x: number; y: number } | null = null;
-    el.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
-    el.addEventListener("pointerup", (e) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 || e.button !== 0) return;
-      down = null;
-      const r = el.getBoundingClientRect();
-      ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
-      const hits = ray.intersectObjects([...this.parts.values()], true);
-      for (const h of hits) {
-        let o: THREE.Object3D | null = h.object;
-        while (o && !o.userData.id) o = o.parent;
-        if (o && (o as THREE.Sprite).isSprite !== true) {
-          this.select(o.userData.id);
-          this.onPick(o.userData.id);
-          return;
-        }
-      }
-      this.select(null);
-      this.onPick(null);
+  // ─── Ghosts and pin markers (for placing and wiring) ─────────────────────────
+
+  showGhost(p: Placed | null, c: Circuit) {
+    if (this.ghost) {
+      this.scene.remove(this.ghost);
+      this.ghost = null;
+    }
+    if (!p) return;
+    const g = this.build(c, p).group;
+    const see = (m: THREE.Material) => {
+      const cm = m.clone();
+      cm.transparent = true;
+      cm.opacity = 0.55;
+      return cm;
+    };
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.material) mesh.material = Array.isArray(mesh.material) ? mesh.material.map(see) : see(mesh.material);
+      o.raycast = () => {};
     });
+    g.position.set(p.x, standHeight(c, p), p.z);
+    g.rotation.y = (p.rot * Math.PI) / 2;
+    this.ghost = g;
+    this.scene.add(g);
+  }
+
+  showMarkers(points: { pos: THREE.Vector3; color: number }[]) {
+    for (const m of this.markers) this.scene.remove(m);
+    this.markers = points.map(({ pos, color }) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.35, 8, 24), new THREE.MeshBasicMaterial({ color, depthTest: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.copy(pos).add(new THREE.Vector3(0, 0.3, 0));
+      m.renderOrder = 10;
+      this.scene.add(m);
+      return m;
+    });
+  }
+
+  // ─── Pointer helpers ─────────────────────────────────────────────────────────
+
+  private ray(e: { clientX: number; clientY: number }) {
+    const r = this.canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    return ray;
+  }
+
+  /** Where the pointer meets the mat (or a plane at height y). */
+  ground(e: { clientX: number; clientY: number }, y = 0): THREE.Vector3 | null {
+    const hit = new THREE.Vector3();
+    return this.ray(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), hit) ? hit : null;
+  }
+
+  /** The part under the pointer, if any. */
+  pick(e: { clientX: number; clientY: number }): string | null {
+    const hits = this.ray(e).intersectObjects([...this.drawn.values()].map((d) => d.group), true);
+    for (const h of hits) {
+      let o: THREE.Object3D | null = h.object;
+      while (o && !o.userData.id) o = o.parent;
+      if (o) return o.userData.id as string;
+    }
+    return null;
+  }
+
+  /** Screen position (CSS pixels in the canvas) of a world point. */
+  screen(p: THREE.Vector3): { x: number; y: number } {
+    const v = p.clone().project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: ((v.x + 1) / 2) * r.width + r.left, y: ((1 - v.y) / 2) * r.height + r.top };
   }
 
   private frame(now: number) {
@@ -209,19 +344,25 @@ export class Bench {
       this.controls.target.lerpVectors(this.tween.tFrom, this.tween.tTo, e);
       if (k >= 1) this.tween = null;
     }
-    this.drops = this.drops.filter((d) => {
-      const k = Math.min(1, (now - d.t0) / 500);
-      const bounce = 1 - Math.pow(1 - k, 3);
-      d.o.position.y = 60 * (1 - bounce);
-      return k < 1;
-    });
-    if (this.highlight) this.highlight.update();
-    if (this.pulse && this.highlight) {
-      const k = (now - this.pulse.t0) / 1600;
-      (this.highlight.material as THREE.LineBasicMaterial).color.setHSL(0.97, 1, 0.6 + 0.25 * Math.sin(k * 12));
-      if (k > 1) this.pulse = null;
+    for (const [id, t0] of this.drops) {
+      const d = this.drawn.get(id);
+      const k = Math.min(1, (now - t0) / 500);
+      if (d) d.group.position.y = (d.group.userData.baseY ?? 0) + 60 * Math.pow(1 - k, 3);
+      if (k >= 1) this.drops.delete(id);
+    }
+    if (this.highlight) {
+      this.highlight.update();
+      const k = (now - this.pulseT0) / 1600;
+      (this.highlight.material as THREE.LineBasicMaterial).color.setHSL(0.97, 1, k < 1 ? 0.6 + 0.25 * Math.sin(k * 12) : 0.71);
     }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }
+}
+
+/** A wire's path: a low hop between nearby holes, an arch over longer gaps. */
+export function route(a: THREE.Vector3, b: THREE.Vector3): THREE.Vector3[] {
+  const flat = Math.hypot(a.x - b.x, a.z - b.z);
+  if (flat < 32 && Math.abs(a.y - b.y) < 1) return hop(a, b, 2.5 + flat * 0.06);
+  return arch(a, b, 12 + flat * 0.14, 0);
 }

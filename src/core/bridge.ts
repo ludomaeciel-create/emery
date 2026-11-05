@@ -172,6 +172,10 @@ export const Bridge = {
   builderOpen: (path: string, folder: boolean) => callOrThrow<void>("builder_open", { path, folder }),
   openBuilderWindow: () => call<void>("open_builder_window"),
   openLabWindow: () => call<void>("open_lab_window"),
+  labList: () => callOrThrow<{ name: string; saved_at: number }[]>("lab_list"),
+  labSave: (name: string, data: string) => callOrThrow<string>("lab_save", { name, data }),
+  labLoad: (name: string) => callOrThrow<string>("lab_load", { name }),
+  labDelete: (name: string) => callOrThrow<void>("lab_delete", { name }),
   activeWindow: () => call<{ title: string; exe: string }>("active_window"),
   /** "letter" or "scam" about a file (photos from the phone). */
   assistFile: (path: string, task: string, note: string, reader: string) =>
