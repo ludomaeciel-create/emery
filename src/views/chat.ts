@@ -273,6 +273,9 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   // 🛠 The Project Builder: photos of parts → wiring, steps, code.
   const build = h("button", { class: "send-btn look-btn map-btn", title: t("b.open"), text: "🛠" });
   build.addEventListener("click", () => void Bridge.openBuilderWindow());
+  // 🔬 Emery Lab: the 3D bench with a simulated Arduino.
+  const lab = h("button", { class: "send-btn look-btn map-btn", title: "Emery Lab", text: "🔬" });
+  lab.addEventListener("click", () => void Bridge.openLabWindow());
   map.addEventListener("click", () => {
     if (!sending) mapHook?.();
   });
@@ -369,7 +372,7 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   });
 
   const mic = h("button", { class: "send-btn mic-btn", title: t("voice.speak") }, svg(ICONS.mic, 13));
-  const bar = h("div", { class: "chat-bar" }, input, mic, build, map, look, send);
+  const bar = h("div", { class: "chat-bar" }, input, mic, lab, build, map, look, send);
   // Quick actions on an empty chat: what Emery can do right now.
   const quickRow = h("div", { class: "quick-row" });
   let quickKey = "";

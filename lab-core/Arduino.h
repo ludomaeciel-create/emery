@@ -1,0 +1,55 @@
+// Emery Lab mini core: the small part of the Arduino language the lab's ready
+// projects use (pinMode, digitalWrite, digitalRead, delay, millis, analogWrite,
+// Serial.print). Written for Emery (MIT); not the official Arduino core.
+// Target: ATmega328P at 16 MHz, the chip on an Arduino Uno.
+#pragma once
+#include <stdint.h>
+#include <stddef.h>
+
+#define HIGH 1
+#define LOW 0
+#define INPUT 0
+#define OUTPUT 1
+#define INPUT_PULLUP 2
+#define LED_BUILTIN 13
+#define A0 14
+#define A1 15
+#define A2 16
+#define A3 17
+#define A4 18
+#define A5 19
+
+typedef uint8_t byte;
+typedef bool boolean;
+
+void pinMode(uint8_t pin, uint8_t mode);
+void digitalWrite(uint8_t pin, uint8_t value);
+int digitalRead(uint8_t pin);
+void analogWrite(uint8_t pin, int value);
+unsigned long millis();
+unsigned long micros();
+void delay(unsigned long ms);
+void delayMicroseconds(unsigned int us);
+long map(long x, long inMin, long inMax, long outMin, long outMax);
+long random(long max);
+long random(long min, long max);
+
+class SerialPort {
+public:
+  void begin(unsigned long baud);
+  void write(char c);
+  void print(const char *s);
+  void print(long n);
+  void print(int n) { print((long)n); }
+  void print(unsigned long n);
+  void print(char c) { write(c); }
+  void println();
+  void println(const char *s) { print(s); println(); }
+  void println(long n) { print(n); println(); }
+  void println(int n) { print((long)n); println(); }
+  void println(unsigned long n) { print(n); println(); }
+};
+extern SerialPort Serial;
+
+void setup();
+void loop();

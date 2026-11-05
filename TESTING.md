@@ -290,6 +290,22 @@ Telegram must be set up (section 4). Try **different** projects, not only the tr
 - [ ] 18.6 *"I want to build a website"* → tap **🙅 Not electronics** → a normal answer.
 - [ ] 18.7 Write *"projects"*: the project notebook, where each coding project stopped.
 
+## 19. Emery Lab, first build (new)
+
+Open it: right-click Emery's tray icon → **Emery Lab…**, or the 🔬 button next to 🛠 in the chat. It opens full screen.
+
+- [ ] The 3D bench appears: Arduino and breadboard on the navy EMERY LAB mat, on a wooden desk.
+- [ ] Drag with the left mouse button: the bench turns. Scroll: zoom. Right-drag: slide.
+- [ ] Compass (bottom right): N, E, S, W, Bird's eye, Overview, Eye level each fly the camera there.
+- [ ] Click a part (an LED, a wire, the Arduino): it gets a pink box, and "This part" shows what it does.
+- [ ] Press **Run**: the red LED lights for 3 s, then yellow 1 s, then green 3 s, again and again.
+- [ ] Open the **Code** bar: the pin timeline draws D13/D12/D11 live, the serial monitor prints RED / YELLOW / GREEN.
+- [ ] Safety check says the green LED would burn. When green is on, it glows too bright. **Fix it: add a resistor** puts a resistor in and the warning goes away.
+- [ ] "Build it yourself, step by step" → Start, Next… each step drops its parts in. Hint and Show me work. Press Run halfway: only the LEDs that are fully wired light.
+- [ ] Emery's **Why?** answers with internet; without internet it says so politely.
+- [ ] The ‹ and › buttons fold the side panels; the bench gets bigger.
+- [ ] Is it smooth on your PC? (Note if the lights switch slower than 3 s / 1 s / 3 s.)
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

@@ -1,0 +1,28 @@
+// Compiles the lab's ready projects (lab-projects/*.ino) against the Emery Lab
+// mini core into Intel HEX files the simulator runs (src/lab/projects/*.hex).
+// Needs avr-gcc (Linux: apt install gcc-avr avr-libc). The .hex files are
+// committed, so building Emery itself does not need avr-gcc.
+//   node scripts/build-lab-hex.mjs
+import { execFileSync } from "node:child_process";
+import { readdirSync, mkdtempSync, copyFileSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { join, resolve, basename } from "node:path";
+import { tmpdir } from "node:os";
+
+const root = resolve(import.meta.dirname, "..");
+const core = join(root, "lab-core");
+const out = join(root, "src/lab/projects");
+const flags = ["-mmcu=atmega328p", "-DF_CPU=16000000UL", "-Os", "-std=gnu++11", "-fno-exceptions", "-ffunction-sections", "-fdata-sections", `-I${core}`];
+
+for (const f of readdirSync(join(root, "lab-projects")).filter((f) => f.endsWith(".ino"))) {
+  const name = basename(f, ".ino");
+  const tmp = mkdtempSync(join(tmpdir(), "emery-lab-"));
+  const cpp = join(tmp, `${name}.cpp`);
+  writeFileSync(cpp, `#include "Arduino.h"\n#line 1 "${f}"\n` + readFileSync(join(root, "lab-projects", f), "utf8"));
+  const elf = join(tmp, `${name}.elf`);
+  execFileSync("avr-g++", [...flags, "-Wl,--gc-sections", cpp, join(core, "core.cpp"), "-o", elf], { stdio: "inherit" });
+  execFileSync("avr-objcopy", ["-O", "ihex", "-R", ".eeprom", elf, join(out, `${name}.hex`)]);
+  copyFileSync(join(root, "lab-projects", f), join(out, f));
+  const size = execFileSync("avr-size", [elf]).toString().trim().split("\n").pop();
+  console.log(`${name}: ${size}`);
+  rmSync(tmp, { recursive: true, force: true });
+}

@@ -63,6 +63,7 @@ export default defineConfig({
         island: resolve(__dirname, "index.html"),
         settings: resolve(__dirname, "settings.html"),
         builder: resolve(__dirname, "builder.html"),
+        lab: resolve(__dirname, "lab.html"),
       },
     },
   },

@@ -1,0 +1,101 @@
+// Emery Lab mini core (MIT). See Arduino.h.
+#include "Arduino.h"
+#include <avr/io.h>
+#include <avr/interrupt.h>
+
+static volatile unsigned long ms_count = 0;
+static volatile uint8_t ms_frac = 0;
+
+// Timer0, prescaler 64: one overflow every 1.024 ms at 16 MHz (like the Uno).
+ISR(TIMER0_OVF_vect) {
+  unsigned long m = ms_count;
+  uint8_t f = ms_frac + 3; // 24 us per overflow, counted in units of 8 us
+  m += 1;
+  if (f >= 125) { f -= 125; m += 1; }
+  ms_frac = f;
+  ms_count = m;
+}
+
+unsigned long millis() {
+  uint8_t s = SREG; cli();
+  unsigned long m = ms_count;
+  SREG = s;
+  return m;
+}
+
+unsigned long micros() {
+  uint8_t s = SREG; cli();
+  unsigned long m = ms_count;
+  uint8_t t = TCNT0;
+  SREG = s;
+  return m * 1000UL + t * 4UL;
+}
+
+void delay(unsigned long ms) {
+  unsigned long start = millis();
+  while (millis() - start < ms) {}
+}
+
+void delayMicroseconds(unsigned int us) {
+  unsigned long start = micros();
+  while (micros() - start < us) {}
+}
+
+static volatile uint8_t *ddr(uint8_t pin) { return pin < 8 ? &DDRD : pin < 14 ? &DDRB : &DDRC; }
+static volatile uint8_t *port(uint8_t pin) { return pin < 8 ? &PORTD : pin < 14 ? &PORTB : &PORTC; }
+static volatile uint8_t *inp(uint8_t pin) { return pin < 8 ? &PIND : pin < 14 ? &PINB : &PINC; }
+static uint8_t bit(uint8_t pin) { return 1 << (pin < 8 ? pin : pin < 14 ? pin - 8 : pin - 14); }
+
+void pinMode(uint8_t pin, uint8_t mode) {
+  if (pin > 19) return;
+  if (mode == OUTPUT) *ddr(pin) |= bit(pin);
+  else { *ddr(pin) &= ~bit(pin); if (mode == INPUT_PULLUP) *port(pin) |= bit(pin); else *port(pin) &= ~bit(pin); }
+}
+
+void digitalWrite(uint8_t pin, uint8_t value) {
+  if (pin > 19) return;
+  if (value) *port(pin) |= bit(pin); else *port(pin) &= ~bit(pin);
+}
+
+int digitalRead(uint8_t pin) {
+  if (pin > 19) return LOW;
+  return (*inp(pin) & bit(pin)) ? HIGH : LOW;
+}
+
+// Simple on/off version for now: the lab shows the pin as on above half.
+void analogWrite(uint8_t pin, int value) { pinMode(pin, OUTPUT); digitalWrite(pin, value >= 128 ? HIGH : LOW); }
+
+long map(long x, long inMin, long inMax, long outMin, long outMax) {
+  return (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
+}
+
+static unsigned long seed = 12345;
+long random(long max) { seed = seed * 1103515245UL + 12345UL; return max > 0 ? (long)((seed >> 8) % (unsigned long)max) : 0; }
+long random(long min, long max) { return min + random(max - min); }
+
+SerialPort Serial;
+void SerialPort::begin(unsigned long baud) {
+  uint16_t ubrr = (uint16_t)(16000000UL / 8UL / baud - 1);
+  UCSR0A = 1 << U2X0;
+  UBRR0H = ubrr >> 8; UBRR0L = ubrr & 0xff;
+  UCSR0B = (1 << TXEN0) | (1 << RXEN0);
+  UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);
+}
+void SerialPort::write(char c) { while (!(UCSR0A & (1 << UDRE0))) {} UDR0 = c; }
+void SerialPort::print(const char *s) { while (*s) write(*s++); }
+void SerialPort::print(unsigned long n) {
+  char buf[11]; uint8_t i = 0;
+  do { buf[i++] = '0' + n % 10; n /= 10; } while (n);
+  while (i) write(buf[--i]);
+}
+void SerialPort::print(long n) { if (n < 0) { write('-'); n = -n; } print((unsigned long)n); }
+void SerialPort::println() { write('\r'); write('\n'); }
+
+int main() {
+  TCCR0A = 0;
+  TCCR0B = (1 << CS01) | (1 << CS00); // prescaler 64
+  TIMSK0 = 1 << TOIE0;
+  sei();
+  setup();
+  for (;;) loop();
+}

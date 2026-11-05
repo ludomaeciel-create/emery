@@ -529,6 +529,11 @@ fn open_builder_window(app: AppHandle) {
     show_page_window(&app, "builder");
 }
 
+#[tauri::command]
+fn open_lab_window(app: AppHandle) {
+    show_lab_window(&app);
+}
+
 /// The microcontroller boards plugged in right now.
 #[tauri::command]
 async fn boards_list() -> Vec<boards::Board> {
@@ -931,6 +936,14 @@ pub fn show_builder_window(app: &AppHandle) {
     show_page_window(app, "builder");
 }
 
+/// Emery Lab opens big: the 3D bench needs the room.
+pub fn show_lab_window(app: &AppHandle) {
+    show_page_window(app, "lab");
+    if let Some(win) = app.get_webview_window("lab") {
+        let _ = win.maximize();
+    }
+}
+
 #[tauri::command]
 fn open_settings_window(app: AppHandle) {
     show_settings_window(&app);
@@ -1011,6 +1024,7 @@ pub fn run() {
             builder_open,
             builder_sim,
             open_builder_window,
+            open_lab_window,
             pick_folder,
             journal_write,
             memory_read,
@@ -1055,6 +1069,7 @@ pub fn run() {
             // Before the island: see create_page_window.
             create_page_window(&handle, "settings", "settings.html", "Settings — Emery", (560.0, 680.0));
             create_page_window(&handle, "builder", "builder.html", "Project Builder — Emery", (980.0, 760.0));
+            create_page_window(&handle, "lab", "lab.html", "Emery Lab", (1440.0, 900.0));
 
             if let Some(win) = island::window(&handle) {
                 platform::make_non_activating(&win);

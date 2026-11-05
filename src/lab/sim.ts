@@ -1,0 +1,115 @@
+// The simulated Arduino Uno: a real ATmega328P emulator (avr8js, MIT) running
+// the project's compiled program. Nothing here is faked: the LEDs follow the
+// chip's real pin registers and the serial monitor shows what the code prints.
+
+import { AVRIOPort, AVRTimer, AVRUSART, CPU, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, usart0Config } from "avr8js";
+
+const CLOCK = 16_000_000;
+
+export function parseHex(text: string): Uint16Array {
+  const program = new Uint16Array(0x8000 / 2);
+  const bytes = new Uint8Array(program.buffer);
+  for (const line of text.split(/\r?\n/)) {
+    if (line[0] !== ":") continue;
+    const n = parseInt(line.substr(1, 2), 16);
+    const addr = parseInt(line.substr(3, 4), 16);
+    const type = parseInt(line.substr(7, 2), 16);
+    if (type !== 0) continue;
+    for (let i = 0; i < n; i++) bytes[addr + i] = parseInt(line.substr(9 + i * 2, 2), 16);
+  }
+  return program;
+}
+
+export interface PinChange {
+  pin: number;
+  high: boolean;
+  /** Simulated time in seconds. */
+  t: number;
+}
+
+export class Uno {
+  private cpu!: CPU;
+  private ports!: { b: AVRIOPort; c: AVRIOPort; d: AVRIOPort };
+  private raf = 0;
+  private last = 0;
+  private levels = new Uint8Array(20);
+  private lineBuf = "";
+  running = false;
+  speed = 1;
+  onPin: (c: PinChange) => void = () => {};
+  onSerial: (line: string) => void = () => {};
+  onTick: () => void = () => {};
+
+  constructor(private program: Uint16Array) {
+    this.reset();
+  }
+
+  /** Simulated seconds since the program started. */
+  get time() {
+    return this.cpu.cycles / CLOCK;
+  }
+
+  isHigh(pin: number) {
+    return this.levels[pin] === 1;
+  }
+
+  reset() {
+    this.cpu = new CPU(this.program);
+    new AVRTimer(this.cpu, timer0Config);
+    const usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
+    usart.onByteTransmit = (b) => {
+      if (b === 10) {
+        this.onSerial(this.lineBuf.replace(/\r$/, ""));
+        this.lineBuf = "";
+      } else if (this.lineBuf.length < 500) this.lineBuf += String.fromCharCode(b);
+    };
+    const watch = (port: AVRIOPort, first: number, count: number) => {
+      port.addListener((value) => {
+        for (let i = 0; i < count; i++) {
+          const pin = first + i;
+          const high = (value >> i) & 1;
+          if (high !== this.levels[pin]) {
+            this.levels[pin] = high;
+            this.onPin({ pin, high: !!high, t: this.time });
+          }
+        }
+      });
+    };
+    this.ports = { b: new AVRIOPort(this.cpu, portBConfig), c: new AVRIOPort(this.cpu, portCConfig), d: new AVRIOPort(this.cpu, portDConfig) };
+    // Uno pins: D0–7 = PORTD, D8–13 = PORTB 0–5, A0–A5 (14–19) = PORTC.
+    for (let p = 0; p < 20; p++) if (this.levels[p]) { this.levels[p] = 0; this.onPin({ pin: p, high: false, t: 0 }); }
+    watch(this.ports.d, 0, 8);
+    watch(this.ports.b, 8, 6);
+    watch(this.ports.c, 14, 6);
+    this.lineBuf = "";
+  }
+
+  start() {
+    if (this.running) return;
+    this.running = true;
+    this.last = performance.now();
+    const frame = (now: number) => {
+      if (!this.running) return;
+      // Never try to catch up more than 100 ms (a hidden window, a slow PC).
+      const dt = Math.min(now - this.last, 100) / 1000;
+      this.last = now;
+      const until = this.cpu.cycles + dt * CLOCK * this.speed;
+      const deadline = performance.now() + 12; // keep the page responsive
+      while (this.cpu.cycles < until) {
+        for (let i = 0; i < 5000; i++) {
+          avrInstruction(this.cpu);
+          this.cpu.tick();
+        }
+        if (performance.now() > deadline) break;
+      }
+      this.onTick();
+      this.raf = requestAnimationFrame(frame);
+    };
+    this.raf = requestAnimationFrame(frame);
+  }
+
+  stop() {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  }
+}

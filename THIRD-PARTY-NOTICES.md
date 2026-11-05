@@ -32,3 +32,14 @@ SOFTWARE.
 Emery is built with Tauri, Rust crates and npm packages, each under its own
 licence (MIT, Apache-2.0 or similar). Their notices ship with each package and
 are listed in `Cargo.lock` and `package-lock.json`.
+
+## Emery Lab
+
+The lab's 3D bench uses **three.js** (MIT License, Copyright © 2010-2024
+three.js authors) and its simulated Arduino uses **avr8js** (MIT License,
+Copyright (c) 2019-2023 Uri Shaked). Both are bundled into the lab window; their
+full licence texts ship in `node_modules/three/LICENSE` and
+`node_modules/avr8js/LICENSE`.
+
+The lab's ready projects are compiled against Emery's own mini Arduino core
+(`lab-core/`, MIT, part of Emery), not the official Arduino core.

@@ -171,6 +171,7 @@ export const Bridge = {
     callOrThrow<{ sketch: string; folder: string }>("builder_save", { title, code, plan, svg }),
   builderOpen: (path: string, folder: boolean) => callOrThrow<void>("builder_open", { path, folder }),
   openBuilderWindow: () => call<void>("open_builder_window"),
+  openLabWindow: () => call<void>("open_lab_window"),
   activeWindow: () => call<{ title: string; exe: string }>("active_window"),
   /** "letter" or "scam" about a file (photos from the phone). */
   assistFile: (path: string, task: string, note: string, reader: string) =>
