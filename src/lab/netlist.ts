@@ -18,6 +18,18 @@ export interface PinSide {
   mode(pin: number): "out-high" | "out-low" | "in" | "in-pullup";
 }
 
+/** What the sensors feel right now (the Hand tool changes it). */
+export interface SensorWorld {
+  /** Light on a light sensor, 0 (dark) to 1 (flashlight). */
+  light(id: string): number;
+  /** Does the motion sensor see something move? */
+  motion(id: string): boolean;
+  /** Is it loud at the sound sensor (a clap)? */
+  loud(id: string): boolean;
+}
+
+export const QUIET_ROOM: SensorWorld = { light: () => 0.6, motion: () => false, loud: () => false };
+
 export interface LedResult {
   id: string;
   /** 0 = off, 1 = normal; above 1 = too much current. */
@@ -27,7 +39,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -37,6 +49,10 @@ export interface Solved {
   leds: Map<string, LedResult>;
   /** Input pin levels to feed back to the chip. */
   inputs: Map<number, boolean>;
+  /** Voltages on A0–A5 (channel → volts) for analogRead(). */
+  analog: Map<number, number>;
+  /** Sensors whose status light is on (powered light sensor, triggered motion/sound). */
+  activeSensors: Set<string>;
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -88,7 +104,7 @@ function nodeKey(c: Circuit, ref: PinRef): string {
   return `${p.id}:${ref.pin}`;
 }
 
-export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): Solved {
+export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, world: SensorWorld = QUIET_ROOM): Solved {
   const u = new Union();
   const uno = c.parts.find((p) => p.type === "uno");
   const ins = new Map(c.parts.map((p) => [p.id, insertion(c, p)] as const));
@@ -199,6 +215,31 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): S
         else if (mode === "in-pullup") drivers.push({ n, v: 5, r: 35_000 });
       }
   }
+  // Sensor modules: powered from 5 V (or 3.3 V) and GND, their OUT pin drives
+  // a voltage that follows the world.
+  const activeSensors = new Set<string>();
+  for (const p of c.parts) {
+    if (p.type !== "ldr" && p.type !== "pir" && p.type !== "mic") continue;
+    const vcc = legNode(p.id, "VCC"), g = legNode(p.id, "GND"), out = legNode(p.id, "OUT");
+    if (!vcc || !g || !out) {
+      problems.push({ kind: "unplugged", part: p.id });
+      continue;
+    }
+    const supply = uno && net(vcc) === net(`${uno.id}:5V`) ? 5 : uno && net(vcc) === net(`${uno.id}:3V3`) ? 3.3 : 0;
+    if (!supply || net(g) !== gnd) {
+      problems.push({ kind: "unpowered", part: p.id });
+      continue;
+    }
+    if (p.type === "ldr") {
+      // A light-dependent resistor divider: brighter light, lower voltage.
+      activeSensors.add(p.id);
+      drivers.push({ n: net(out), v: supply * (1 - 0.8 * Math.min(1, Math.max(0, world.light(p.id)))), r: 10_000 });
+    } else {
+      const on = p.type === "pir" ? world.motion(p.id) : world.loud(p.id);
+      if (on) activeSensors.add(p.id);
+      drivers.push({ n: net(out), v: on ? (p.type === "pir" ? 3.3 : supply) : 0, r: 100 });
+    }
+  }
   const res = resistors.map((r) => ({ a: r.a, b: r.b, ohms: r.ohms, id: r.link.id }));
   const live = uno && gnd ? analyse(gnd, drivers, res, ledParts) : null;
   if (live)
@@ -236,6 +277,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): S
 
   // Inputs: what each input pin reads.
   const inputs = new Map<number, boolean>();
+  const analog = new Map<number, number>();
+  if (uno && live) for (let ch = 0; ch < 6; ch++) analog.set(ch, Math.max(0, Math.min(5, live.v(net(`${uno.id}:A${ch}`)))));
   if (uno && chip) {
     for (let pin = 0; pin < 20; pin++) {
       const mode = chip.mode(pin);
@@ -246,7 +289,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): S
     }
   }
 
-  return { leds, inputs, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

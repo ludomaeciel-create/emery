@@ -4,7 +4,7 @@
 // buttons are pressed for you. Each test passes or fails with a plain reason.
 
 import type { Circuit } from "./model";
-import { solve } from "./netlist";
+import { solve, type SensorWorld } from "./netlist";
 import { PROGRAMS } from "./projects";
 import { Uno, parseHex } from "./sim";
 import type { LabKey } from "./i18n";
@@ -25,9 +25,14 @@ export async function runTests(c: Circuit, label: (id: string) => string): Promi
   const chip = new Uno(parseHex(prog.hex));
   const pressed = new Set<string>();
   const buttons = c.parts.filter((p) => p.type === "button").map((p) => p.id);
+  // What the sensors feel; the tests change it like a hand would.
+  const env = { light: 0.6, motion: false, loud: false };
+  const world: SensorWorld = { light: () => env.light, motion: () => env.motion, loud: () => env.loud };
+  const sensors = (t: string) => c.parts.filter((p) => p.type === t);
   const feed = () => {
-    const s = solve(c, chip, pressed);
+    const s = solve(c, chip, pressed, world);
     for (const [pin, high] of s.inputs) chip.setInput(pin, high);
+    for (const [ch, v] of s.analog) chip.setAnalog(ch, v);
     return s;
   };
   chip.onPin = () => void feed();
@@ -75,6 +80,54 @@ export async function runTests(c: Circuit, label: (id: string) => string): Promi
       out.push(!up.length ? { name: "lab.t.btn.up", ok: true } : { name: "lab.t.btn.up", ok: false, hint: "lab.t.btn.up.no" });
       out.push(down.length ? { name: "lab.t.btn.press", ok: true, vars: { what: names(down) } } : { name: "lab.t.btn.press", ok: false, hint: "lab.t.btn.press.no" });
       out.push(down.length && !after.length ? { name: "lab.t.btn.release", ok: true } : { name: "lab.t.btn.release", ok: false, hint: "lab.t.btn.up.no" });
+    }
+  } else if (prog.id === "night_light") {
+    if (!sensors("ldr").length) out.push({ name: "lab.t.sensor.add", ok: false, hint: "lab.t.sensor.none", vars: { what: "ldr" } });
+    else {
+      env.light = 1;
+      feed();
+      const bright = await litAt(1);
+      env.light = 0.05;
+      feed();
+      const dark = await litAt(2);
+      env.light = 1;
+      feed();
+      const back = await litAt(3);
+      out.push(!bright.length ? { name: "lab.t.night.day", ok: true } : { name: "lab.t.night.day", ok: false, hint: "lab.t.night.day.no" });
+      out.push(dark.length ? { name: "lab.t.night.dark", ok: true, vars: { what: names(dark) } } : { name: "lab.t.night.dark", ok: false, hint: "lab.t.sensor.wire" });
+      out.push(dark.length && !back.length ? { name: "lab.t.night.back", ok: true } : { name: "lab.t.night.back", ok: false, hint: "lab.t.night.day.no" });
+    }
+  } else if (prog.id === "motion_alarm") {
+    if (!sensors("pir").length) out.push({ name: "lab.t.sensor.add", ok: false, hint: "lab.t.sensor.none", vars: { what: "pir" } });
+    else {
+      const still = await litAt(0.5);
+      env.motion = true;
+      feed();
+      const moving = await litAt(1);
+      env.motion = false;
+      feed();
+      const after = await litAt(1.5);
+      out.push(!still.length ? { name: "lab.t.motion.still", ok: true } : { name: "lab.t.motion.still", ok: false, hint: "lab.t.motion.still.no" });
+      out.push(moving.length ? { name: "lab.t.motion.move", ok: true, vars: { what: names(moving) } } : { name: "lab.t.motion.move", ok: false, hint: "lab.t.sensor.wire" });
+      out.push(moving.length && !after.length ? { name: "lab.t.motion.stop", ok: true } : { name: "lab.t.motion.stop", ok: false, hint: "lab.t.motion.still.no" });
+    }
+  } else if (prog.id === "clap_light") {
+    if (!sensors("mic").length) out.push({ name: "lab.t.sensor.add", ok: false, hint: "lab.t.sensor.none", vars: { what: "mic" } });
+    else {
+      const quiet = await litAt(0.5);
+      const clapAt = async (t: number) => {
+        env.loud = true;
+        feed();
+        await litAt(t + 0.1);
+        env.loud = false;
+        feed();
+        return litAt(t + 0.8);
+      };
+      const one = await clapAt(0.6);
+      const two = await clapAt(1.6);
+      out.push(!quiet.length ? { name: "lab.t.clap.quiet", ok: true } : { name: "lab.t.clap.quiet", ok: false, hint: "lab.t.clap.quiet.no" });
+      out.push(one.length ? { name: "lab.t.clap.on", ok: true, vars: { what: names(one) } } : { name: "lab.t.clap.on", ok: false, hint: "lab.t.sensor.wire" });
+      out.push(one.length && !two.length ? { name: "lab.t.clap.off", ok: true } : { name: "lab.t.clap.off", ok: false, hint: "lab.t.clap.quiet.no" });
     }
   }
   return out;

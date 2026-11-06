@@ -210,14 +210,41 @@ body.fold-left .lab-rail-left, body.fold-right .lab-rail-right { display: block;
 .lab-ribbon .lab-tool:disabled { opacity: 0.35; }
 .lab-swatch.mat { width: 26px; height: 26px; border-radius: 6px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35); }
 
-/* Multimeter */
-.lab-meter { position: absolute; left: 14px; bottom: 56px; width: 240px; padding: 12px; border-radius: 16px; background: #2b2410; border: 2px solid #f2b33d; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 8px; z-index: 3; }
-.lab-meter-head { display: flex; align-items: center; gap: 8px; color: #ffe7b0; }
-.lab-meter-screen { background: #b9c7a6; color: #1d2416; border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; font-family: var(--mono); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35); }
-.lab-meter-screen b { font-size: 26px; font-weight: 600; letter-spacing: 1px; }
-.lab-meter-screen span { font-size: 11px; opacity: 0.8; min-height: 14px; }
+/* Multimeter: a handheld meter you can drag around the bench */
+.lab-meter { position: absolute; left: 14px; bottom: 56px; width: 268px; padding: 10px 12px 12px; border-radius: 22px; background: linear-gradient(180deg, #3a3016, #2a220e); border: 2px solid #f2b33d; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); display: flex; flex-direction: column; gap: 8px; z-index: 3; user-select: none; }
+.lab-meter-head { display: flex; align-items: center; gap: 8px; color: #ffe7b0; cursor: grab; font-size: 13px; }
+.lab-meter-head:active { cursor: grabbing; }
+.lab-grip { opacity: 0.6; letter-spacing: -1px; }
+.lab-grow { flex: 1; }
+.lab-meter-x { background: none; border: 0; color: #ffe7b0; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 4px; border-radius: 6px; }
+.lab-meter-x:hover { background: rgba(255, 255, 255, 0.1); }
+.lab-meter-screen { background: #b9c7a6; color: #1d2416; border-radius: 10px; padding: 10px 12px; min-height: 58px; display: flex; align-items: center; justify-content: flex-end; font-family: var(--mono); box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.4); border: 3px solid #1b1609; }
+.lab-meter-screen b { font-size: 34px; font-weight: 600; letter-spacing: 1px; }
 .lab-meter-screen.beep { background: #d8f0b8; }
-.lab-meter .lab-chip { flex: 1; }
+.lab-meter-modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.lab-meter-mode { height: 34px; border-radius: 10px; border: 1px solid #5b4a1e; background: #1b1609; color: #ffe7b0; font: 600 13px var(--mono); cursor: pointer; }
+.lab-meter-mode:hover { border-color: #f2b33d; }
+.lab-meter-mode.on { background: #f2b33d; color: #2a220e; border-color: #f2b33d; }
+.lab-probe { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: rgba(0, 0, 0, 0.25); color: #f4e6c4; font-size: 12.5px; border: 1px solid transparent; }
+.lab-probe.next { border-color: #f2b33d; }
+.lab-probe span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lab-probe i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.lab-probe i.red { background: #e53935; }
+.lab-probe i.black { background: #202226; border: 1px solid #8b8f96; }
+.lab-meter-small { border: 1px solid #5b4a1e; background: #1b1609; color: #ffe7b0; border-radius: 8px; padding: 4px 8px; font-size: 12px; cursor: pointer; }
+.lab-meter-small:hover:not(:disabled) { border-color: #f2b33d; }
+.lab-meter-small:disabled { opacity: 0.4; cursor: default; }
+.lab-meter-small.wide { flex: 1; padding: 7px 8px; }
+.lab-meter-row { display: flex; gap: 6px; }
+.lab-meter-say { margin: 0; min-height: 34px; color: #fff3d6; font-size: 13px; line-height: 1.35; }
+
+/* Hand tool bar, floating at the top of the bench */
+.lab-handbar { position: absolute; top: 12px; right: 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; max-width: min(470px, calc(100% - 24px)); padding: 8px 10px; border-radius: 16px; background: rgba(24, 33, 46, 0.94); border: 1px solid var(--line); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35); z-index: 3; }
+.lab-handbar .lab-tool { width: auto; flex-direction: row; gap: 6px; padding: 6px 10px; }
+.lab-hand-height { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 0 6px; }
+.lab-range { width: 110px; accent-color: var(--amber); }
+.lab-mono { font-family: var(--mono); color: var(--text); font-weight: 500; min-width: 54px; }
+.lab-hand-help { flex-basis: 100%; margin: 2px 0 0; text-align: center; color: var(--muted); font-size: 12px; }
 
 /* Notes pinned to the bench */
 .lab-notes { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
@@ -244,3 +271,20 @@ kbd { font-family: var(--mono); font-size: 12px; background: var(--card2); borde
 /* Full screen (focus): only the bench and the toolbar */
 body.focus .lab-code, body.focus .lab-status { display: none; }
 body.focus .lab-rail { display: none !important; }
+
+/* Make it permanent */
+.lab-modal.wide { width: min(980px, calc(100vw - 48px)); max-height: calc(100vh - 60px); overflow: auto; }
+.lab-pcb-tabs { display: flex; gap: 6px; }
+.lab-pcb-tab { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+.lab-pcb-tab.on { background: #33415a; color: #fff; border-color: #33415a; }
+.lab-pcb-plan { background: #F3EBD6; border-radius: 14px; overflow: auto; }
+.lab-pcb-plan svg { display: block; width: 100%; height: auto; max-height: 64vh; }
+.lab-pcb-steps { margin: 6px 0 0; }
+.lab-pcb-list { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.lab-pcb-list li { display: flex; gap: 12px; padding: 8px 12px; border-radius: 10px; background: var(--card); }
+.lab-pcb-list b { min-width: 64px; color: var(--amber); }
+@media print {
+  body.print-plan * { visibility: hidden !important; }
+  body.print-plan .lab-pcb-plan, body.print-plan .lab-pcb-plan * { visibility: visible !important; }
+  body.print-plan .lab-pcb-plan { position: fixed; left: 0; top: 0; width: 100%; }
+}

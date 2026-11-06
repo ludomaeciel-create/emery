@@ -317,7 +317,14 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 **Toolbar (new)** — tabs Build · Lab tools · View · Project under the top bar
 - [ ] Build: Pick, Wire (W, wire colours appear), Note (N: click the bench, type, Add; × removes it), Turn (R), Duplicate (Ctrl+D), Delete, Undo (Ctrl+Z), Redo (Ctrl+Y).
 - [ ] Lab tools → **Multimeter** (J): V⎓ click two points (Blink running: D13 to GND ≈ 4.7 V, across the resistor ≈ 2.7 V); mA click the resistor or LED (≈ 12 mA when lit); Ω across a resistor = 220 Ω; •))) beeps when two points are connected.
-- [ ] **Hand** (G): hold the mouse on the button to press it.
+- [ ] **Hand** (G): a 3D hand follows the mouse; the hand bar (top right) has Hand, Light, Clap and a Height slider. Hold the mouse on a button to press it.
+- [ ] **Sensors** (Parts: Light sensor, Motion sensor, Sound sensor; ready projects Night light, Motion alarm, Clap light). Run each project:
+  - Night light: Hand over the light sensor → the LED turns on; Light (flashlight) over it → off.
+  - Motion alarm: wave the hand near the motion sensor → LED on, stop moving → off within a second.
+  - Clap light: Clap → LED on, Clap again → off.
+  - Test Bench (T) passes 4 of 4 on each.
+- [ ] **New multimeter**: drag it by its top; big screen; V⎓ / mA / Ω / •))) buttons; red and black probe rows with **Move**; red/black probe pens appear on the pins; **Swap probes**; **Show on scope**; one plain sentence explains the result ("About 5 V: full power reaches here", "Not connected"…). Continuity beeps.
+- [ ] **Make PCB** (Lab tools, or P): perfboard plan of the breadboard (blue solder lines, jumpers, resistors, labelled pads to the Arduino) and a Wiring list. **Save plan** puts a PNG in Pictures\Emery Lab; **Print** prints only the plan.
 - [ ] **Scope**: opens the pin timeline; "+ pin" adds any pin, a pin chip removes it.
 - [ ] **Charts** (K): Ohm's law, LED resistor (5 V, 2 V, 15 mA → 200 Ω → use 220 Ω), resistor colour bands.
 - [ ] View: X-ray (boards see-through), Shadows on/off, Full screen (F, again to leave), Fit all (H), mat colours (navy, green, grey, bare wood).

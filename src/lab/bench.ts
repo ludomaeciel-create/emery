@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBreadboard, makeButton, makeDesk, makeLed, makeResistor, makeUno, makeWire, type Button, type Led, type Uno } from "./parts";
+import { arch, hop, makeBreadboard, makeButton, makeDesk, makeFlashlight, makeHand, makeLed, makeResistor, makeSensor, makeUno, makeWire, type Button, type Led, type Sensor, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -26,6 +26,7 @@ interface Drawn {
   led?: Led;
   button?: Button;
   uno?: Uno;
+  sensor?: Sensor;
 }
 
 export class Bench {
@@ -44,6 +45,9 @@ export class Bench {
   private center = new THREE.Vector3(-2, 8, 6);
   private radius = 160;
   private desk: THREE.Group;
+  private hand: THREE.Group | null = null;
+  private flashlight: THREE.Group | null = null;
+  private clapT0 = 0;
   private sun: THREE.DirectionalLight;
   private xray = false;
   view: View | null = "home";
@@ -228,6 +232,10 @@ export class Bench {
       const led = makeLed(p.color ?? "#FF3B4E");
       return { sig: "", group: led.group, led };
     }
+    if (p.type === "ldr" || p.type === "pir" || p.type === "mic") {
+      const sensor = makeSensor(p.type);
+      return { sig: "", group: sensor.group, sensor };
+    }
     const button = makeButton();
     void c;
     return { sig: "", group: button.group, button };
@@ -285,6 +293,33 @@ export class Bench {
 
   setLed(id: string, level: number) {
     this.drawn.get(id)?.led?.setLevel(level);
+  }
+
+  /**
+   * The Hand tool on the bench: a hand (or a flashlight) hovering at `height` mm
+   * over (x, z), or hidden when `kind` is null.
+   */
+  setHand(kind: "hand" | "light" | null, x = 0, z = 0, height = 60) {
+    if (!this.hand) {
+      this.hand = makeHand();
+      this.hand.scale.setScalar(0.8);
+      this.flashlight = makeFlashlight().group;
+      this.scene.add(this.hand, this.flashlight);
+    }
+    this.hand.visible = kind === "hand";
+    this.flashlight!.visible = kind === "light";
+    // The palm's centre sits over the pointer.
+    this.hand.position.set(x, height + 9, z - 20);
+    this.flashlight!.position.set(x, height + 8, z);
+  }
+
+  /** A clap: the hand jumps a little. */
+  clap() {
+    this.clapT0 = performance.now();
+  }
+
+  setSensor(id: string, on: boolean) {
+    this.drawn.get(id)?.sensor?.setActive(on);
   }
 
   setPressed(id: string, down: boolean) {
@@ -350,6 +385,35 @@ export class Bench {
     });
   }
 
+  private probes: THREE.Group[] = [];
+
+  /** Multimeter probe pens touching pins (red, black). */
+  showProbes(points: { pos: THREE.Vector3; color: number }[]) {
+    for (const p of this.probes) this.scene.remove(p);
+    this.probes = points.map(({ pos, color }) => {
+      const g = new THREE.Group();
+      const body = new THREE.MeshStandardMaterial({ color, roughness: 0.45 });
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.7, 6, 12), new THREE.MeshStandardMaterial({ color: "#C8CDD2", metalness: 0.9, roughness: 0.3 }));
+      tip.rotation.x = Math.PI;
+      tip.position.y = 3;
+      const pen = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 1.6, 34, 16), body);
+      pen.position.y = 6 + 17;
+      const guard = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 1.6, 16), body);
+      guard.position.y = 10;
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 40, 8), body);
+      cable.position.set(0, 6 + 34 + 18, 0);
+      g.add(tip, pen, guard, cable);
+      g.position.copy(pos);
+      g.rotation.z = color === 0xe53935 ? 0.35 : -0.35;
+      g.traverse((o) => {
+        o.castShadow = true;
+        o.raycast = () => {};
+      });
+      this.scene.add(g);
+      return g;
+    });
+  }
+
   // ─── Pointer helpers ─────────────────────────────────────────────────────────
 
   private ray(e: { clientX: number; clientY: number }) {
@@ -396,6 +460,10 @@ export class Bench {
       const k = Math.min(1, (now - t0) / 500);
       if (d) d.group.position.y = (d.group.userData.baseY ?? 0) + 60 * Math.pow(1 - k, 3);
       if (k >= 1) this.drops.delete(id);
+    }
+    if (this.hand?.visible) {
+      const k = (now - this.clapT0) / 300;
+      this.hand.scale.setScalar(k < 1 ? 1 + 0.12 * Math.sin(k * Math.PI) : 1);
     }
     if (this.highlight) {
       this.highlight.update();

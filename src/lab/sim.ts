@@ -2,7 +2,7 @@
 // the project's compiled program. Nothing here is faked: the LEDs follow the
 // chip's real pin registers and the serial monitor shows what the code prints.
 
-import { AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, usart0Config } from "avr8js";
+import { AVRADC, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, usart0Config } from "avr8js";
 
 const CLOCK = 16_000_000;
 
@@ -30,6 +30,8 @@ export interface PinChange {
 export class Uno {
   private cpu!: CPU;
   private ports!: { b: AVRIOPort; c: AVRIOPort; d: AVRIOPort };
+  private adc!: AVRADC;
+  private analog = new Float64Array(8);
   private raf = 0;
   private last = 0;
   private levels = new Uint8Array(20);
@@ -70,6 +72,12 @@ export class Uno {
     return s === PinState.High ? "out-high" : s === PinState.Low ? "out-low" : s === PinState.InputPullUp ? "in-pullup" : "in";
   }
 
+  /** The voltage on analog input A0–A5 (what analogRead() measures). */
+  setAnalog(channel: number, volts: number) {
+    this.analog[channel] = volts;
+    if (this.adc) this.adc.channelValues[channel] = volts;
+  }
+
   /** What the outside world drives onto an input pin (a button, a wire to 5 V…). */
   setInput(pin: number, high: boolean) {
     const [port, bit] = this.where(pin);
@@ -79,6 +87,8 @@ export class Uno {
   reset() {
     this.cpu = new CPU(this.program);
     new AVRTimer(this.cpu, timer0Config);
+    this.adc = new AVRADC(this.cpu, adcConfig);
+    this.analog.forEach((v, i) => (this.adc.channelValues[i] = v));
     const usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
     usart.onByteTransmit = (b) => {
       if (b === 10) {

@@ -382,6 +382,132 @@ export function makeButton(): Button {
   };
 }
 
+// ─── Sensor modules (3 header pins: VCC, GND, OUT at x −2.54, 0, +2.54) ─────────
+
+export interface Sensor {
+  group: THREE.Group;
+  /** The little LED on the module (signal or power). */
+  setActive(on: boolean): void;
+}
+
+export function makeSensor(type: "ldr" | "pir" | "mic"): Sensor {
+  const g = new THREE.Group();
+  const pinMat = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+  for (const x of [-2.54, 0, 2.54]) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.64, 8.5, 0.64), pinMat);
+    pin.position.set(x, 4.25 - 2, 0);
+    g.add(pin);
+  }
+  box(g, 7.8, 2.5, 2.5, std("#141619"), 0, 2.4, 0);
+  const pcbColor = type === "pir" ? "#1F6B3A" : "#1D5FA8";
+  const [w, d] = type === "pir" ? [24, 32] : [14, 30];
+  const board = box(g, w, 1.6, d, std(pcbColor, { roughness: 0.5 }), 0, 6.5, d / 2 - 2);
+  board.castShadow = true;
+  const label = canvasTex(256, 64, (c) => {
+    c.fillStyle = "rgba(0,0,0,0)";
+    c.clearRect(0, 0, 256, 64);
+    c.fillStyle = "#EAF2FF";
+    c.font = `bold 34px ${FONT}`;
+    c.fillText("VCC GND OUT", 6, 44);
+  });
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(11, 2.75), new THREE.MeshBasicMaterial({ map: label, transparent: true }));
+  lab.rotation.x = -Math.PI / 2;
+  lab.position.set(0, 7.32, 1.8);
+  g.add(lab);
+  const statusMat = std("#FF3B30", { emissive: "#FF3B30", emissiveIntensity: 0 });
+  box(g, 1.6, 0.8, 0.9, statusMat, w / 2 - 2.5, 7.7, 4);
+  const top = 7.3;
+  if (type === "ldr") {
+    // Light-dependent resistor: an orange disc with a zig-zag track, on two legs.
+    for (const x of [-1.2, 1.2]) cyl(g, 0.25, 4, std("#B8BEC4", { metalness: 0.9 }), x, top + 2, 20, 8);
+    const disc = canvasTex(128, 128, (c) => {
+      c.fillStyle = "#E8C07A"; c.beginPath(); c.arc(64, 64, 62, 0, 7); c.fill();
+      c.strokeStyle = "#9A3B12"; c.lineWidth = 7; c.beginPath();
+      for (let i = 0; i < 7; i++) { const y = 22 + i * 14; c.moveTo(24, y); c.lineTo(104, y); if (i < 6) c.lineTo(i % 2 ? 24 : 104, y + 14); }
+      c.stroke();
+    });
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.6, 28), [std("#C9A45E"), std("#ffffff", { map: disc, roughness: 0.3 }), std("#C9A45E")]);
+    head.position.set(0, top + 4.6, 20);
+    g.add(head);
+    cyl(g, 1.6, 2.4, std("#2E68C9"), -3, top + 1.2, 10, 16); // sensitivity trimmer
+  } else if (type === "pir") {
+    // Motion sensor: a white faceted dome (Fresnel lens) on a square base.
+    box(g, 23, 2, 23, std("#F2F2EE", { roughness: 0.6 }), 0, top + 1, 14);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(10.5, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), std("#FAFAF6", { roughness: 0.35, flatShading: true }));
+    dome.position.set(0, top + 2, 14);
+    g.add(dome);
+  } else {
+    // Sound sensor: an electret microphone capsule and a blue trimmer.
+    const mic = cyl(g, 4.9, 5.2, std("#1A1B1E", { roughness: 0.45 }), 0, top + 2.6, 21, 28);
+    mic.castShadow = true;
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(4.2, 28), std("#4A4D52", { roughness: 0.9 }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(0, top + 5.25, 21);
+    g.add(mesh);
+    box(g, 6.5, 6.5, 6.5, std("#2E68C9"), -1, top + 3.3, 9);
+    cyl(g, 1.2, 1, std("#E8E8E8"), -1, top + 7, 9, 12);
+  }
+  shadowed(g);
+  return { group: g, setActive: (on) => { statusMat.emissiveIntensity = on ? 2.2 : 0; } };
+}
+
+// ─── The Hand tool: a hand, and a flashlight ───────────────────────────────────
+
+/** A friendly flat hand, palm down, fingers pointing away (−z). About 18 cm long. */
+export function makeHand(): THREE.Group {
+  const g = new THREE.Group();
+  const skin = std("#E3AF8C", { roughness: 0.7 });
+  const palm = new THREE.Mesh(new RoundedBoxGeometry(80, 18, 86, 4, 8), skin);
+  palm.position.set(0, 0, 20);
+  g.add(palm);
+  const finger = (x: number, len: number, z0: number) => {
+    const f = new THREE.Mesh(new THREE.CapsuleGeometry(8.2, len, 6, 14), skin);
+    f.rotation.x = Math.PI / 2;
+    f.position.set(x, 0, z0 - len / 2 - 8);
+    g.add(f);
+  };
+  finger(-28.5, 44, -18);
+  finger(-9.5, 54, -20);
+  finger(9.5, 50, -20);
+  finger(28.5, 38, -16);
+  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(9, 38, 6, 14), skin);
+  thumb.rotation.set(Math.PI / 2, 0, -0.75);
+  thumb.position.set(-52, 0, 30);
+  g.add(thumb);
+  g.traverse((o) => {
+    o.castShadow = true;
+    o.raycast = () => {};
+  });
+  return g;
+}
+
+export interface Flashlight {
+  group: THREE.Group;
+}
+
+/** A flashlight pointing straight down, with a visible beam. */
+export function makeFlashlight(): Flashlight {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 70, 24), std("#2A2D31", { roughness: 0.4, metalness: 0.3 }));
+  body.position.y = 40;
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(14, 10, 18, 24), std("#3A3E44", { roughness: 0.35, metalness: 0.5 }));
+  head.position.y = 2;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(12.5, 24), new THREE.MeshBasicMaterial({ color: "#FFF6CC" }));
+  lens.rotation.x = Math.PI / 2;
+  lens.position.y = -7.1;
+  const beam = new THREE.Mesh(new THREE.ConeGeometry(48, 140, 32, 1, true), new THREE.MeshBasicMaterial({ color: "#FFF1A8", transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = -77;
+  const spot = new THREE.SpotLight("#FFF4CF", 60000, 400, 0.45, 0.5, 2);
+  spot.position.y = -6;
+  spot.target.position.set(0, -200, 0);
+  g.add(body, head, lens, beam, spot, spot.target);
+  g.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && o !== beam && o !== lens) o.castShadow = true;
+    o.raycast = () => {};
+  });
+  return { group: g };
+}
+
 // ─── Resistor (bands for 220 Ω: red red brown, gold) ───────────────────────────
 
 export function makeResistor(a: THREE.Vector3, b: THREE.Vector3): THREE.Group {

@@ -7,6 +7,12 @@ import buttonHex from "./projects/button_led.hex?raw";
 import buttonIno from "./projects/button_led.ino?raw";
 import trafficHex from "./projects/traffic_light.hex?raw";
 import trafficIno from "./projects/traffic_light.ino?raw";
+import nightHex from "./projects/night_light.hex?raw";
+import nightIno from "./projects/night_light.ino?raw";
+import motionHex from "./projects/motion_alarm.hex?raw";
+import motionIno from "./projects/motion_alarm.ino?raw";
+import clapHex from "./projects/clap_light.hex?raw";
+import clapIno from "./projects/clap_light.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
 
 export interface Program {
@@ -22,6 +28,9 @@ export const PROGRAMS: Record<string, Program> = {
   blink: { id: "blink", file: "blink.ino", hex: blinkHex, ino: blinkIno, pins: [13] },
   traffic_light: { id: "traffic_light", file: "traffic_light.ino", hex: trafficHex, ino: trafficIno, pins: [13, 12, 11] },
   button_led: { id: "button_led", file: "button_led.ino", hex: buttonHex, ino: buttonIno, pins: [2, 13] },
+  night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
+  motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
+  clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
 };
 
 export interface ReadyProject {
@@ -53,6 +62,11 @@ const led = (id: string, anode: string, color: string): Placed => {
 const button = (id: string, col: number): Placed => {
   const h = hole(`e${col}`);
   return { id, type: "button", x: h.x + 3.81, z: h.z + 3.2, rot: 0 };
+};
+/** A sensor module whose middle pin (GND) sits in `mid`; VCC left, OUT right. */
+const sensor = (id: string, type: "ldr" | "pir" | "mic", mid: string): Placed => {
+  const h = hole(mid);
+  return { id, type, x: h.x, z: h.z, rot: 0 };
 };
 const wire = (id: string, a: [string, string], b: [string, string], color: string): Linked => ({ id, type: "wire", a: { part: a[0], pin: a[1] }, b: { part: b[0], pin: b[1] }, color });
 const res = (id: string, a: string, b: string): Linked => ({ id, type: "resistor", a: { part: "bb", pin: a }, b: { part: "bb", pin: b }, ohms: 220 });
@@ -127,6 +141,35 @@ export const READY: ReadyProject[] = [
     },
   },
 ];
+
+/** A sensor project: sensor on c4–c6 powered from 5 V and GND, OUT to `pin`, LED on 13. */
+function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, color: string): ReadyProject {
+  return {
+    id,
+    level: "beginner",
+    program: id,
+    steps: [
+      { add: ["uno", "bb"], focus: "uno" },
+      { add: ["sens", "w5v", "wsg"], focus: "sens" },
+      { add: ["wout"], focus: "wout" },
+      { add: ["led1", "w13", "r1", "gnd"], focus: "led1" },
+    ],
+    circuit: {
+      program: id,
+      parts: [UNO, BB, sensor("sens", type, "c5"), led("led1", "e14", "#FFC21A")],
+      links: [
+        wire("w5v", ["uno", "5V"], ["bb", "a4"], "#E2464F"),
+        wire("wsg", ["bb", "a5"], ["bb", "tn5"], "#2B2F35"),
+        wire("wout", ["uno", pin], ["bb", "a6"], color),
+        wire("w13", ["uno", "D13"], ["bb", "c14"], "#E2464F"),
+        res("r1", "a15", "tn15"),
+        wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      ],
+    },
+  };
+}
+
+READY.push(sensorProject("night_light", "ldr", "A0", "#3A8DDE"), sensorProject("motion_alarm", "pir", "D2", "#33C27A"), sensorProject("clap_light", "mic", "D3", "#F08A24"));
 
 /** The circuit as it stands after `step` steps (0 = empty mat). */
 export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circuit {

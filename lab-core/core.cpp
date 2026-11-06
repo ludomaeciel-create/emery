@@ -65,6 +65,17 @@ int digitalRead(uint8_t pin) {
 // Simple on/off version for now: the lab shows the pin as on above half.
 void analogWrite(uint8_t pin, int value) { pinMode(pin, OUTPUT); digitalWrite(pin, value >= 128 ? HIGH : LOW); }
 
+// 10-bit reading (0–1023) of A0–A5 against the 5 V supply.
+int analogRead(uint8_t pin) {
+  uint8_t ch = pin >= 14 ? pin - 14 : pin;
+  ADMUX = (1 << REFS0) | (ch & 7);
+  ADCSRA = (1 << ADEN) | (1 << ADSC) | 7; // enable, start, clock / 128
+  while (ADCSRA & (1 << ADSC)) {}
+  uint8_t lo = ADCL;
+  uint8_t hi = ADCH;
+  return (hi << 8) | lo;
+}
+
 long map(long x, long inMin, long inMax, long outMin, long outMax) {
   return (x - inMin) * (outMax - outMin) / (inMax - inMin) + outMin;
 }

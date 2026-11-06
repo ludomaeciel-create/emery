@@ -20,8 +20,9 @@ import { setLanguage } from "../core/i18n";
 import { h, clear } from "../views/dom";
 import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
-import { BB_HEIGHT, allPins, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
-import { solve, type Problem, type Solved } from "./netlist";
+import { BB_HEIGHT, allPins, pluggable, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
+import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
+import { perfboardPlan } from "./pcb";
 import { PROGRAMS, READY, circuitAt, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
 import { Uno, parseHex, type PinChange } from "./sim";
@@ -75,7 +76,105 @@ let bench: Bench;
 let chip: Uno;
 let loadedProgram = "";
 
-const PRICES: Record<string, number> = { uno: 8, breadboard: 2, led: 0.05, resistor: 0.02, button: 0.1, wire: 0.05 };
+const PRICES: Record<string, number> = { uno: 8, breadboard: 2, led: 0.05, resistor: 0.02, button: 0.1, wire: 0.05, ldr: 1, pir: 2, mic: 1.5 };
+
+// ─── The Hand tool and what the sensors feel ───────────────────────────────────
+
+const hand = {
+  kind: "hand" as "hand" | "light",
+  height: 40,
+  x: 0,
+  z: 0,
+  over: false,
+  lastMove: 0,
+  clapAt: 0,
+};
+
+/** Where a sensor's sensing element is (the LDR disc, the PIR dome, the microphone). */
+function sensorSpot(p: Placed): THREE.Vector3 {
+  const local = p.type === "pir" ? 14 : p.type === "mic" ? 21 : 20;
+  const a = (p.rot * Math.PI) / 2;
+  return new THREE.Vector3(p.x + Math.sin(a) * local, 0, p.z + Math.cos(a) * local);
+}
+
+const world: SensorWorld = {
+  light(id) {
+    const p = partOf(id);
+    if (!p || mode.kind !== "hand" || !hand.over) return 0.6; // an ordinary room
+    const d = Math.hypot(sensorSpot(p).x - hand.x, sensorSpot(p).z - hand.z);
+    if (hand.kind === "light") return d < 45 ? 1 : 0.6;
+    return d < 40 && hand.height < 110 ? 0.08 : 0.6; // the hand's shadow
+  },
+  motion(id) {
+    const p = partOf(id);
+    if (!p || mode.kind !== "hand" || !hand.over) return false;
+    const d = Math.hypot(sensorSpot(p).x - hand.x, sensorSpot(p).z - hand.z);
+    return d < 160 && performance.now() - hand.lastMove < 900;
+  },
+  loud() {
+    return performance.now() - hand.clapAt < 250;
+  },
+};
+
+function clap() {
+  hand.clapAt = performance.now();
+  bench.clap();
+  try {
+    const ctx = new AudioContext();
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 0.12, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 4);
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    g.gain.value = 0.25;
+    src.buffer = buf;
+    src.connect(g).connect(ctx.destination);
+    src.start();
+  } catch {
+    // No sound: the sensor still hears it.
+  }
+  resolve();
+  setTimeout(resolve, 300);
+}
+
+let motionTimer = 0;
+function handMoved() {
+  hand.lastMove = performance.now();
+  resolve();
+  window.clearTimeout(motionTimer);
+  motionTimer = window.setTimeout(resolve, 950);
+}
+
+function renderHandBar() {
+  const el = $("#handbar");
+  if (!el) return;
+  clear(el);
+  el.style.display = mode.kind === "hand" ? "" : "none";
+  if (mode.kind !== "hand") {
+    bench.setHand(null);
+    return;
+  }
+  const hasMic = circuit.parts.some((p) => p.type === "mic");
+  const b = (key: LabKey, ic: string, on: boolean, act: (() => void) | null, title = "") =>
+    h("button", { class: `lab-tool${on ? " on" : ""}`, disabled: !act, title: title || lt(key), onclick: () => act?.() }, icon(ic), h("span", { text: lt(key) }));
+  const slider = h("input", { type: "range", min: "20", max: "160", value: String(hand.height), class: "lab-range" }) as HTMLInputElement;
+  const val = h("b", { class: "lab-mono", text: `${hand.height} mm` });
+  slider.addEventListener("input", () => {
+    hand.height = Number(slider.value);
+    val.textContent = `${hand.height} mm`;
+    bench.setHand(hand.over ? hand.kind : null, hand.x, hand.z, hand.height);
+    resolve();
+  });
+  el.append(
+    b("lab.hand.hand", ICONS.hand, hand.kind === "hand", () => { hand.kind = "hand"; renderHandBar(); }),
+    b("lab.hand.light", ICONS.light, hand.kind === "light", () => { hand.kind = "light"; renderHandBar(); }),
+    b("lab.hand.breathe", ICONS.breathe, false, null, lt("lab.hand.breatheSoon")),
+    b("lab.hand.clap", ICONS.clap, false, clap, hasMic ? lt("lab.hand.clapTip") : lt("lab.hand.clapNoMic")),
+    h("label", { class: "lab-hand-height" }, h("span", { text: lt("lab.hand.height") }), slider, val),
+    h("button", { class: "lab-fold small", text: "×", title: lt("lab.tool.pick"), onclick: () => setMode({ kind: "pick" }) }),
+    h("p", { class: "lab-hand-help", text: lt(hand.kind === "light" ? "lab.hand.lightHelp" : "lab.hand.help") }),
+  );
+}
 const WIRE_COLORS = ["#E2464F", "#2B2F35", "#F2C230", "#33C27A", "#3A8DDE", "#F08A24"];
 const LED_COLORS = ["#FF3B4E", "#FFC21A", "#22D36F", "#3A8DDE", "#F4F4F4"];
 const OHMS = [220, 330, 1000, 10000];
@@ -146,8 +245,12 @@ function ensureProgram() {
 }
 
 function resolve() {
-  solved = solve(circuit, running ? chip : null, pressed);
-  if (running) for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
+  solved = solve(circuit, running ? chip : null, pressed, world);
+  if (running) {
+    for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
+    for (const [ch, v] of solved.analog) chip.setAnalog(ch, v);
+  }
+  for (const p of circuit.parts) if (p.type === "ldr" || p.type === "pir" || p.type === "mic") bench.setSensor(p.id, solved.activeSensors.has(p.id));
   for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, solved.leds.get(p.id)?.level ?? 0);
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
@@ -241,6 +344,7 @@ function skeleton() {
           h("div", { class: "lab-mission", id: "mission" }),
           h("div", { class: "lab-notes", id: "notes" }),
           h("div", { class: "lab-meter", id: "meter" }),
+          h("div", { class: "lab-handbar", id: "handbar" }),
           h("div", { class: "lab-compass", id: "compass" }),
           h("div", { class: "lab-help", id: "help" }),
           h("div", { class: "lab-toast", id: "toast" }),
@@ -280,6 +384,8 @@ function renderAll() {
   renderRight();
   renderCode();
   renderStatus();
+  renderMeter();
+  renderHandBar();
 }
 
 // ─── Top bar ────────────────────────────────────────────────────────────────────
@@ -323,6 +429,9 @@ const ART: Record<string, string> = {
   resistor: `<path d="M8 28h18M74 28h18" stroke="#9AA3AB" stroke-width="1.6"/><rect x="26" y="21" width="48" height="14" rx="7" fill="#D8C39A"/><rect x="36" y="21" width="4" height="14" fill="#B5462E"/><rect x="46" y="21" width="4" height="14" fill="#B5462E"/><rect x="56" y="21" width="4" height="14" fill="#6B3E1E"/>`,
   button: `<rect x="32" y="16" width="36" height="28" rx="3" fill="#0F1114"/><circle cx="50" cy="30" r="8" fill="#E04A4A"/><path d="M36 44v6M64 44v6" stroke="#9AA3AB" stroke-width="1.6"/>`,
   wire: `<path d="M14 42c10-34 62-34 72 0" stroke="#E2464F" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="10" y="40" width="8" height="8" rx="1" fill="#2A2D31"/><rect x="82" y="40" width="8" height="8" rx="1" fill="#2A2D31"/>`,
+  ldr: `<rect x="30" y="18" width="40" height="30" rx="2" fill="#1D5FA8"/><circle cx="50" cy="16" r="9" fill="#E8C07A"/><path d="M44 12h12M44 16h12M44 20h12" stroke="#9A3B12" stroke-width="1.5"/><path d="M45 48v6M50 48v6M55 48v6" stroke="#D9B84A" stroke-width="1.6"/>`,
+  pir: `<rect x="26" y="26" width="48" height="22" rx="2" fill="#1F6B3A"/><path d="M32 30a18 18 0 0 1 36 0z" fill="#FAFAF6" stroke="#D0D0C8"/><path d="M45 48v6M50 48v6M55 48v6" stroke="#D9B84A" stroke-width="1.6"/>`,
+  mic: `<rect x="28" y="20" width="44" height="28" rx="2" fill="#1D5FA8"/><circle cx="58" cy="30" r="9" fill="#1A1B1E"/><circle cx="58" cy="30" r="6" fill="#4A4D52"/><rect x="34" y="26" width="10" height="10" fill="#2E68C9"/><path d="M45 48v6M50 48v6M55 48v6" stroke="#D9B84A" stroke-width="1.6"/>`,
   sensor: `<rect x="22" y="22" width="56" height="20" rx="2" fill="#1D5FA8"/><circle cx="38" cy="26" r="9" fill="#C9CED4"/><circle cx="62" cy="26" r="9" fill="#C9CED4"/>`,
   servo: `<rect x="28" y="20" width="44" height="22" rx="2" fill="#2E68C9"/><rect x="40" y="12" width="20" height="10" rx="2" fill="#F2F4F6"/>`,
   buzzer: `<circle cx="50" cy="28" r="16" fill="#17191C"/><circle cx="50" cy="28" r="10" fill="#2A2D31"/>`,
@@ -362,7 +471,7 @@ function renderLeft() {
       if (ready && !disabled) el.addEventListener("pointerdown", (e) => startFromCard(type, e));
       return el;
     };
-    for (const t of ["uno", "breadboard", "led", "resistor", "button", "wire"]) list.append(card(t, true));
+    for (const t of ["uno", "breadboard", "led", "resistor", "button", "wire", "ldr", "pir", "mic"]) list.append(card(t, true));
     for (const t of ["sensor", "servo", "buzzer"]) list.append(card(t, false));
     left.append(h("p", { class: "lab-note", text: lt("lab.parts.hint") }), list);
     return;
@@ -411,6 +520,7 @@ function startFromCard(type: string, e: PointerEvent) {
 function setMode(m: Mode) {
   mode = m;
   if (m.kind !== "place") bench.showGhost(null, circuit);
+  if (m.kind !== "hand") bench.setHand(null);
   bench.showMarkers([]);
   if (m.kind !== "pick") {
     selected = null;
@@ -421,6 +531,7 @@ function setMode(m: Mode) {
   renderHelp();
   renderRight();
   renderMeter();
+  renderHandBar();
   bench.canvas.style.cursor = m.kind === "hand" ? "grab" : m.kind === "meter" || m.kind === "note" || m.kind === "link" ? "crosshair" : "";
 }
 
@@ -435,7 +546,7 @@ function placeGhost(g: Placed, at: THREE.Vector3) {
  * Aiming at the mat would land LEDs a few millimetres off when seen at an angle.
  */
 function aim(e: { clientX: number; clientY: number }, type: PlacedType): THREE.Vector3 | null {
-  if (type === "led" || type === "button") {
+  if (pluggable(type)) {
     const top = bench.ground(e, BB_HEIGHT);
     if (top && circuit.parts.some((p) => p.type === "breadboard" && inside(footprint(p), top))) return top;
   }
@@ -538,6 +649,20 @@ function onPointerMove(e: PointerEvent) {
       bench.showGhost(mode.ghost, circuit);
     } else bench.showGhost(null, circuit);
     return;
+  }
+  if (mode.kind === "hand") {
+    const g = overBench ? bench.ground(e) : null;
+    hand.over = !!g;
+    if (g) {
+      const moved = Math.hypot(g.x - hand.x, g.z - hand.z) > 1.5;
+      hand.x = g.x;
+      hand.z = g.z;
+      bench.setHand(hand.kind, g.x, g.z, hand.height);
+      if (moved) handMoved();
+    } else {
+      bench.setHand(null);
+      resolve();
+    }
   }
   if (mode.kind === "link") {
     const hit = overBench ? nearestPin(e) : null;
@@ -656,6 +781,7 @@ function onKey(e: KeyboardEvent) {
   else if (e.key === "n" || e.key === "N") setMode({ kind: "note" });
   else if (e.key === "k" || e.key === "K") chartsDialog();
   else if (e.key === "t" || e.key === "T") testBenchDialog();
+  else if (e.key === "p" || e.key === "P") pcbDialog();
   else if (e.key === "x" || e.key === "X") { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }
   else if (e.key === "f" || e.key === "F") fullScreen();
   else if (e.key === "h" || e.key === "H") bench.fit();
@@ -706,6 +832,7 @@ function deleteSelected() {
 // ─── The toolbar (tabs: Build, Lab tools, View, Project) ───────────────────────
 
 const ICONS = {
+  pcb: `<rect x="2" y="2" width="14" height="14" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M5 5h4v4h4M5 13h3" stroke="currentColor" stroke-width="1.4" fill="none"/><circle cx="5" cy="5" r="1.2" fill="currentColor"/><circle cx="13" cy="9" r="1.2" fill="currentColor"/><circle cx="5" cy="13" r="1.2" fill="currentColor"/><circle cx="8" cy="13" r="1.2" fill="currentColor"/>`,
   pick: `<path d="M4 2l10 6-4.5 1.2L12 15l-2 1-2.5-5.6L4 13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`,
   wire: `<path d="M3 15c0-8 12-4 12-12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="3" cy="15" r="1.8" fill="currentColor"/><circle cx="15" cy="3" r="1.8" fill="currentColor"/>`,
   turn: `<path d="M15 9a6 6 0 1 1-2-4.5M13 1.5v3.5h-3.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
@@ -715,6 +842,9 @@ const ICONS = {
   redo: `<path d="M12 4l4 4-4 4M16 8H7a5 5 0 0 0 0 10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
   note: `<path d="M3 2h12v10l-4 4H3z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/><path d="M11 16v-4h4M6 6h6M6 9h4" stroke="currentColor" stroke-width="1.4" fill="none"/>`,
   meter: `<rect x="4" y="1.5" width="10" height="15" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="6" y="4" width="6" height="3.5" rx="0.5" fill="currentColor"/><circle cx="9" cy="12" r="2" stroke="currentColor" stroke-width="1.3" fill="none"/>`,
+  light: `<path d="M6 2h6v4l-1.5 2v8h-3V8L6 6z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><path d="M2 3l2 1M16 3l-2 1M9 0.5v-0" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>`,
+  breathe: `<path d="M2 6h9a2.5 2.5 0 1 0-2.5-2.5M2 10h12a2.5 2.5 0 1 1-2.5 2.5M2 14h6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/>`,
+  clap: `<path d="M4 9h3l4-4v10l-4-4H4z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><path d="M13.5 6.5a4 4 0 0 1 0 5M15.5 4.5a7 7 0 0 1 0 9" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/>`,
   hand: `<path d="M6 9V3.5a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.5a1.2 1.2 0 0 1 2.4 0V8M10.8 8V3.5a1.2 1.2 0 0 1 2.4 0V10c0 3.5-2 6-5 6-2.5 0-3.5-1.5-5-4L2 9.5a1.2 1.2 0 0 1 2-1.3L6 10.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/>`,
   scope: `<rect x="1.5" y="3" width="15" height="12" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M3 11h3V6h3v6h3V7h3" stroke="currentColor" stroke-width="1.4" fill="none"/>`,
   charts: `<path d="M3 15V3M3 15h12M6 12V8M9 12V5M12 12v-3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/>`,
@@ -777,7 +907,7 @@ function renderRibbon() {
         tool("lab.tool.meter", ICONS.meter, () => setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" }), mode.kind === "meter", "J"),
         tool("lab.tool.scope", ICONS.scope, openScope, false),
         tool("lab.tool.hand", ICONS.hand, () => setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" }), mode.kind === "hand", "G")),
-      group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K")),
+      group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K"), tool("lab.tool.pcb", ICONS.pcb, pcbDialog, false, "P")),
     );
   } else if (ui.tab === "view") {
     const mats = h("div", { class: "lab-swatches" });
@@ -841,25 +971,33 @@ function fmt(v: number, unit: string): string {
   return `${v.toFixed(unit === "V" ? 2 : 1)} ${unit}`;
 }
 
-function meterReading(): { big: string; small: string; beep?: boolean } {
+/** The reading, and one sentence that says what it means. */
+function meterReading(): { big: string; say: string; beep?: boolean } {
   const m = ui.meter;
-  if (!solved) return { big: "—", small: "" };
+  if (!solved) return { big: "– – –", say: "" };
   if (m.mode === "mA") {
-    if (!m.part) return { big: "— mA", small: lt("lab.meter.pickPart") };
+    if (!m.part) return { big: "– – – mA", say: lt("lab.meter.pickPart") };
     const ma = solved.currentOf(m.part);
-    return ma === null ? { big: "— mA", small: lt("lab.meter.noCurrent") } : { big: fmt(ma, "mA"), small: label(m.part) };
+    if (ma === null) return { big: "– – – mA", say: lt("lab.meter.noCurrent") };
+    const say = ma > 30 ? lt("lab.say.tooMuch") : ma >= 0.5 ? lt("lab.say.flows") : running ? lt("lab.say.noFlow") : lt("lab.say.pressRun");
+    return { big: fmt(ma, "mA"), say };
   }
-  if (!m.red || !m.black) return { big: m.mode === "V" ? "— V" : m.mode === "ohm" ? "— Ω" : "—", small: lt(m.red ? "lab.meter.black" : "lab.meter.red") };
-  const where = `${m.red.pin} → ${m.black.pin}`;
+  if (!m.red || !m.black) return { big: m.mode === "V" ? "– – – V" : m.mode === "ohm" ? "– – – Ω" : "– – –", say: lt(m.red ? "lab.meter.black" : "lab.meter.red") };
   if (m.mode === "V") {
     const a = solved.volts(m.red), b = solved.volts(m.black);
-    if (a === null || b === null) return { big: "— V", small: lt("lab.meter.noBoard") };
-    return { big: fmt(a - b, "V"), small: where + (running ? "" : ` · ${lt("lab.meter.power")}`) };
+    if (a === null || b === null) return { big: "– – – V", say: lt("lab.meter.noBoard") };
+    const v = a - b;
+    const say = Math.abs(v) < 0.1 ? (running ? lt("lab.say.zero") : lt("lab.say.pressRun"))
+      : v < 0 ? lt("lab.say.negative")
+      : v > 4.4 ? lt("lab.say.five")
+      : v > 3.0 && v < 3.6 ? lt("lab.say.three")
+      : lt("lab.say.some", { v: v.toFixed(2) });
+    return { big: fmt(v, "V"), say };
   }
   const ohm = solved.ohmsBetween(m.red, m.black);
-  if (m.mode === "ohm") return { big: fmt(ohm, "Ω"), small: where };
+  if (m.mode === "ohm") return { big: fmt(ohm, "Ω"), say: !isFinite(ohm) ? lt("lab.say.open") : ohm < 1 ? lt("lab.say.wire") : lt("lab.say.resistor", { r: fmt(ohm, "Ω") }) };
   const beep = ohm < 50;
-  return { big: beep ? lt("lab.meter.connected") : lt("lab.meter.open"), small: where, beep };
+  return { big: beep ? "•)))" : "OL", say: beep ? lt("lab.say.connected") : lt("lab.say.notConnected"), beep };
 }
 
 let lastBeep = false;
@@ -878,32 +1016,85 @@ function beepSound() {
   }
 }
 
+/** Which probe the next click places. */
+let nextProbe: "red" | "black" = "red";
+let meterPos: { x: number; y: number } | null = null;
+
 function renderMeter() {
   const el = $("#meter");
   if (!el) return;
   clear(el);
   el.style.display = mode.kind === "meter" ? "" : "none";
   if (mode.kind !== "meter") {
-    bench.showMarkers([]);
+    bench.showProbes([]);
     return;
+  }
+  if (meterPos) {
+    el.style.left = `${meterPos.x}px`;
+    el.style.top = `${meterPos.y}px`;
+    el.style.bottom = "auto";
   }
   const m = ui.meter;
   const r = meterReading();
   if (r.beep && !lastBeep) beepSound();
   lastBeep = !!r.beep;
-  const modeBtn = (mm: MeterMode, text: string) => h("button", { class: `lab-chip${m.mode === mm ? " pink" : ""}`, text, onclick: () => { ui.meter = { mode: mm, red: null, black: null, part: null }; renderMeter(); renderHelp(); } });
+  const modeBtn = (mm: MeterMode, text: string, title: LabKey) =>
+    h("button", { class: `lab-meter-mode${m.mode === mm ? " on" : ""}`, text, title: lt(title), onclick: () => { ui.meter = { ...ui.meter, mode: mm, part: null }; nextProbe = ui.meter.red ? "black" : "red"; renderMeter(); renderHelp(); } });
+  const head = h("div", { class: "lab-meter-head", title: lt("lab.meter.drag") }, h("span", { class: "lab-grip", text: "⠿" }), h("b", { text: lt("lab.tool.meter") }), h("span", { class: "lab-grow" }),
+    h("button", { class: "lab-meter-x", text: "×", title: lt("lab.meter.away"), onclick: () => setMode({ kind: "pick" }) }));
+  head.addEventListener("pointerdown", (e) => startMeterDrag(e, el));
+  const probeRow = (which: "red" | "black") => {
+    const ref = which === "red" ? m.red : m.black;
+    return h("div", { class: `lab-probe${nextProbe === which && m.mode !== "mA" ? " next" : ""}` },
+      h("i", { class: which }),
+      h("span", { text: ref ? `${label(ref.part)} · ${ref.pin}` : lt("lab.meter.clickPin") }),
+      h("button", { class: "lab-meter-small", text: lt("lab.meter.move"), onclick: () => { nextProbe = which; renderMeter(); renderHelp(); } }));
+  };
   el.append(
-    h("div", { class: "lab-meter-head" }, icon(ICONS.meter, 16), h("b", { text: lt("lab.tool.meter") }), h("span", { class: "lab-grow" }),
-      h("button", { class: "lab-fold small", text: "×", title: lt("lab.meter.away"), onclick: () => setMode({ kind: "pick" }) })),
-    h("div", { class: `lab-meter-screen${r.beep ? " beep" : ""}` }, h("b", { text: r.big }), h("span", { text: r.small })),
-    h("div", { class: "lab-row" }, modeBtn("V", "V⎓"), modeBtn("mA", "mA"), modeBtn("ohm", "Ω"), modeBtn("beep", "•)))")),
+    head,
+    h("div", { class: `lab-meter-screen${r.beep ? " beep" : ""}` }, h("b", { text: r.big })),
+    h("div", { class: "lab-meter-modes" }, modeBtn("V", "V⎓", "lab.meter.modeV"), modeBtn("mA", "mA", "lab.meter.modeA"), modeBtn("ohm", "Ω", "lab.meter.modeR"), modeBtn("beep", "•)))", "lab.meter.modeBeep")),
   );
-  if (m.red || m.part) el.append(h("button", { class: "lab-link", text: lt("lab.meter.reset"), onclick: () => { ui.meter = { ...m, red: null, black: null, part: null }; renderMeter(); } }));
-  const marks: { pos: THREE.Vector3; color: number }[] = [];
+  if (m.mode === "mA") el.append(h("div", { class: "lab-probe next" }, h("i", { class: "red" }), h("span", { text: m.part ? label(m.part) : lt("lab.meter.pickPart") })));
+  else el.append(probeRow("red"), probeRow("black"));
+  el.append(
+    h("p", { class: "lab-meter-say", text: r.say }),
+    h("div", { class: "lab-meter-row" },
+      h("button", { class: "lab-meter-small wide", text: lt("lab.meter.scope"), disabled: !m.red, onclick: () => {
+        const pin = m.red && /^D(\d+)$/.exec(m.red.pin);
+        if (pin) ui.scopePins = [...new Set([...lanes(), Number(pin[1])])].slice(-6);
+        openScope();
+      } }),
+      h("button", { class: "lab-meter-small wide", text: lt("lab.meter.swap"), disabled: !m.red || !m.black, onclick: () => { ui.meter = { ...m, red: m.black, black: m.red }; renderMeter(); } })),
+  );
+  const probes: { pos: THREE.Vector3; color: number }[] = [];
   const red = m.red && pinWorld(circuit, m.red), black = m.black && pinWorld(circuit, m.black);
-  if (red) marks.push({ pos: red, color: 0xff3b4e });
-  if (black) marks.push({ pos: black, color: 0x111111 });
-  bench.showMarkers(marks);
+  if (red && m.mode !== "mA") probes.push({ pos: red, color: 0xe53935 });
+  if (black && m.mode !== "mA") probes.push({ pos: black, color: 0x202226 });
+  bench.showProbes(probes);
+}
+
+function startMeterDrag(e: PointerEvent, el: HTMLElement) {
+  if ((e.target as Element).closest("button")) return;
+  e.preventDefault();
+  const host = $("#bench").getBoundingClientRect();
+  const box = el.getBoundingClientRect();
+  const dx = e.clientX - box.left, dy = e.clientY - box.top;
+  const move = (ev: PointerEvent) => {
+    meterPos = {
+      x: Math.max(0, Math.min(host.width - box.width, ev.clientX - host.left - dx)),
+      y: Math.max(0, Math.min(host.height - 40, ev.clientY - host.top - dy)),
+    };
+    el.style.left = `${meterPos.x}px`;
+    el.style.top = `${meterPos.y}px`;
+    el.style.bottom = "auto";
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
 }
 
 function meterClick(e: { clientX: number; clientY: number }) {
@@ -915,8 +1106,13 @@ function meterClick(e: { clientX: number; clientY: number }) {
   } else {
     const hit = nearestPin(e);
     if (!hit) return;
-    if (!m.red || (m.red && m.black)) ui.meter = { ...m, red: hit.ref, black: null };
-    else ui.meter = { ...m, black: hit.ref };
+    if (nextProbe === "red") {
+      ui.meter = { ...m, red: hit.ref };
+      nextProbe = "black";
+    } else {
+      ui.meter = { ...m, black: hit.ref };
+      nextProbe = "red";
+    }
   }
   renderMeter();
   renderHelp();
@@ -1076,7 +1272,10 @@ function testBenchDialog() {
 async function savePicture() {
   const url = bench.snapshot();
   bench.select(selected);
-  const name = projectTitle();
+  await savePng(projectTitle(), url, "lab.photo.saved");
+}
+
+async function savePng(name: string, url: string, done: LabKey) {
   if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const a = h("a", { href: url, download: `${name}.png` }) as HTMLAnchorElement;
     a.click();
@@ -1087,16 +1286,80 @@ async function savePicture() {
     const bytes = new Array<number>(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     const where = await Bridge.labSaveImage(name, bytes);
-    toast(lt("lab.photo.saved", { where }));
+    toast(lt(done, { where }));
   } catch (e) {
     toast(String(e));
   }
 }
 
+// ─── Make it permanent: perfboard plan and wiring list ─────────────────────────
+
+const LEG_WORDS: Record<string, string> = { A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2" };
+
+function pcbDialog() {
+  const plan = perfboardPlan(circuit, {
+    part: label,
+    leg: (_type, leg) => `(${LEG_WORDS[leg] ?? leg})`,
+    line: (n) => lt("lab.pcb.net", { n }),
+    trace: lt("lab.pcb.trace"),
+    jumper: lt("lab.pcb.jumper"),
+    toArduino: lt("lab.pcb.toArduino"),
+  });
+  if (!plan) {
+    toast(lt("lab.pcb.empty"));
+    return;
+  }
+  let tab: "plan" | "list" = "plan";
+  const body = h("div", { class: "lab-pcb-body" });
+  const tabs = h("div", { class: "lab-pcb-tabs" });
+  const draw = () => {
+    clear(tabs);
+    clear(body);
+    for (const [k, key] of [["plan", "lab.pcb.plan"], ["list", "lab.pcb.list"]] as const)
+      tabs.append(h("button", { class: `lab-pcb-tab${tab === k ? " on" : ""}`, text: lt(key), onclick: () => { tab = k; draw(); } }));
+    if (tab === "plan") {
+      const pic = h("div", { class: "lab-pcb-plan" });
+      pic.innerHTML = plan.svg;
+      body.append(pic, h("p", { class: "lab-muted lab-pcb-steps", text: lt("lab.pcb.steps") }));
+    } else {
+      const ol = h("ol", { class: "lab-pcb-list" });
+      plan.lines.forEach((items, i) => ol.append(h("li", {}, h("b", { text: lt("lab.pcb.net", { n: i + 1 }) }), h("span", { text: items.join("  ·  ") }))));
+      body.append(ol);
+    }
+  };
+  const save = () => {
+    const img = new Image();
+    img.onload = () => {
+      const cv = document.createElement("canvas");
+      cv.width = plan.width;
+      cv.height = plan.height;
+      cv.getContext("2d")!.drawImage(img, 0, 0);
+      void savePng(`${projectTitle()} - ${lt("lab.pcb.plan")}`, cv.toDataURL("image/png"), "lab.pcb.saved");
+    };
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(plan.svg)}`;
+  };
+  const print = () => {
+    document.body.classList.add("print-plan");
+    window.addEventListener("afterprint", () => document.body.classList.remove("print-plan"), { once: true });
+    window.print();
+  };
+  draw();
+  const box = modal(
+    h("b", { class: "lab-modal-title", text: `${lt("lab.pcb.title")} · ${projectTitle()}` }),
+    h("p", { class: "lab-muted", text: lt("lab.pcb.intro") }),
+    tabs, body,
+    h("div", { class: "lab-row end" },
+      h("button", { class: "lab-chip", text: lt("lab.shop.close"), onclick: closeModal }),
+      h("button", { class: "lab-chip", text: lt("lab.pcb.print"), onclick: print }),
+      h("button", { class: "lab-chip pink", text: lt("lab.pcb.download"), onclick: save })),
+  );
+  box.classList.add("wide");
+}
+
 const SHORTCUTS: [string, LabKey][] = [
   ["Esc", "lab.tool.pick"], ["W", "lab.tool.wire"], ["R", "lab.tool.turn"], ["Ctrl+D", "lab.tool.copy"], ["Del", "lab.tool.delete"],
   ["Ctrl+Z", "lab.tool.undo"], ["Ctrl+Y", "lab.tool.redo"], ["N", "lab.tool.note"], ["J", "lab.tool.meter"], ["G", "lab.tool.hand"],
-  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"],
+  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"],
   ["Space", "lab.run"], ["Ctrl+S", "lab.save"], ["?", "lab.tool.keys"],
 ];
 
@@ -1255,7 +1518,7 @@ function partBox(): HTMLElement {
     box.append(h("p", { class: "lab-about", text: lt(`lab.about.${p.type}` as LabKey) }));
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
-    if (p.type === "led" || p.type === "button") stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
+    if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
     if (stats.childElementCount) box.append(stats);
     if (p.type === "led") box.append(h("span", { class: "lab-muted small", text: lt("lab.color") }), swatches(LED_COLORS, p.color, (c) => change((cc) => { const q = cc.parts.find((x) => x.id === p.id); if (q) q.color = c; })));
     const row = h("div", { class: "lab-row" });
@@ -1319,7 +1582,7 @@ function emeryDefault(): string {
 function describe(): string {
   const parts = circuit.parts.map((p) => {
     const ins = insertion(circuit, p);
-    return `${p.id}: ${p.type}${p.color ? " " + p.color : ""}${ins ? " in holes " + Object.entries(ins).map(([leg, r]) => `${leg}=${r.pin}`).join(",") : p.type === "led" || p.type === "button" ? " (not plugged in)" : ""}`;
+    return `${p.id}: ${p.type}${p.color ? " " + p.color : ""}${ins ? " in holes " + Object.entries(ins).map(([leg, r]) => `${leg}=${r.pin}`).join(",") : pluggable(p.type) ? " (not plugged in)" : ""}`;
   });
   const links = circuit.links.map((l) => `${l.id}: ${l.type}${l.type === "resistor" ? " " + ohms(l.ohms ?? 220) : ""} from ${l.a.part}.${l.a.pin} to ${l.b.part}.${l.b.pin}`);
   const leds = [...(solved?.leds.values() ?? [])].map((l) => `${l.id}: ${l.level > 0 ? `on, ${l.mA} mA` : "off"}${l.problem ? ` (${l.problem})` : ""}`);
@@ -1688,7 +1951,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     circuit: () => circuit,
     solved: () => solved,
     pinScreen: (part: string, pin: string) => { const p = pinWorld(circuit, { part, pin }); return p ? bench.screen(p) : null; },
-    partScreen: (id: string) => { const p = partOf(id); return p ? bench.screen(new THREE.Vector3(p.x, (p.type === "led" || p.type === "button" ? (insertion(circuit, p) ? 9 : 0) : 0) + 6, p.z)) : null; },
+    partScreen: (id: string) => { const p = partOf(id); return p ? bench.screen(new THREE.Vector3(p.x, (pluggable(p.type) && insertion(circuit, p) ? 9 : 0) + 6, p.z)) : null; },
     ins: (id: string) => { const p = partOf(id); return p ? insertion(circuit, p) : null; },
     resolveNow: () => { resolve(); return solved?.problems; },
     current: (id: string) => solved?.currentOf(id),
@@ -1697,5 +1960,6 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     pressed: () => [...pressed],
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
     mode: (pin: number) => chip.mode(pin),
+    meter: () => ({ ...ui.meter, nextProbe }),
   };
 }

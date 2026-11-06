@@ -12,7 +12,13 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic";
+/** Parts that plug into breadboard holes with their legs. */
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic";
+export const SENSORS = ["ldr", "pir", "mic"] as const;
+export function pluggable(t: PlacedType): t is Pluggable {
+  return t !== "uno" && t !== "breadboard";
+}
 export type LinkedType = "wire" | "resistor";
 
 export interface Placed {
@@ -77,7 +83,11 @@ export function breadboardHoles(): Map<string, THREE.Vector3> {
   return bbHoles;
 }
 
-const LEGS: Record<"led" | "button", Record<string, [number, number]>> = {
+const MODULE = { VCC: [-2.54, 0], GND: [0, 0], OUT: [2.54, 0] } as Record<string, [number, number]>;
+const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
+  ldr: MODULE,
+  pir: MODULE,
+  mic: MODULE,
   led: { A: [-1.27, 0], K: [1.27, 0] },
   button: { "1a": [-3.81, -3.2], "1b": [-3.81, 3.2], "2a": [3.81, -3.2], "2b": [3.81, 3.2] },
 };
@@ -88,10 +98,13 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   breadboard: [84, 56],
   led: [6, 6],
   button: [8, 8],
+  ldr: [12, 12],
+  pir: [24, 24],
+  mic: [14, 14],
 };
 
 export function legNames(type: PlacedType): string[] {
-  if (type === "led" || type === "button") return Object.keys(LEGS[type]);
+  if (pluggable(type)) return Object.keys(LEGS[type]);
   return [];
 }
 
@@ -103,7 +116,7 @@ function turn(v: THREE.Vector3, rot: number): THREE.Vector3 {
 
 /** Height a placed part stands at: on a breadboard if its legs are in holes. */
 export function standHeight(c: Circuit, p: Placed): number {
-  return p.type === "led" || p.type === "button" ? (insertion(c, p) ? BB_HEIGHT : 0) : 0;
+  return pluggable(p.type) && insertion(c, p) ? BB_HEIGHT : 0;
 }
 
 /** World position of a pin of a placed part (legs: where they touch down). */
@@ -119,7 +132,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
   }
   if (!local) return null;
   const w = turn(local, p.rot);
-  const y = p.type === "led" || p.type === "button" ? standHeight(c, p) : local.y;
+  const y = pluggable(p.type) ? standHeight(c, p) : local.y;
   return new THREE.Vector3(p.x + w.x, y, p.z + w.z);
 }
 
@@ -138,7 +151,7 @@ export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
 
 /** Which breadboard hole each leg of an LED or button sits in, or null if not plugged in. */
 export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null {
-  if (p.type !== "led" && p.type !== "button") return null;
+  if (!pluggable(p.type)) return null;
   const legs = LEGS[p.type];
   const out: Record<string, PinRef> = {};
   for (const [leg, [lx, lz]] of Object.entries(legs)) {
@@ -167,7 +180,7 @@ export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null 
  * to a breadboard hole, shift it so every leg lands exactly in a hole.
  */
 export function snap(c: Circuit, p: Placed): Placed {
-  if (p.type !== "led" && p.type !== "button") return p;
+  if (!pluggable(p.type)) return p;
   const [first] = Object.values(LEGS[p.type]);
   const w = turn(new THREE.Vector3(first[0], 0, first[1]), p.rot);
   const leg = new THREE.Vector2(p.x + w.x, p.z + w.z);
