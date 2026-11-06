@@ -317,7 +317,7 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 **Toolbar (new)** — tabs Build · Lab tools · View · Project under the top bar
 - [ ] Build: Pick, Wire (W, wire colours appear), Note (N: click the bench, type, Add; × removes it), Turn (R), Duplicate (Ctrl+D), Delete, Undo (Ctrl+Z), Redo (Ctrl+Y).
 - [ ] Lab tools → **Multimeter** (J): V⎓ click two points (Blink running: D13 to GND ≈ 4.7 V, across the resistor ≈ 2.7 V); mA click the resistor or LED (≈ 12 mA when lit); Ω across a resistor = 220 Ω; •))) beeps when two points are connected.
-- [ ] **Hand** (G): a 3D hand follows the mouse; the hand bar (top right) has Hand, Light, Clap and a Height slider. Hold the mouse on a button to press it.
+- [ ] **Hand** (G): a 3D hand follows the mouse; the hand bar (top right) has Hand, Light, Clap, a **Size** slider (25–120 %, remembered) and a Height slider. A blue ring on the bench shows where the hand is; a yellow circle shows where the light falls. In Light, **click** to put the lamp down: it keeps shining there (Night light LED stays off) until **Pick up lamp**. Hold the mouse on a button to press it.
 - [ ] **Sensors** (Parts: Light sensor, Motion sensor, Sound sensor; ready projects Night light, Motion alarm, Clap light). Run each project:
   - Night light: Hand over the light sensor → the LED turns on; Light (flashlight) over it → off.
   - Motion alarm: wave the hand near the motion sensor → LED on, stop moving → off within a second.

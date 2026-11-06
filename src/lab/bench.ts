@@ -299,18 +299,70 @@ export class Bench {
    * The Hand tool on the bench: a hand (or a flashlight) hovering at `height` mm
    * over (x, z), or hidden when `kind` is null.
    */
-  setHand(kind: "hand" | "light" | null, x = 0, z = 0, height = 60) {
+  private handSize = 0.6;
+  private lamp: THREE.Group | null = null;
+  private spots: THREE.Mesh[] = [];
+  private ring: THREE.Mesh | null = null;
+
+  /** A soft circle of light on the bench, where a lamp shines. */
+  private spot(i: number): THREE.Mesh {
+    if (!this.spots[i]) {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({ color: "#FFE680", transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending }));
+      m.rotation.x = -Math.PI / 2;
+      m.raycast = () => {};
+      m.renderOrder = 2;
+      this.scene.add(m);
+      this.spots[i] = m;
+    }
+    return this.spots[i];
+  }
+
+  /**
+   * The hand or the held flashlight over (x, z), `height` mm above the bench,
+   * `size` 1 = life size. `spotR` is the radius of the light circle it makes.
+   */
+  setHand(kind: "hand" | "light" | null, x = 0, z = 0, height = 40, size = 0.6, spotR = 0, floor = 0) {
     if (!this.hand) {
       this.hand = makeHand();
-      this.hand.scale.setScalar(0.8);
       this.flashlight = makeFlashlight().group;
-      this.scene.add(this.hand, this.flashlight);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1, 48), new THREE.MeshBasicMaterial({ color: "#7FD4FF", transparent: true, opacity: 0.8, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.raycast = () => {};
+      this.ring = ring;
+      this.scene.add(this.hand, this.flashlight, ring);
     }
+    this.handSize = size;
     this.hand.visible = kind === "hand";
     this.flashlight!.visible = kind === "light";
     // The palm's centre sits over the pointer.
-    this.hand.position.set(x, height + 9, z - 20);
-    this.flashlight!.position.set(x, height + 8, z);
+    this.hand.position.set(x, floor + height + 9 * size, z - 20 * size);
+    this.hand.scale.setScalar(size);
+    this.flashlight!.scale.setScalar(size);
+    this.flashlight!.position.set(x, floor + height + 8 * size, z);
+    // Where it is on the bench: a ring under the hand, a light circle under the lamp.
+    this.ring!.visible = kind === "hand";
+    this.ring!.position.set(x, floor + 0.3, z);
+    this.ring!.scale.setScalar(40 * size);
+    const sp = this.spot(0);
+    sp.visible = kind === "light";
+    sp.position.set(x, floor + 0.4, z);
+    sp.scale.setScalar(spotR);
+  }
+
+  /** A lamp put down on the bench, shining on (x, z); null picks it up. */
+  setLamp(at: { x: number; z: number; height: number; size: number; spotR: number; floor: number } | null) {
+    if (!this.lamp) {
+      this.lamp = makeFlashlight().group;
+      this.scene.add(this.lamp);
+    }
+    this.lamp.visible = !!at;
+    const sp = this.spot(1);
+    sp.visible = !!at;
+    if (!at) return;
+    this.lamp.scale.setScalar(at.size);
+    this.lamp.position.set(at.x, at.floor + at.height + 8 * at.size, at.z);
+    sp.position.set(at.x, at.floor + 0.4, at.z);
+    sp.scale.setScalar(at.spotR);
   }
 
   /** A clap: the hand jumps a little. */
@@ -463,7 +515,7 @@ export class Bench {
     }
     if (this.hand?.visible) {
       const k = (now - this.clapT0) / 300;
-      this.hand.scale.setScalar(k < 1 ? 1 + 0.12 * Math.sin(k * Math.PI) : 1);
+      this.hand.scale.setScalar(this.handSize * (k < 1 ? 1 + 0.12 * Math.sin(k * Math.PI) : 1));
     }
     if (this.highlight) {
       this.highlight.update();

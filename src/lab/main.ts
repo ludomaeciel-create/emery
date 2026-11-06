@@ -83,12 +83,25 @@ const PRICES: Record<string, number> = { uno: 8, breadboard: 2, led: 0.05, resis
 const hand = {
   kind: "hand" as "hand" | "light",
   height: 40,
+  /** 1 = life size. */
+  size: 0.5,
   x: 0,
   z: 0,
+  /** Bench height under the hand (a breadboard top is 9 mm up). */
+  floor: 0,
   over: false,
+  /** A lamp put down on the bench; it keeps shining. */
+  lamp: null as null | { x: number; z: number; height: number; size: number; floor: number },
   lastMove: 0,
   clapAt: 0,
 };
+
+try {
+  const saved = Number(localStorage.getItem("emery-lab-hand-size"));
+  if (saved >= 25 && saved <= 120) hand.size = saved / 100;
+} catch {
+  // Storage blocked: keep the default size.
+}
 
 /** Where a sensor's sensing element is (the LDR disc, the PIR dome, the microphone). */
 function sensorSpot(p: Placed): THREE.Vector3 {
@@ -97,13 +110,24 @@ function sensorSpot(p: Placed): THREE.Vector3 {
   return new THREE.Vector3(p.x + Math.sin(a) * local, 0, p.z + Math.cos(a) * local);
 }
 
+/** Radius of the circle of light a lamp makes on the bench. */
+const spotRadius = (height: number, size: number) => 12.5 * size + height * 0.34;
+
+function placedLamp() {
+  return hand.lamp && { ...hand.lamp, spotR: spotRadius(hand.lamp.height, hand.lamp.size) };
+}
+
 const world: SensorWorld = {
   light(id) {
     const p = partOf(id);
-    if (!p || mode.kind !== "hand" || !hand.over) return 0.6; // an ordinary room
-    const d = Math.hypot(sensorSpot(p).x - hand.x, sensorSpot(p).z - hand.z);
-    if (hand.kind === "light") return d < 45 ? 1 : 0.6;
-    return d < 40 && hand.height < 110 ? 0.08 : 0.6; // the hand's shadow
+    if (!p) return 0.6;
+    const at = sensorSpot(p);
+    const lamp = hand.lamp;
+    if (lamp && Math.hypot(at.x - lamp.x, at.z - lamp.z) < spotRadius(lamp.height, lamp.size)) return 1;
+    if (mode.kind !== "hand" || !hand.over) return 0.6; // an ordinary room
+    const d = Math.hypot(at.x - hand.x, at.z - hand.z);
+    if (hand.kind === "light") return d < spotRadius(hand.height, hand.size) ? 1 : 0.6;
+    return d < 50 * hand.size && hand.height < 110 ? 0.08 : 0.6; // the hand's shadow
   },
   motion(id) {
     const p = partOf(id);
@@ -145,6 +169,20 @@ function handMoved() {
   motionTimer = window.setTimeout(resolve, 950);
 }
 
+function showHand() {
+  if (mode.kind !== "hand" || !hand.over) bench.setHand(null);
+  else bench.setHand(hand.kind, hand.x, hand.z, hand.height, hand.size, spotRadius(hand.height, hand.size), hand.floor);
+}
+
+/** Put the held lamp down where it is: it keeps shining there. */
+function putLampDown() {
+  hand.lamp = { x: hand.x, z: hand.z, height: hand.height, size: hand.size, floor: hand.floor };
+  bench.setLamp(placedLamp());
+  toast(lt("lab.hand.lampDown"));
+  renderHandBar();
+  resolve();
+}
+
 function renderHandBar() {
   const el = $("#handbar");
   if (!el) return;
@@ -162,18 +200,33 @@ function renderHandBar() {
   slider.addEventListener("input", () => {
     hand.height = Number(slider.value);
     val.textContent = `${hand.height} mm`;
-    bench.setHand(hand.over ? hand.kind : null, hand.x, hand.z, hand.height);
+    showHand();
+    resolve();
+  });
+  const sizer = h("input", { type: "range", min: "25", max: "120", step: "5", value: String(Math.round(hand.size * 100)), class: "lab-range" }) as HTMLInputElement;
+  const sizeVal = h("b", { class: "lab-mono", text: `${Math.round(hand.size * 100)} %` });
+  sizer.addEventListener("input", () => {
+    hand.size = Number(sizer.value) / 100;
+    sizeVal.textContent = `${sizer.value} %`;
+    try {
+      localStorage.setItem("emery-lab-hand-size", sizer.value);
+    } catch {
+      // Not remembered: fine.
+    }
+    showHand();
     resolve();
   });
   el.append(
-    b("lab.hand.hand", ICONS.hand, hand.kind === "hand", () => { hand.kind = "hand"; renderHandBar(); }),
-    b("lab.hand.light", ICONS.light, hand.kind === "light", () => { hand.kind = "light"; renderHandBar(); }),
+    b("lab.hand.hand", ICONS.hand, hand.kind === "hand", () => { hand.kind = "hand"; renderHandBar(); showHand(); resolve(); }),
+    b("lab.hand.light", ICONS.light, hand.kind === "light", () => { hand.kind = "light"; renderHandBar(); showHand(); resolve(); }),
     b("lab.hand.breathe", ICONS.breathe, false, null, lt("lab.hand.breatheSoon")),
     b("lab.hand.clap", ICONS.clap, false, clap, hasMic ? lt("lab.hand.clapTip") : lt("lab.hand.clapNoMic")),
+    h("label", { class: "lab-hand-height" }, h("span", { text: lt("lab.hand.size") }), sizer, sizeVal),
     h("label", { class: "lab-hand-height" }, h("span", { text: lt("lab.hand.height") }), slider, val),
     h("button", { class: "lab-fold small", text: "×", title: lt("lab.tool.pick"), onclick: () => setMode({ kind: "pick" }) }),
     h("p", { class: "lab-hand-help", text: lt(hand.kind === "light" ? "lab.hand.lightHelp" : "lab.hand.help") }),
   );
+  if (hand.lamp) el.insertBefore(h("button", { class: "lab-chip", text: lt("lab.hand.pickUp"), onclick: () => { hand.lamp = null; bench.setLamp(null); renderHandBar(); resolve(); } }), el.lastChild!.previousSibling);
 }
 const WIRE_COLORS = ["#E2464F", "#2B2F35", "#F2C230", "#33C27A", "#3A8DDE", "#F08A24"];
 const LED_COLORS = ["#FF3B4E", "#FFC21A", "#22D36F", "#3A8DDE", "#F4F4F4"];
@@ -633,6 +686,11 @@ function onPointerDown(e: PointerEvent) {
     resolve();
     return;
   }
+  if (mode.kind === "hand" && hand.kind === "light" && hand.over) {
+    bench.controls.enabled = false;
+    putLampDown();
+    return;
+  }
   if (p && mode.kind === "pick") {
     const g = aim(e, p.type) ?? new THREE.Vector3();
     drag = { id: p.id, offset: new THREE.Vector3(p.x - g.x, 0, p.z - g.z), moved: false, base: clone(circuit) };
@@ -651,16 +709,24 @@ function onPointerMove(e: PointerEvent) {
     return;
   }
   if (mode.kind === "hand") {
-    const g = overBench ? bench.ground(e) : null;
+    let g = overBench ? bench.ground(e) : null;
+    // Over a breadboard, the bench is its top.
+    const onBoard = g && circuit.parts.some((p) => {
+      if (p.type !== "breadboard") return false;
+      const f = footprint(p);
+      return g!.x > f.x0 && g!.x < f.x1 && g!.z > f.z0 && g!.z < f.z1;
+    });
+    if (onBoard) g = bench.ground(e, BB_HEIGHT);
     hand.over = !!g;
     if (g) {
       const moved = Math.hypot(g.x - hand.x, g.z - hand.z) > 1.5;
       hand.x = g.x;
       hand.z = g.z;
-      bench.setHand(hand.kind, g.x, g.z, hand.height);
+      hand.floor = onBoard ? BB_HEIGHT : 0;
+      showHand();
       if (moved) handMoved();
     } else {
-      bench.setHand(null);
+      showHand();
       resolve();
     }
   }
