@@ -959,7 +959,24 @@ fn open_settings_window(app: AppHandle) {
     show_settings_window(&app);
 }
 
+/// Development builds only: forget the built-in browser's cached copies of the
+/// page files. While `npm run tauri dev` runs, files change under it (git pull,
+/// Vite re-bundling) and a stale cached copy made the island fail to load, which
+/// leaves an invisible window. Release builds ship fixed files and keep the cache.
+#[cfg(all(debug_assertions, windows))]
+fn clear_dev_page_cache() {
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let base = std::path::Path::new(&local).join("io.github.ludomaeciel.emery").join("EBWebView").join("Default");
+        for dir in ["Cache", "Code Cache"] {
+            // Errors (in use, missing) are fine: it is only a cache.
+            let _ = std::fs::remove_dir_all(base.join(dir));
+        }
+    }
+}
+
 pub fn run() {
+    #[cfg(all(debug_assertions, windows))]
+    clear_dev_page_cache();
     platform::prepare_environment();
     let loaded = settings::load();
     let gate = Arc::new(PollGate::new());

@@ -12,6 +12,7 @@
 import "./lab.css";
 import * as THREE from "three";
 import { listen } from "@tauri-apps/api/event";
+import { markReady } from "../errlog";
 import { Bridge } from "../core/bridge";
 import { forReader } from "../core/level";
 import { DEFAULT_SETTINGS, State } from "../core/state";
@@ -1148,6 +1149,7 @@ let started = false;
 async function start() {
   if (started) return;
   started = true;
+  markReady();
   try {
     const boot = await Bridge.boot();
     State.settings = { ...DEFAULT_SETTINGS, ...(boot?.settings ?? {}) };
