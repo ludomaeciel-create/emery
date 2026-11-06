@@ -39,6 +39,12 @@ export interface Solved {
   inputs: Map<number, boolean>;
   problems: Problem[];
   netOf: (ref: PinRef) => string;
+  /** Voltage of a pin against GND (null with no Arduino on the bench). */
+  volts: (ref: PinRef) => number | null;
+  /** Current through a part in mA (LEDs, resistors), null if it can't be measured. */
+  currentOf: (id: string) => number | null;
+  /** Resistance between two pins with the power off, in ohms (Infinity = open). */
+  ohmsBetween: (a: PinRef, b: PinRef) => number;
 }
 
 const DIGITAL = (name: string): number | null => {
@@ -106,18 +112,14 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): S
 
   // Sources and ground.
   const gnd = uno ? net(`${uno.id}:GND`) : null;
-  const sources = new Map<string, number>(); // net → volts
   const potential = new Set<string>(); // nets that could ever be a source (for static checks)
   if (uno) {
-    sources.set(net(`${uno.id}:5V`), 5);
-    sources.set(net(`${uno.id}:3V3`), 3.3);
     potential.add(net(`${uno.id}:5V`));
     potential.add(net(`${uno.id}:3V3`));
     for (let pin = 0; pin < 20; pin++) {
       const name = pin < 14 ? `D${pin}` : `A${pin - 14}`;
       const n = net(`${uno.id}:${name}`);
       potential.add(n);
-      if (chip?.mode(pin) === "out-high") sources.set(n, 5);
     }
   }
 
@@ -174,17 +176,53 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): S
         problems.push({ kind: "backwards", part: p.id });
       } else problem = "noPath";
     }
-    // Live: is it lit right now?
-    let best = 0;
-    for (const [srcNet, volts] of sources) {
-      const r1 = reach(an, (n) => n === srcNet);
-      if (r1 === null || rGnd === null || an === kn) continue;
-      const total = r1 + rGnd;
-      const mA = ((volts - 2) / Math.max(total, 25)) * 1000;
-      best = Math.max(best, mA);
-    }
-    leds.set(p.id, { id: p.id, level: best <= 0 ? 0 : best / 14, mA: Math.round(best * 10) / 10, problem });
+    leds.set(p.id, { id: p.id, level: 0, mA: 0, problem });
   }
+
+  // ─── Live: node voltages (nodal analysis) ────────────────────────────────────
+  const ledParts: Diode[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "led") continue;
+    const a = legNode(p.id, "A"), k = legNode(p.id, "K");
+    if (a && k) ledParts.push({ id: p.id, a: net(a), k: net(k), vf: forwardVolts(p.color) });
+  }
+  const drivers: Driver[] = [];
+  if (uno) {
+    drivers.push({ n: net(`${uno.id}:5V`), v: 5, r: 0.05 }, { n: net(`${uno.id}:3V3`), v: 3.3, r: 0.05 });
+    if (chip)
+      for (let pin = 0; pin < 20; pin++) {
+        const name = pin < 14 ? `D${pin}` : `A${pin - 14}`;
+        const mode = chip.mode(pin);
+        const n = net(`${uno.id}:${name}`);
+        if (mode === "out-high") drivers.push({ n, v: 5, r: 25 });
+        else if (mode === "out-low") drivers.push({ n, v: 0, r: 25 });
+        else if (mode === "in-pullup") drivers.push({ n, v: 5, r: 35_000 });
+      }
+  }
+  const res = resistors.map((r) => ({ a: r.a, b: r.b, ohms: r.ohms, id: r.link.id }));
+  const live = uno && gnd ? analyse(gnd, drivers, res, ledParts) : null;
+  if (live)
+    for (const d of ledParts) {
+      const mA = (live.ledAmps.get(d.id) ?? 0) * 1000;
+      const l = leds.get(d.id)!;
+      leds.set(d.id, { ...l, mA: Math.round(mA * 10) / 10, level: mA <= 0.05 ? 0 : mA / 14 });
+    }
+  const volts = (ref: PinRef): number | null => (live ? live.v(netOf(ref)) : null);
+  const currentOf = (id: string): number | null => {
+    const led = leds.get(id);
+    if (led) return led.mA;
+    const r = res.find((x) => x.id === id);
+    if (r && live) return Math.round(((live.v(r.a) - live.v(r.b)) / r.ohms) * 10000) / 10;
+    return null;
+  };
+  const ohmsBetween = (a: PinRef, b: PinRef): number => {
+    const na = netOf(a), nb = netOf(b);
+    if (na === nb) return 0;
+    // Power off: no drivers, LEDs don't conduct a meter's tiny current. Push 1 mA in.
+    const r = analyse(nb, [], res, [], { node: na, amps: 0.001 });
+    const v = r.v(na);
+    return v > 1e6 ? Infinity : v / 0.001;
+  };
 
   // Short circuits: a source joined straight to GND.
   if (uno && gnd) {
@@ -204,13 +242,126 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>): S
       if (mode !== "in" && mode !== "in-pullup") continue;
       const name = pin < 14 ? `D${pin}` : `A${pin - 14}`;
       const n = net(`${uno.id}:${name}`);
-      if (n === gnd) inputs.set(pin, false);
-      else if (sources.has(n)) inputs.set(pin, true);
-      else inputs.set(pin, mode === "in-pullup");
+      inputs.set(pin, live ? live.v(n) > 2.5 : mode === "in-pullup");
     }
   }
 
-  return { leds, inputs, problems, netOf };
+  return { leds, inputs, problems, netOf, volts, currentOf, ohmsBetween };
+}
+
+// ─── Nodal analysis ─────────────────────────────────────────────────────────────
+
+interface Driver {
+  n: string;
+  v: number;
+  r: number;
+}
+interface Diode {
+  id: string;
+  a: string;
+  k: string;
+  vf: number;
+}
+
+/** Typical forward voltage of a 5 mm LED by colour. */
+function forwardVolts(color: string | undefined): number {
+  const c = (color ?? "").toUpperCase();
+  if (c === "#3A8DDE" || c === "#F4F4F4") return 3.0; // blue, white
+  if (c === "#22D36F") return 2.1; // green
+  if (c === "#FFC21A") return 2.0; // yellow
+  return 1.9; // red
+}
+
+const LED_R = 8; // the LED's own resistance when it conducts
+
+/**
+ * Voltages of every net against `ref` (0 V), and the current through each LED.
+ * Drivers are voltage sources with an internal resistance (a pin is about 25 Ω),
+ * resistors are resistors, and an LED is a voltage drop plus a small resistance
+ * while forward-biased, an open circuit otherwise (found by iterating).
+ */
+function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }) {
+  const nodes = new Set<string>();
+  for (const d of drivers) nodes.add(d.n);
+  for (const r of res) nodes.add(r.a), nodes.add(r.b);
+  for (const d of diodes) nodes.add(d.a), nodes.add(d.k);
+  if (inject) nodes.add(inject.node);
+  nodes.delete(ref);
+  const list = [...nodes];
+  const idx = new Map(list.map((n, i) => [n, i]));
+  const on = new Map(diodes.map((d) => [d.id, true]));
+  let x: number[] = [];
+  const vOf = (n: string) => (n === ref ? 0 : (x[idx.get(n) ?? -1] ?? 0));
+  for (let round = 0; round < 12; round++) {
+    const N = list.length;
+    const G = Array.from({ length: N }, () => new Float64Array(N));
+    const I = new Float64Array(N);
+    const stamp = (a: string, b: string, g: number) => {
+      const ia = idx.get(a), ib = idx.get(b);
+      if (ia !== undefined) G[ia][ia] += g;
+      if (ib !== undefined) G[ib][ib] += g;
+      if (ia !== undefined && ib !== undefined) {
+        G[ia][ib] -= g;
+        G[ib][ia] -= g;
+      }
+    };
+    for (let i = 0; i < N; i++) G[i][i] += 1e-9; // nothing floats forever
+    for (const d of drivers) {
+      const i = idx.get(d.n);
+      if (i === undefined) continue; // the driver is on the reference net itself
+      G[i][i] += 1 / d.r;
+      I[i] += d.v / d.r;
+    }
+    for (const r of res) stamp(r.a, r.b, 1 / Math.max(r.ohms, 0.001));
+    for (const d of diodes) {
+      if (!on.get(d.id) || d.a === d.k) continue;
+      const g = 1 / LED_R;
+      stamp(d.a, d.k, g);
+      const ia = idx.get(d.a), ik = idx.get(d.k);
+      if (ia !== undefined) I[ia] += d.vf * g;
+      if (ik !== undefined) I[ik] -= d.vf * g;
+    }
+    if (inject) {
+      const i = idx.get(inject.node);
+      if (i !== undefined) I[i] += inject.amps;
+    }
+    x = gauss(G, I);
+    let changed = false;
+    for (const d of diodes) {
+      const drop = vOf(d.a) - vOf(d.k);
+      const isOn = on.get(d.id)!;
+      const amps = (drop - d.vf) / LED_R;
+      if (isOn && amps < 0) on.set(d.id, false), (changed = true);
+      else if (!isOn && drop > d.vf + 1e-6) on.set(d.id, true), (changed = true);
+    }
+    if (!changed) break;
+  }
+  const ledAmps = new Map<string, number>();
+  for (const d of diodes) ledAmps.set(d.id, on.get(d.id) && d.a !== d.k ? Math.max(0, (vOf(d.a) - vOf(d.k) - d.vf) / LED_R) : 0);
+  return { v: vOf, ledAmps };
+}
+
+/** Solve G·x = I (Gaussian elimination with partial pivoting). */
+function gauss(G: Float64Array[], I: Float64Array): number[] {
+  const n = I.length;
+  const a = G.map((row, i) => [...row, I[i]]);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+    [a[c], a[p]] = [a[p], a[c]];
+    const piv = a[c][c] || 1e-12;
+    for (let r = c + 1; r < n; r++) {
+      const f = a[r][c] / piv;
+      if (f) for (let k = c; k <= n; k++) a[r][k] -= f * a[c][k];
+    }
+  }
+  const x = new Array<number>(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) {
+    let sum = a[r][n];
+    for (let k = r + 1; k < n; k++) sum -= a[r][k] * x[k];
+    x[r] = sum / (a[r][r] || 1e-12);
+  }
+  return x;
 }
 
 export { DIGITAL };

@@ -314,6 +314,16 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Compass N/E/S/W, Bird's eye, Overview, Eye level, Fit all; "–" folds it. ‹ › fold the side panels.
 - [ ] Emery's Why? / Explain this part answer about what is on the bench (internet).
 
+**Toolbar (new)** — tabs Build · Lab tools · View · Project under the top bar
+- [ ] Build: Pick, Wire (W, wire colours appear), Note (N: click the bench, type, Add; × removes it), Turn (R), Duplicate (Ctrl+D), Delete, Undo (Ctrl+Z), Redo (Ctrl+Y).
+- [ ] Lab tools → **Multimeter** (J): V⎓ click two points (Blink running: D13 to GND ≈ 4.7 V, across the resistor ≈ 2.7 V); mA click the resistor or LED (≈ 12 mA when lit); Ω across a resistor = 220 Ω; •))) beeps when two points are connected.
+- [ ] **Hand** (G): hold the mouse on the button to press it.
+- [ ] **Scope**: opens the pin timeline; "+ pin" adds any pin, a pin chip removes it.
+- [ ] **Charts** (K): Ohm's law, LED resistor (5 V, 2 V, 15 mA → 200 Ω → use 220 Ω), resistor colour bands.
+- [ ] View: X-ray (boards see-through), Shadows on/off, Full screen (F, again to leave), Fit all (H), mat colours (navy, green, grey, bare wood).
+- [ ] Project: New, Open, Save (Ctrl+S), Shopping list, **Test Bench** (T: ✓/✗ tests; Traffic light fails only the safety test until Fix it), **Save picture** (goes to Pictures\Emery Lab), Shortcuts (?).
+- [ ] Space starts and stops the code.
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

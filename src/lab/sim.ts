@@ -107,6 +107,15 @@ export class Uno {
     this.lineBuf = "";
   }
 
+  /** Run ahead as fast as possible until `seconds` of simulated time (for tests). */
+  runUntil(seconds: number) {
+    const until = seconds * CLOCK;
+    while (this.cpu.cycles < until) {
+      avrInstruction(this.cpu);
+      this.cpu.tick();
+    }
+  }
+
   start() {
     if (this.running) return;
     this.running = true;

@@ -1014,6 +1014,7 @@ pub fn run() {
             lab::lab_save,
             lab::lab_load,
             lab::lab_delete,
+            lab::lab_save_image,
             boot,
             save_settings,
             set_collapsed,

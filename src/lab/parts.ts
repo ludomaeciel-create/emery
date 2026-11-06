@@ -50,7 +50,8 @@ const FONT = "Segoe UI, Arial, sans-serif";
 
 // ─── The desk and the Emery mat ────────────────────────────────────────────────
 
-export function makeDesk(): THREE.Group {
+/** The desk, with the Emery mat in `matColor` (null: no mat, bare wood). */
+export function makeDesk(matColor: string | null = "#1F2B3D"): THREE.Group {
   const g = new THREE.Group();
   const wood = canvasTex(2048, 2048, (c, w, h) => {
     c.fillStyle = "#A9744A";
@@ -80,10 +81,11 @@ export function makeDesk(): THREE.Group {
   desk.receiveShadow = true;
   g.add(desk);
 
+  if (!matColor) return g;
   const MW = 330, MD = 210;
   const matTex = canvasTex(3300, 2100, (c, w, h) => {
     const s = w / MW;
-    c.fillStyle = "#1F2B3D";
+    c.fillStyle = matColor;
     c.fillRect(0, 0, w, h);
     c.strokeStyle = "rgba(160,190,220,0.13)";
     c.lineWidth = 2;
@@ -112,7 +114,7 @@ export function makeDesk(): THREE.Group {
     c.fillStyle = "#E8EEF6"; c.font = `bold 64px ${FONT}`; c.fillText("EMERY LAB", cx + 80, cy + 22);
     c.font = `36px ${FONT}`; c.fillStyle = "rgba(232,238,246,0.6)"; c.fillText("learn · build · try", cx + 82, cy + 72);
   });
-  const mat = new THREE.Mesh(new RoundedBoxGeometry(MW, 1.2, MD, 3, 0.5), std("#1F2B3D", { roughness: 0.85 }));
+  const mat = new THREE.Mesh(new RoundedBoxGeometry(MW, 1.2, MD, 3, 0.5), std(matColor, { roughness: 0.85 }));
   mat.position.set(-4, 0, 6);
   mat.receiveShadow = true;
   g.add(mat);

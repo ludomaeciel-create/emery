@@ -43,7 +43,11 @@ export class Bench {
   private markers: THREE.Mesh[] = [];
   private center = new THREE.Vector3(-2, 8, 6);
   private radius = 160;
+  private desk: THREE.Group;
+  private sun: THREE.DirectionalLight;
+  private xray = false;
   view: View | null = "home";
+  onFrame: () => void = () => {};
   onView: (v: View | null) => void = () => {};
 
   constructor(private host: HTMLElement) {
@@ -60,14 +64,15 @@ export class Bench {
     this.scene.background = new THREE.Color("#3A2A1E");
     this.scene.fog = new THREE.Fog("#3A2A1E", 800, 1800);
     this.scene.add(new THREE.HemisphereLight("#ffffff", "#9aa4b2", 0.6));
-    const sun = new THREE.DirectionalLight("#FFF1DE", 2.4);
+    const sun = (this.sun = new THREE.DirectionalLight("#FFF1DE", 2.4));
     sun.position.set(-80, 220, 140);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -220, right: 220, top: 220, bottom: -220, near: 10, far: 700 });
     sun.shadow.bias = -0.0004;
     this.scene.add(sun);
-    this.scene.add(makeDesk());
+    this.desk = makeDesk();
+    this.scene.add(this.desk);
 
     this.camera = new THREE.PerspectiveCamera(26, 1, 1, 5000);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -92,6 +97,43 @@ export class Bench {
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
+  }
+
+  /** Mat colour, or null for the bare wooden desk. */
+  setMat(color: string | null) {
+    this.scene.remove(this.desk);
+    this.desk = makeDesk(color);
+    this.scene.add(this.desk);
+  }
+
+  setShadows(on: boolean) {
+    this.sun.castShadow = on;
+  }
+
+  /** X-ray: the Arduino and breadboards turn see-through, so wires under them show. */
+  setXray(on: boolean) {
+    this.xray = on;
+    for (const d of this.drawn.values()) if (d.uno || d.group.userData.board) this.applyXray(d.group);
+  }
+
+  private applyXray(g: THREE.Object3D) {
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.material) return;
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        m.transparent = this.xray;
+        m.opacity = this.xray ? 0.28 : 1;
+        m.depthWrite = !this.xray;
+        m.needsUpdate = true;
+      }
+    });
+  }
+
+  /** The bench as a PNG data URL (rendered fresh, at the current size). */
+  snapshot(): string {
+    this.select(null);
+    this.renderer.render(this.scene, this.camera);
+    return this.renderer.domElement.toDataURL("image/png");
   }
 
   get canvas() {
@@ -177,7 +219,11 @@ export class Bench {
       const uno = makeUno();
       return { sig: "", group: uno.group, uno };
     }
-    if (p.type === "breadboard") return { sig: "", group: makeBreadboard().group };
+    if (p.type === "breadboard") {
+      const group = makeBreadboard().group;
+      group.userData.board = true;
+      return { sig: "", group };
+    }
     if (p.type === "led") {
       const led = makeLed(p.color ?? "#FF3B4E");
       return { sig: "", group: led.group, led };
@@ -204,6 +250,7 @@ export class Bench {
         if (d) this.scene.remove(d.group);
         d = { ...this.build(c, p), sig };
         d.group.userData.id = p.id;
+        if (this.xray && (d.uno || d.group.userData.board)) this.applyXray(d.group);
         this.drawn.set(p.id, d);
         this.scene.add(d.group);
         if (animate) this.drops.set(p.id, performance.now());
@@ -357,6 +404,7 @@ export class Bench {
     }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
+    this.onFrame();
   }
 }
 

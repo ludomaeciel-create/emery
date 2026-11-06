@@ -39,9 +39,18 @@ export interface Linked {
   ohms?: number;
 }
 
+export interface Note {
+  id: string;
+  x: number;
+  z: number;
+  text: string;
+}
+
 export interface Circuit {
   parts: Placed[];
   links: Linked[];
+  /** Sticky notes pinned to the bench. */
+  notes?: Note[];
   /** Which ready program the chip runs (until code editing exists). */
   program: string;
 }

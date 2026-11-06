@@ -83,6 +83,26 @@ pub fn lab_delete(name: String) -> Result<(), String> {
     fs::remove_file(path(&name)?).map_err(|e| e.to_string())
 }
 
+/// Save a picture of the bench to Pictures/Emery Lab and return where it went.
+#[tauri::command]
+pub fn lab_save_image(name: String, png: Vec<u8>) -> Result<String, String> {
+    if png.len() > 30_000_000 || !png.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return Err("Not a picture.".into());
+    }
+    let home = std::env::var(crate::platform::HOME_VAR).map_err(|e| e.to_string())?;
+    let folder = PathBuf::from(home).join("Pictures").join("Emery Lab");
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let base = file_name(&name).unwrap_or_else(|| "Emery Lab".into());
+    let mut p = folder.join(format!("{base}.png"));
+    let mut n = 2;
+    while p.exists() {
+        p = folder.join(format!("{base} ({n}).png"));
+        n += 1;
+    }
+    fs::write(&p, png).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::file_name;

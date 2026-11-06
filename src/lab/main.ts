@@ -20,19 +20,29 @@ import { setLanguage } from "../core/i18n";
 import { h, clear } from "../views/dom";
 import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
-import { allPins, clone, emptyCircuit, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
+import { BB_HEIGHT, allPins, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { solve, type Problem, type Solved } from "./netlist";
 import { PROGRAMS, READY, circuitAt, type ReadyProject } from "./projects";
+import { runTests, type TestResult } from "./tests";
 import { Uno, parseHex, type PinChange } from "./sim";
 
 // ─── State ──────────────────────────────────────────────────────────────────────
 
 type Project = { kind: "ready"; ready: ReadyProject; step: number; fixed: boolean } | { kind: "free"; name: string | null };
-type Mode = { kind: "pick" } | { kind: "place"; ghost: Placed } | { kind: "link"; type: LinkedType; start: PinRef | null };
+type Mode =
+  | { kind: "pick" }
+  | { kind: "place"; ghost: Placed }
+  | { kind: "link"; type: LinkedType; start: PinRef | null }
+  | { kind: "meter" }
+  | { kind: "hand" }
+  | { kind: "note" };
+type Tab = "build" | "lab" | "view" | "project";
+type MeterMode = "V" | "mA" | "ohm" | "beep";
 
 let circuit: Circuit = emptyCircuit();
 let project: Project = { kind: "free", name: null };
 let history: Circuit[] = [];
+let future: Circuit[] = [];
 let dirty = false;
 let mode: Mode = { kind: "pick" };
 let selected: string | null = null;
@@ -51,6 +61,14 @@ const ui = {
   history: [] as PinChange[],
   saved: [] as { name: string; saved_at: number }[],
   confirmDelete: null as string | null,
+  tab: "build" as Tab,
+  meter: { mode: "V" as MeterMode, red: null as PinRef | null, black: null as PinRef | null, part: null as string | null },
+  xray: false,
+  shadows: true,
+  mat: "#1F2B3D" as string | null,
+  scopePins: null as number[] | null,
+  tests: null as TestResult[] | null,
+  testing: false,
 };
 
 let bench: Bench;
@@ -69,6 +87,7 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 function change(fn: (c: Circuit) => void, animate = false) {
   history.push(clone(circuit));
   if (history.length > 60) history.shift();
+  future = [];
   fn(circuit);
   dirty = true;
   refresh(animate);
@@ -77,7 +96,17 @@ function change(fn: (c: Circuit) => void, animate = false) {
 function undo() {
   const prev = history.pop();
   if (!prev) return;
+  future.push(clone(circuit));
   circuit = prev;
+  dirty = true;
+  refresh(false);
+}
+
+function redo() {
+  const next = future.pop();
+  if (!next) return;
+  history.push(clone(circuit));
+  circuit = next;
   dirty = true;
   refresh(false);
 }
@@ -96,6 +125,8 @@ function refresh(animate: boolean) {
   renderTop();
   renderMission();
   renderStatus();
+  renderRibbon();
+  renderNotes();
 }
 
 // ─── Circuit + chip ─────────────────────────────────────────────────────────────
@@ -122,6 +153,7 @@ function resolve() {
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
   renderStatus();
+  renderMeter();
 }
 
 function setRunning(on: boolean) {
@@ -153,8 +185,11 @@ function linkOf(id: string): Linked | undefined {
   return circuit.links.find((l) => l.id === id);
 }
 
+const LED_NAMES: Record<string, LabKey> = { "#FF3B4E": "lab.c.red", "#FFC21A": "lab.c.yellow", "#22D36F": "lab.c.green", "#3A8DDE": "lab.c.blue", "#F4F4F4": "lab.c.white" };
+
 function label(id: string): string {
   const p = partOf(id);
+  if (p?.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
   if (p) return lt(`lab.part.${p.type}` as LabKey);
   const l = linkOf(id);
   if (l) return l.type === "resistor" ? `${lt("lab.part.resistor")} ${ohms(l.ohms ?? 220)}` : lt("lab.part.wire");
@@ -197,13 +232,15 @@ function skeleton() {
   clear(root);
   root.append(
     h("header", { class: "lab-top", id: "top" }),
+    h("nav", { class: "lab-ribbon", id: "ribbon" }),
     h("div", { class: "lab-body" },
       h("aside", { class: "lab-left", id: "left" }),
       h("button", { class: "lab-rail lab-rail-left", id: "left-rail", onclick: () => toggle("left") }),
       h("main", { class: "lab-main" },
         h("section", { class: "lab-bench", id: "bench" },
           h("div", { class: "lab-mission", id: "mission" }),
-          h("div", { class: "lab-tools", id: "tools", role: "toolbar" }),
+          h("div", { class: "lab-notes", id: "notes" }),
+          h("div", { class: "lab-meter", id: "meter" }),
           h("div", { class: "lab-compass", id: "compass" }),
           h("div", { class: "lab-help", id: "help" }),
           h("div", { class: "lab-toast", id: "toast" }),
@@ -237,7 +274,7 @@ function renderAll() {
   renderTop();
   renderLeft();
   renderMission();
-  renderTools();
+  renderRibbon();
   renderCompass();
   renderHelp();
   renderRight();
@@ -271,9 +308,7 @@ function renderTop() {
       icon(running ? `<rect x="3" y="3" width="12" height="12" rx="1.5" fill="currentColor"/>` : `<path d="M4 2.5l11 6.5-11 6.5z" fill="currentColor"/>`, 14),
       h("span", { text: running ? lt("lab.stop") : lt("lab.run") })),
     h("div", { class: "lab-grow" }),
-    h("button", { class: "lab-btn", text: lt("lab.new"), onclick: () => newBench() }),
     h("button", { class: "lab-btn", text: lt("lab.save"), onclick: () => saveDialog() }),
-    h("button", { class: "lab-btn", text: lt("lab.shopping"), onclick: () => shoppingList() }),
     langSel,
     h("span", { class: "lab-offline" }, h("i"), lt("lab.offline")),
   );
@@ -382,14 +417,33 @@ function setMode(m: Mode) {
     bench.select(null);
   }
   renderLeft();
-  renderTools();
+  renderRibbon();
   renderHelp();
   renderRight();
+  renderMeter();
+  bench.canvas.style.cursor = m.kind === "hand" ? "grab" : m.kind === "meter" || m.kind === "note" || m.kind === "link" ? "crosshair" : "";
 }
 
 /** A free spot near the middle of the mat for a part placed with a click. */
 function placeGhost(g: Placed, at: THREE.Vector3) {
   return snap(circuit, { ...g, x: at.x, z: at.z });
+}
+
+/**
+ * Where the pointer points for a part that may go into a breadboard: on a
+ * breadboard's top surface (9 mm up) when it is over one, otherwise on the mat.
+ * Aiming at the mat would land LEDs a few millimetres off when seen at an angle.
+ */
+function aim(e: { clientX: number; clientY: number }, type: PlacedType): THREE.Vector3 | null {
+  if (type === "led" || type === "button") {
+    const top = bench.ground(e, BB_HEIGHT);
+    if (top && circuit.parts.some((p) => p.type === "breadboard" && inside(footprint(p), top))) return top;
+  }
+  return bench.ground(e);
+}
+
+function inside(f: { x0: number; z0: number; x1: number; z1: number }, p: THREE.Vector3) {
+  return p.x >= f.x0 && p.x <= f.x1 && p.z >= f.z0 && p.z <= f.z1;
 }
 
 function dropGhost(at: THREE.Vector3) {
@@ -456,11 +510,11 @@ let pressing: string | null = null;
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
   down = { x: e.clientX, y: e.clientY, id: null };
-  if (mode.kind !== "pick") return;
+  if (mode.kind !== "pick" && mode.kind !== "hand") return;
   const id = bench.pick(e);
   down.id = id;
   const p = id ? partOf(id) : undefined;
-  if (p && p.type === "button" && running) {
+  if (p && p.type === "button" && (running || mode.kind === "hand")) {
     pressing = p.id;
     pressed.add(p.id);
     bench.setPressed(p.id, true);
@@ -468,17 +522,17 @@ function onPointerDown(e: PointerEvent) {
     resolve();
     return;
   }
-  if (p) {
-    const g = bench.ground(e) ?? new THREE.Vector3();
+  if (p && mode.kind === "pick") {
+    const g = aim(e, p.type) ?? new THREE.Vector3();
     drag = { id: p.id, offset: new THREE.Vector3(p.x - g.x, 0, p.z - g.z), moved: false, base: clone(circuit) };
     bench.controls.enabled = false;
   }
 }
 
 function onPointerMove(e: PointerEvent) {
-  const overBench = (e.target as Element | null)?.closest?.("#bench") && !(e.target as Element).closest(".lab-mission, .lab-tools, .lab-compass");
+  const overBench = (e.target as Element | null)?.closest?.("#bench") && !(e.target as Element).closest(".lab-mission, .lab-compass, .lab-meter, .lab-note-pin");
   if (mode.kind === "place") {
-    const g = overBench ? bench.ground(e) : null;
+    const g = overBench ? aim(e, mode.ghost.type) : null;
     if (g) {
       mode.ghost = placeGhost(mode.ghost, g);
       bench.showGhost(mode.ghost, circuit);
@@ -499,7 +553,7 @@ function onPointerMove(e: PointerEvent) {
   }
   if (!drag || !down) return;
   if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
-  const g = bench.ground(e);
+  const g = aim(e, partOf(drag.id)?.type ?? "uno");
   if (!g) return;
   if (!drag.moved) {
     history.push(drag.base);
@@ -538,7 +592,7 @@ function onPointerUp(e: PointerEvent) {
     const movedFromCard = Math.hypot(e.clientX - cardDrag.x, e.clientY - cardDrag.y) > 8;
     cardDrag = null;
     if (movedFromCard && onCanvas) {
-      const g = bench.ground(e);
+      const g = aim(e, mode.ghost.type);
       if (g) dropGhost(g);
     }
     down = null;
@@ -554,10 +608,14 @@ function onPointerUp(e: PointerEvent) {
   }
   if (onCanvas && click && down) {
     if (mode.kind === "place") {
-      const g = bench.ground(e);
+      const g = aim(e, mode.ghost.type);
       if (g) dropGhost(g);
     } else if (mode.kind === "link") linkClick(e);
-    else select(bench.pick(e));
+    else if (mode.kind === "meter") meterClick(e);
+    else if (mode.kind === "note") {
+      const g = bench.ground(e);
+      if (g) noteDialog(g);
+    } else if (mode.kind === "pick") select(bench.pick(e));
   }
   down = null;
 }
@@ -580,7 +638,31 @@ function onKey(e: KeyboardEvent) {
   } else if ((e.key === "Delete" || e.key === "Backspace") && selected) deleteSelected();
   else if ((e.ctrlKey || e.metaKey) && (e.key === "z" || e.key === "Z")) {
     e.preventDefault();
-    undo();
+    if (e.shiftKey) redo();
+    else undo();
+  } else if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Y")) {
+    e.preventDefault();
+    redo();
+  } else if ((e.ctrlKey || e.metaKey) && (e.key === "d" || e.key === "D")) {
+    e.preventDefault();
+    duplicateSelected();
+  } else if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+    e.preventDefault();
+    saveDialog();
+  } else if (e.ctrlKey || e.metaKey || e.altKey) return;
+  else if (e.key === "w" || e.key === "W") setMode({ kind: "link", type: "wire", start: null });
+  else if (e.key === "j" || e.key === "J") setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" });
+  else if (e.key === "g" || e.key === "G") setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" });
+  else if (e.key === "n" || e.key === "N") setMode({ kind: "note" });
+  else if (e.key === "k" || e.key === "K") chartsDialog();
+  else if (e.key === "t" || e.key === "T") testBenchDialog();
+  else if (e.key === "x" || e.key === "X") { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }
+  else if (e.key === "f" || e.key === "F") fullScreen();
+  else if (e.key === "h" || e.key === "H") bench.fit();
+  else if (e.key === "?") shortcutsDialog();
+  else if (e.key === " ") {
+    e.preventDefault();
+    setRunning(!running);
   }
 }
 
@@ -589,7 +671,7 @@ function select(id: string | null) {
   bench.select(id);
   emeryText = "";
   renderRight();
-  renderTools();
+  renderRibbon();
 }
 
 function turnSelected() {
@@ -621,33 +703,417 @@ function deleteSelected() {
 
 // ─── Tools, compass, help ───────────────────────────────────────────────────────
 
-function renderTools() {
-  const t = $("#tools");
-  if (!t) return;
-  clear(t);
-  const tool = (name: string, d: string, on: boolean, act: (() => void) | null, soon = false) =>
-    h("button", { class: `lab-tool${on ? " on" : ""}`, title: soon ? lt("lab.tool.soon", { name }) : name, disabled: soon || !act, onclick: () => act?.() }, icon(d), h("span", { text: name }));
-  const hasSel = !!selected && !!partOf(selected);
-  t.append(
-    tool(lt("lab.tool.pick"), `<path d="M4 2l10 6-4.5 1.2L12 15l-2 1-2.5-5.6L4 13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`, mode.kind === "pick", () => setMode({ kind: "pick" })),
-    tool(lt("lab.tool.wire"), `<path d="M3 15c0-8 12-4 12-12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="3" cy="15" r="1.8" fill="currentColor"/><circle cx="15" cy="3" r="1.8" fill="currentColor"/>`, mode.kind === "link" && mode.type === "wire", () => setMode({ kind: "link", type: "wire", start: null })),
-    tool(lt("lab.tool.turn"), `<path d="M15 9a6 6 0 1 1-2-4.5M13 1.5v3.5h-3.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`, false, hasSel && !running ? turnSelected : null),
-    tool(lt("lab.tool.delete"), `<path d="M3 5h12M7 5V3h4v2M5 5l1 11h6l1-11" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/>`, false, selected ? deleteSelected : null),
-    tool(lt("lab.tool.undo"), `<path d="M6 4L2 8l4 4M2 8h9a5 5 0 0 1 0 10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`, false, history.length ? undo : null),
-    tool(lt("lab.tool.test"), `<rect x="4" y="1.5" width="10" height="15" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="6" y="4" width="6" height="3.5" rx="0.5" fill="currentColor"/><circle cx="9" cy="12" r="2" stroke="currentColor" stroke-width="1.3" fill="none"/>`, false, null, true),
-  );
-  if (mode.kind === "link" && mode.type === "wire") {
-    const row = h("div", { class: "lab-swatches", title: lt("lab.wire.colors") });
-    for (const c of WIRE_COLORS) row.append(h("button", { class: `lab-swatch${wireColor === c ? " on" : ""}`, style: `--c:${c}`, "aria-label": c, onclick: () => { wireColor = wireColor === c ? null : c; renderTools(); } }));
-    t.append(row);
+// ─── The toolbar (tabs: Build, Lab tools, View, Project) ───────────────────────
+
+const ICONS = {
+  pick: `<path d="M4 2l10 6-4.5 1.2L12 15l-2 1-2.5-5.6L4 13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`,
+  wire: `<path d="M3 15c0-8 12-4 12-12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="3" cy="15" r="1.8" fill="currentColor"/><circle cx="15" cy="3" r="1.8" fill="currentColor"/>`,
+  turn: `<path d="M15 9a6 6 0 1 1-2-4.5M13 1.5v3.5h-3.5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  copy: `<rect x="2" y="5" width="9" height="11" rx="1.5" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M6 5V3a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-4" stroke="currentColor" stroke-width="1.5" fill="none"/>`,
+  del: `<path d="M3 5h12M7 5V3h4v2M5 5l1 11h6l1-11" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/>`,
+  undo: `<path d="M6 4L2 8l4 4M2 8h9a5 5 0 0 1 0 10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  redo: `<path d="M12 4l4 4-4 4M16 8H7a5 5 0 0 0 0 10" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  note: `<path d="M3 2h12v10l-4 4H3z" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/><path d="M11 16v-4h4M6 6h6M6 9h4" stroke="currentColor" stroke-width="1.4" fill="none"/>`,
+  meter: `<rect x="4" y="1.5" width="10" height="15" rx="2" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="6" y="4" width="6" height="3.5" rx="0.5" fill="currentColor"/><circle cx="9" cy="12" r="2" stroke="currentColor" stroke-width="1.3" fill="none"/>`,
+  hand: `<path d="M6 9V3.5a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.5a1.2 1.2 0 0 1 2.4 0V8M10.8 8V3.5a1.2 1.2 0 0 1 2.4 0V10c0 3.5-2 6-5 6-2.5 0-3.5-1.5-5-4L2 9.5a1.2 1.2 0 0 1 2-1.3L6 10.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/>`,
+  scope: `<rect x="1.5" y="3" width="15" height="12" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M3 11h3V6h3v6h3V7h3" stroke="currentColor" stroke-width="1.4" fill="none"/>`,
+  charts: `<path d="M3 15V3M3 15h12M6 12V8M9 12V5M12 12v-3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/>`,
+  xray: `<circle cx="9" cy="9" r="7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-dasharray="2 2"/><circle cx="9" cy="9" r="3" fill="currentColor"/>`,
+  shadow: `<circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" fill="none"/><ellipse cx="10" cy="14.5" rx="6" ry="2" fill="currentColor" opacity="0.5"/>`,
+  mat: `<rect x="1.5" y="4" width="15" height="10" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M5 4v10M9 4v10M13 4v10M1.5 9h15" stroke="currentColor" stroke-width="0.8" opacity="0.6"/>`,
+  full: `<path d="M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4" stroke="currentColor" stroke-width="1.6" fill="none"/>`,
+  fit: `<path d="M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4" stroke="currentColor" stroke-width="1.2" fill="none"/><rect x="6" y="6" width="6" height="6" rx="1" fill="currentColor"/>`,
+  newb: `<path d="M4 2h7l4 4v10H4z" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M9.5 8v6M6.5 11h6" stroke="currentColor" stroke-width="1.5"/>`,
+  open: `<path d="M2 5h5l2 2h7v8H2z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`,
+  save: `<path d="M3 2h10l3 3v11H3z" stroke="currentColor" stroke-width="1.4" fill="none"/><rect x="6" y="2" width="6" height="4" fill="currentColor"/><rect x="5.5" y="10" width="7" height="5" stroke="currentColor" stroke-width="1.2" fill="none"/>`,
+  cart: `<path d="M1.5 2.5h2.5l2 9h9l1.5-6.5H5" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><circle cx="7.5" cy="15" r="1.3" fill="currentColor"/><circle cx="13.5" cy="15" r="1.3" fill="currentColor"/>`,
+  test: `<path d="M3 9.5l3.5 3.5L15 4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  photo: `<rect x="1.5" y="4.5" width="15" height="11" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><circle cx="9" cy="10" r="3" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M6 4.5l1.2-2h3.6l1.2 2" stroke="currentColor" stroke-width="1.4" fill="none"/>`,
+  keys: `<rect x="1.5" y="4" width="15" height="10" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M4.5 7h1M8.5 7h1M12.5 7h1M5 11h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`,
+};
+
+const MATS: { color: string | null; key: LabKey }[] = [
+  { color: "#1F2B3D", key: "lab.mat.navy" },
+  { color: "#2F5D3A", key: "lab.mat.green" },
+  { color: "#3A4048", key: "lab.mat.grey" },
+  { color: null, key: "lab.mat.wood" },
+];
+
+function renderRibbon() {
+  const r = $("#ribbon");
+  if (!r) return;
+  clear(r);
+  const tabs = h("div", { class: "lab-ribbon-tabs", role: "tablist" });
+  for (const [id, key] of [["build", "lab.rb.build"], ["lab", "lab.rb.lab"], ["view", "lab.rb.view"], ["project", "lab.rb.project"]] as [Tab, LabKey][])
+    tabs.append(h("button", { class: `lab-rtab${ui.tab === id ? " on" : ""}`, role: "tab", text: lt(key), onclick: () => { ui.tab = id; renderRibbon(); } }));
+  const row = h("div", { class: "lab-ribbon-row" });
+  const group = (key: LabKey, ...items: (HTMLElement | null)[]) => h("div", { class: "lab-group" }, h("div", { class: "lab-group-items" }, ...items), h("span", { class: "lab-group-name", text: lt(key) }));
+  const tool = (key: LabKey, ic: string, act: (() => void) | null, on = false, hint = "") =>
+    h("button", { class: `lab-tool${on ? " on" : ""}`, title: hint ? `${lt(key)} (${hint})` : lt(key), disabled: !act, onclick: () => act?.() }, icon(ic), h("span", { text: lt(key) }));
+  const sel = selected ? partOf(selected) : undefined;
+  const canEdit = !running;
+
+  if (ui.tab === "build") {
+    row.append(
+      group("lab.g.tools",
+        tool("lab.tool.pick", ICONS.pick, () => setMode({ kind: "pick" }), mode.kind === "pick", "Esc"),
+        tool("lab.tool.wire", ICONS.wire, () => setMode({ kind: "link", type: "wire", start: null }), mode.kind === "link" && mode.type === "wire", "W"),
+        tool("lab.tool.note", ICONS.note, () => setMode({ kind: "note" }), mode.kind === "note", "N")),
+      group("lab.g.edit",
+        tool("lab.tool.turn", ICONS.turn, sel && canEdit ? turnSelected : null, false, "R"),
+        tool("lab.tool.copy", ICONS.copy, sel && sel.type !== "uno" && canEdit ? duplicateSelected : null, false, "Ctrl+D"),
+        tool("lab.tool.delete", ICONS.del, selected ? deleteSelected : null, false, "Del"),
+        tool("lab.tool.undo", ICONS.undo, history.length ? undo : null, false, "Ctrl+Z"),
+        tool("lab.tool.redo", ICONS.redo, future.length ? redo : null, false, "Ctrl+Y")),
+    );
+    if (mode.kind === "link" && mode.type === "wire") {
+      const sw = h("div", { class: "lab-swatches" });
+      for (const c of WIRE_COLORS) sw.append(h("button", { class: `lab-swatch${wireColor === c ? " on" : ""}`, style: `--c:${c}`, "aria-label": c, onclick: () => { wireColor = wireColor === c ? null : c; renderRibbon(); } }));
+      row.append(group("lab.wire.colors", sw));
+    }
+  } else if (ui.tab === "lab") {
+    row.append(
+      group("lab.g.measure",
+        tool("lab.tool.meter", ICONS.meter, () => setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" }), mode.kind === "meter", "J"),
+        tool("lab.tool.scope", ICONS.scope, openScope, false),
+        tool("lab.tool.hand", ICONS.hand, () => setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" }), mode.kind === "hand", "G")),
+      group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K")),
+    );
+  } else if (ui.tab === "view") {
+    const mats = h("div", { class: "lab-swatches" });
+    for (const m of MATS)
+      mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), "aria-label": lt(m.key), onclick: () => { ui.mat = m.color; bench.setMat(m.color); renderRibbon(); } }));
+    row.append(
+      group("lab.g.display",
+        tool("lab.tool.xray", ICONS.xray, () => { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }, ui.xray, "X"),
+        tool("lab.tool.shadows", ICONS.shadow, () => { ui.shadows = !ui.shadows; bench.setShadows(ui.shadows); renderRibbon(); }, ui.shadows),
+        tool("lab.tool.full", ICONS.full, fullScreen, document.body.classList.contains("focus"), "F")),
+      group("lab.g.camera", tool("lab.fit", ICONS.fit, () => bench.fit(), false, "H")),
+      group("lab.g.mat", mats),
+    );
+  } else {
+    row.append(
+      group("lab.g.file",
+        tool("lab.new", ICONS.newb, newBench),
+        tool("lab.open", ICONS.open, () => { ui.leftTab = "projects"; document.body.classList.remove("fold-left"); void refreshSaved(); renderLeft(); }),
+        tool("lab.save", ICONS.save, saveDialog, false, "Ctrl+S")),
+      group("lab.g.check", tool("lab.tool.testbench", ICONS.test, testBenchDialog, false, "T")),
+      group("lab.g.share",
+        tool("lab.shopping", ICONS.cart, shoppingList),
+        tool("lab.tool.photo", ICONS.photo, () => void savePicture())),
+      group("lab.g.help", tool("lab.tool.keys", ICONS.keys, shortcutsDialog, false, "?")),
+    );
   }
+  r.append(tabs, row);
+}
+
+function duplicateSelected() {
+  const p = selected ? partOf(selected) : undefined;
+  if (!p || p.type === "uno") return;
+  const id = newId(circuit, p.type === "breadboard" ? "bb" : p.type);
+  const copy = { ...p, id, x: p.x + (p.type === "breadboard" ? 0 : 7.62), z: p.z + (p.type === "breadboard" ? 70 : 0) };
+  change((c) => c.parts.push(snap(c, copy)), true);
+  select(id);
+}
+
+function fullScreen() {
+  const on = !document.body.classList.contains("focus");
+  document.body.classList.toggle("focus", on);
+  document.body.classList.toggle("fold-left", on);
+  document.body.classList.toggle("fold-right", on);
+  if (on) {
+    ui.codeOpen = false;
+    renderCode();
+    void document.documentElement.requestFullscreen?.().catch(() => {});
+  } else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  renderRibbon();
+  setTimeout(() => bench.fit(), 120);
+}
+
+// ─── Multimeter ─────────────────────────────────────────────────────────────────
+
+function fmt(v: number, unit: string): string {
+  const a = Math.abs(v);
+  if (unit === "Ω") {
+    if (!isFinite(v)) return "OL";
+    return a >= 1e6 ? `${(v / 1e6).toFixed(2)} MΩ` : a >= 1000 ? `${(v / 1000).toFixed(2)} kΩ` : `${v.toFixed(1)} Ω`;
+  }
+  return `${v.toFixed(unit === "V" ? 2 : 1)} ${unit}`;
+}
+
+function meterReading(): { big: string; small: string; beep?: boolean } {
+  const m = ui.meter;
+  if (!solved) return { big: "—", small: "" };
+  if (m.mode === "mA") {
+    if (!m.part) return { big: "— mA", small: lt("lab.meter.pickPart") };
+    const ma = solved.currentOf(m.part);
+    return ma === null ? { big: "— mA", small: lt("lab.meter.noCurrent") } : { big: fmt(ma, "mA"), small: label(m.part) };
+  }
+  if (!m.red || !m.black) return { big: m.mode === "V" ? "— V" : m.mode === "ohm" ? "— Ω" : "—", small: lt(m.red ? "lab.meter.black" : "lab.meter.red") };
+  const where = `${m.red.pin} → ${m.black.pin}`;
+  if (m.mode === "V") {
+    const a = solved.volts(m.red), b = solved.volts(m.black);
+    if (a === null || b === null) return { big: "— V", small: lt("lab.meter.noBoard") };
+    return { big: fmt(a - b, "V"), small: where + (running ? "" : ` · ${lt("lab.meter.power")}`) };
+  }
+  const ohm = solved.ohmsBetween(m.red, m.black);
+  if (m.mode === "ohm") return { big: fmt(ohm, "Ω"), small: where };
+  const beep = ohm < 50;
+  return { big: beep ? lt("lab.meter.connected") : lt("lab.meter.open"), small: where, beep };
+}
+
+let lastBeep = false;
+function beepSound() {
+  try {
+    const ctx = new AudioContext();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.frequency.value = 2400;
+    g.gain.value = 0.04;
+    o.connect(g).connect(ctx.destination);
+    o.start();
+    o.stop(ctx.currentTime + 0.18);
+  } catch {
+    // No sound available: the screen still says it.
+  }
+}
+
+function renderMeter() {
+  const el = $("#meter");
+  if (!el) return;
+  clear(el);
+  el.style.display = mode.kind === "meter" ? "" : "none";
+  if (mode.kind !== "meter") {
+    bench.showMarkers([]);
+    return;
+  }
+  const m = ui.meter;
+  const r = meterReading();
+  if (r.beep && !lastBeep) beepSound();
+  lastBeep = !!r.beep;
+  const modeBtn = (mm: MeterMode, text: string) => h("button", { class: `lab-chip${m.mode === mm ? " pink" : ""}`, text, onclick: () => { ui.meter = { mode: mm, red: null, black: null, part: null }; renderMeter(); renderHelp(); } });
+  el.append(
+    h("div", { class: "lab-meter-head" }, icon(ICONS.meter, 16), h("b", { text: lt("lab.tool.meter") }), h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-fold small", text: "×", title: lt("lab.meter.away"), onclick: () => setMode({ kind: "pick" }) })),
+    h("div", { class: `lab-meter-screen${r.beep ? " beep" : ""}` }, h("b", { text: r.big }), h("span", { text: r.small })),
+    h("div", { class: "lab-row" }, modeBtn("V", "V⎓"), modeBtn("mA", "mA"), modeBtn("ohm", "Ω"), modeBtn("beep", "•)))")),
+  );
+  if (m.red || m.part) el.append(h("button", { class: "lab-link", text: lt("lab.meter.reset"), onclick: () => { ui.meter = { ...m, red: null, black: null, part: null }; renderMeter(); } }));
+  const marks: { pos: THREE.Vector3; color: number }[] = [];
+  const red = m.red && pinWorld(circuit, m.red), black = m.black && pinWorld(circuit, m.black);
+  if (red) marks.push({ pos: red, color: 0xff3b4e });
+  if (black) marks.push({ pos: black, color: 0x111111 });
+  bench.showMarkers(marks);
+}
+
+function meterClick(e: { clientX: number; clientY: number }) {
+  const m = ui.meter;
+  if (m.mode === "mA") {
+    const id = bench.pick(e);
+    ui.meter = { ...m, part: id };
+    if (id) bench.select(id);
+  } else {
+    const hit = nearestPin(e);
+    if (!hit) return;
+    if (!m.red || (m.red && m.black)) ui.meter = { ...m, red: hit.ref, black: null };
+    else ui.meter = { ...m, black: hit.ref };
+  }
+  renderMeter();
+  renderHelp();
+}
+
+// ─── Scope: any pin on the timeline ─────────────────────────────────────────────
+
+function lanes(): number[] {
+  return ui.scopePins ?? (PROGRAMS[circuit.program] ?? PROGRAMS.blink).pins;
+}
+
+function openScope() {
+  ui.codeOpen = true;
+  renderCode();
+  document.getElementById("timeline")?.scrollIntoView({ block: "nearest" });
+}
+
+// ─── Notes on the bench ─────────────────────────────────────────────────────────
+
+function renderNotes() {
+  const layer = $("#notes");
+  if (!layer) return;
+  clear(layer);
+  for (const n of circuit.notes ?? []) {
+    const el = h("div", { class: "lab-note-pin", "data-id": n.id },
+      h("span", { text: n.text }),
+      h("button", { class: "lab-note-x", text: "×", title: lt("lab.delete"), onclick: () => change((c) => { c.notes = (c.notes ?? []).filter((x) => x.id !== n.id); }) }));
+    layer.append(el);
+  }
+  placeNotes();
+}
+
+function placeNotes() {
+  const layer = document.getElementById("notes");
+  if (!layer || !bench) return;
+  const box = layer.getBoundingClientRect();
+  for (const el of layer.children as HTMLCollectionOf<HTMLElement>) {
+    const n = (circuit.notes ?? []).find((x) => x.id === el.dataset.id);
+    if (!n) continue;
+    const s = bench.screen(new THREE.Vector3(n.x, 2, n.z));
+    el.style.transform = `translate(${s.x - box.left}px, ${s.y - box.top}px)`;
+  }
+}
+
+function noteDialog(at: THREE.Vector3) {
+  const input = h("textarea", { class: "lab-input", rows: 3, maxlength: 200 }) as HTMLTextAreaElement;
+  const add = () => {
+    const text = input.value.trim();
+    if (!text) return closeModal();
+    const id = newId(circuit, "note");
+    change((c) => { c.notes = [...(c.notes ?? []), { id, x: at.x, z: at.z, text }]; });
+    closeModal();
+    setMode({ kind: "pick" });
+  };
+  modal(h("b", { class: "lab-modal-title", text: lt("lab.tool.note") }), input,
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: closeModal }), h("button", { class: "lab-chip pink", text: lt("lab.add"), onclick: add })));
+  setTimeout(() => input.focus(), 30);
+}
+
+// ─── Charts (calculators) ───────────────────────────────────────────────────────
+
+const BAND_COLORS: [LabKey, string][] = [["lab.c.black", "#111"], ["lab.c.brown", "#6B3E1E"], ["lab.c.red", "#C62828"], ["lab.c.orange", "#EF6C00"], ["lab.c.yellow", "#F9C80E"], ["lab.c.green", "#2E7D32"], ["lab.c.blue", "#1565C0"], ["lab.c.violet", "#6A1B9A"], ["lab.c.grey", "#757575"], ["lab.c.white", "#EEE"]];
+const E12 = [10, 12, 15, 18, 22, 27, 33, 39, 47, 56, 68, 82];
+
+function chartsDialog() {
+  const out = (el: HTMLElement, text: string) => { el.textContent = text; };
+  const num = (v: string, ph: string) => h("input", { class: "lab-input small", type: "number", value: v, placeholder: ph, step: "any" }) as HTMLInputElement;
+
+  // Ohm's law: fill two, get the third.
+  const V = num("5", "V"), I = num("", "mA"), R = num("220", "Ω");
+  const ohmOut = h("b", { class: "lab-calc-out" });
+  const ohm = () => {
+    const v = parseFloat(V.value), i = parseFloat(I.value) / 1000, r = parseFloat(R.value);
+    if (!isNaN(v) && !isNaN(r) && isNaN(i)) out(ohmOut, `I = ${((v / r) * 1000).toFixed(1)} mA`);
+    else if (!isNaN(v) && !isNaN(i) && isNaN(r)) out(ohmOut, `R = ${(v / i).toFixed(0)} Ω`);
+    else if (!isNaN(i) && !isNaN(r) && isNaN(v)) out(ohmOut, `V = ${(i * r).toFixed(2)} V`);
+    else out(ohmOut, lt("lab.c.ohmHint"));
+  };
+  for (const x of [V, I, R]) x.addEventListener("input", ohm);
+
+  // LED resistor.
+  const sup = num("5", "V"), vf = num("2", "V"), ma = num("15", "mA");
+  const ledOut = h("b", { class: "lab-calc-out" });
+  const led = () => {
+    const r = (parseFloat(sup.value) - parseFloat(vf.value)) / (parseFloat(ma.value) / 1000);
+    if (!(r > 0)) return out(ledOut, "—");
+    const decade = Math.pow(10, Math.floor(Math.log10(r)));
+    const std = [...E12.map((e) => (e * decade) / 10), ...E12.map((e) => e * decade)].find((x) => x >= r - 1e-9) ?? r;
+    out(ledOut, lt("lab.c.ledOut", { r: Math.round(r), std: ohms(Math.round(std)) }));
+  };
+  for (const x of [sup, vf, ma]) x.addEventListener("input", led);
+
+  // Resistor colour bands (4 bands).
+  const bandSel = (start: number, digits: boolean) => {
+    const s = h("select", { class: "lab-select" }) as HTMLSelectElement;
+    BAND_COLORS.forEach(([k], i) => { if (digits || i < 7) s.append(h("option", { value: String(i), text: lt(k) })); });
+    s.value = String(start);
+    return s;
+  };
+  const b1 = bandSel(2, true), b2 = bandSel(2, true), b3 = bandSel(1, false);
+  const bandOut = h("b", { class: "lab-calc-out" });
+  const sw = (s: HTMLSelectElement) => h("i", { class: "lab-band", style: `background:${BAND_COLORS[Number(s.value)][1]}` });
+  const bandArt = h("div", { class: "lab-resistor-art" });
+  const bands = () => {
+    const v = (Number(b1.value) * 10 + Number(b2.value)) * Math.pow(10, Number(b3.value));
+    out(bandOut, `${ohms(v)} ±5%`);
+    clear(bandArt);
+    bandArt.append(sw(b1), sw(b2), sw(b3), h("i", { class: "lab-band", style: "background:#C9A227" }));
+  };
+  for (const x of [b1, b2, b3]) x.addEventListener("change", bands);
+  ohm(); led(); bands();
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.tool.charts") }),
+    h("div", { class: "lab-calc" }, h("b", { text: lt("lab.c.ohm") }), h("span", { class: "lab-muted small", text: "V = I × R" }),
+      h("div", { class: "lab-row" }, h("label", {}, "V ", V), h("label", {}, "mA ", I), h("label", {}, "Ω ", R)), ohmOut),
+    h("div", { class: "lab-calc" }, h("b", { text: lt("lab.c.led") }), h("span", { class: "lab-muted small", text: lt("lab.c.ledHow") }),
+      h("div", { class: "lab-row" }, h("label", {}, `${lt("lab.c.supply")} `, sup), h("label", {}, "LED V ", vf), h("label", {}, "mA ", ma)), ledOut),
+    h("div", { class: "lab-calc" }, h("b", { text: lt("lab.c.bands") }), bandArt, h("div", { class: "lab-row" }, b1, b2, b3), bandOut),
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })),
+  );
+}
+
+// ─── Test Bench ─────────────────────────────────────────────────────────────────
+
+function testBenchDialog() {
+  const list = h("div", { class: "lab-tests" });
+  const draw = () => {
+    clear(list);
+    if (ui.testing) list.append(h("p", { class: "lab-muted", text: lt("lab.t.running") }));
+    else if (!ui.tests) list.append(h("p", { class: "lab-muted", text: lt("lab.t.intro", { file: PROGRAMS[circuit.program].file }) }));
+    else {
+      const ok = ui.tests.filter((t) => t.ok).length;
+      list.append(h("p", { class: ok === ui.tests.length ? "lab-pass" : "lab-muted", text: lt("lab.t.score", { ok, n: ui.tests.length }) }));
+      for (const t of ui.tests)
+        list.append(h("div", { class: `lab-test${t.ok ? " ok" : " bad"}` }, h("i", { text: t.ok ? "✓" : "✗" }),
+          h("div", {}, h("b", { text: lt(t.name, t.vars) }), !t.ok && t.hint ? h("span", { text: lt(t.hint, t.vars) }) : null)));
+    }
+  };
+  const run = async () => {
+    ui.testing = true;
+    draw();
+    try {
+      ui.tests = await runTests(clone(circuit), label);
+    } finally {
+      ui.testing = false;
+      draw();
+    }
+  };
+  draw();
+  modal(h("b", { class: "lab-modal-title", text: `${lt("lab.tool.testbench")} · ${projectTitle()}` }), list,
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.shop.close"), onclick: closeModal }), h("button", { class: "lab-chip pink", text: lt("lab.t.run"), onclick: () => void run() })));
+  void run();
+}
+
+// ─── Picture and shortcuts ──────────────────────────────────────────────────────
+
+async function savePicture() {
+  const url = bench.snapshot();
+  bench.select(selected);
+  const name = projectTitle();
+  if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    const a = h("a", { href: url, download: `${name}.png` }) as HTMLAnchorElement;
+    a.click();
+    return;
+  }
+  try {
+    const bin = atob(url.split(",")[1]);
+    const bytes = new Array<number>(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const where = await Bridge.labSaveImage(name, bytes);
+    toast(lt("lab.photo.saved", { where }));
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+const SHORTCUTS: [string, LabKey][] = [
+  ["Esc", "lab.tool.pick"], ["W", "lab.tool.wire"], ["R", "lab.tool.turn"], ["Ctrl+D", "lab.tool.copy"], ["Del", "lab.tool.delete"],
+  ["Ctrl+Z", "lab.tool.undo"], ["Ctrl+Y", "lab.tool.redo"], ["N", "lab.tool.note"], ["J", "lab.tool.meter"], ["G", "lab.tool.hand"],
+  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"],
+  ["Space", "lab.run"], ["Ctrl+S", "lab.save"], ["?", "lab.tool.keys"],
+];
+
+function shortcutsDialog() {
+  const t = h("table", { class: "lab-table" });
+  for (const [k, key] of SHORTCUTS) t.append(h("tr", {}, h("td", {}, h("kbd", { text: k })), h("td", { text: lt(key) })));
+  modal(h("b", { class: "lab-modal-title", text: lt("lab.tool.keys") }), t, h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })));
 }
 
 function renderHelp() {
   const el = $("#help");
   if (!el) return;
   el.textContent =
-    mode.kind === "place" ? lt("lab.help.place")
+    mode.kind === "meter" ? lt("lab.help.meter")
+    : mode.kind === "hand" ? lt("lab.help.hand")
+    : mode.kind === "note" ? lt("lab.help.note")
+    : mode.kind === "place" ? lt("lab.help.place")
     : mode.kind === "link" ? (mode.start ? lt("lab.help.wire2") : mode.type === "resistor" ? lt("lab.help.resistor") : lt("lab.help.wire"))
     : running && circuit.parts.some((p) => p.type === "button") ? lt("lab.help.press")
     : lt("lab.help.pick");
@@ -907,6 +1373,7 @@ function programSelect() {
   for (const p of Object.values(PROGRAMS)) sel.append(h("option", { value: p.id, text: p.file }));
   sel.value = circuit.program;
   sel.addEventListener("change", () => {
+    ui.scopePins = null;
     change((c) => { c.program = sel.value; });
     ensureProgram();
     if (running) setRunning(true);
@@ -935,13 +1402,30 @@ function renderCode() {
         h("button", { class: "lab-chip", text: lt("lab.code.hide"), onclick: () => { ui.codeOpen = false; renderCode(); } })),
       h("pre", { class: "lab-pre", html: highlight(prog.ino) })),
     h("div", { class: "lab-code-right" },
-      h("div", { class: "lab-pane-head" }, h("b", { text: lt("lab.timeline") }), h("span", { class: "lab-muted", text: lt("lab.timeline.sub") })),
+      h("div", { class: "lab-pane-head" }, h("b", { text: lt("lab.timeline") }), h("span", { class: "lab-muted", text: lt("lab.timeline.sub") }), h("span", { class: "lab-grow" }), scopePicker()),
       h("canvas", { id: "timeline", class: "lab-timeline" }),
       h("div", { class: "lab-pane-head" }, h("b", { text: lt("lab.serial") })),
       h("div", { id: "serial", class: "lab-serial" })),
   );
   renderSerial();
   drawTimeline();
+}
+
+/** Scope: add any pin to the timeline, or take one off (click its chip). */
+function scopePicker() {
+  const wrap = h("span", { class: "lab-row" });
+  for (const pin of lanes())
+    wrap.append(h("button", { class: "lab-chip", text: `D${pin} ×`, onclick: () => { ui.scopePins = lanes().filter((x) => x !== pin); renderCode(); } }));
+  const add = h("select", { class: "lab-select", title: lt("lab.tool.scope") }) as HTMLSelectElement;
+  add.append(h("option", { value: "", text: lt("lab.scope.add") }));
+  for (let pin = 0; pin < 14; pin++) if (!lanes().includes(pin)) add.append(h("option", { value: String(pin), text: `D${pin}` }));
+  add.addEventListener("change", () => {
+    if (add.value === "") return;
+    ui.scopePins = [...lanes(), Number(add.value)].slice(-6);
+    renderCode();
+  });
+  wrap.append(add);
+  return wrap;
 }
 
 function renderSerial() {
@@ -966,7 +1450,7 @@ function drawTimeline() {
   g.clearRect(0, 0, w, hgt);
   const now = running ? chip.time : 0;
   const span = 10, x0 = 40;
-  const pins = (PROGRAMS[circuit.program] ?? PROGRAMS.blink).pins;
+  const pins = lanes();
   const lane = (hgt - 8) / Math.max(pins.length, 1);
   g.font = "11px Consolas, monospace";
   pins.forEach((pin, i) => {
@@ -1177,6 +1661,7 @@ async function start() {
     renderSerial();
   };
   chip.onTick = () => drawTimeline();
+  bench.onFrame = placeNotes;
 
   bench.canvas.addEventListener("pointerdown", onPointerDown, true);
   window.addEventListener("pointermove", onPointerMove);
@@ -1206,6 +1691,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     partScreen: (id: string) => { const p = partOf(id); return p ? bench.screen(new THREE.Vector3(p.x, (p.type === "led" || p.type === "button" ? (insertion(circuit, p) ? 9 : 0) : 0) + 6, p.z)) : null; },
     ins: (id: string) => { const p = partOf(id); return p ? insertion(circuit, p) : null; },
     resolveNow: () => { resolve(); return solved?.problems; },
+    current: (id: string) => solved?.currentOf(id),
+    volts: (part: string, pin: string) => solved?.volts({ part, pin }),
     view: (v: View) => bench.setView(v),
     pressed: () => [...pressed],
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
