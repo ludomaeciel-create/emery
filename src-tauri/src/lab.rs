@@ -103,6 +103,28 @@ pub fn lab_save_image(name: String, png: Vec<u8>) -> Result<String, String> {
     Ok(p.to_string_lossy().to_string())
 }
 
+/// Export a project file to Documents/Emery Lab so it can be shared or copied
+/// to another PC; returns where it went.
+#[tauri::command]
+pub fn lab_export(name: String, data: String) -> Result<String, String> {
+    if data.len() > 2_000_000 {
+        return Err("This circuit is too big to export.".into());
+    }
+    serde_json::from_str::<serde_json::Value>(&data).map_err(|e| e.to_string())?;
+    let home = std::env::var(crate::platform::HOME_VAR).map_err(|e| e.to_string())?;
+    let folder = PathBuf::from(home).join("Documents").join("Emery Lab");
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let base = file_name(&name).unwrap_or_else(|| "Emery Lab".into());
+    let mut p = folder.join(format!("{base}.emerylab.json"));
+    let mut n = 2;
+    while p.exists() {
+        p = folder.join(format!("{base} ({n}).emerylab.json"));
+        n += 1;
+    }
+    fs::write(&p, data).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::file_name;

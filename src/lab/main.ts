@@ -462,6 +462,8 @@ function renderTop() {
   });
   top.append(
     h("div", { class: "lab-brand" }, octopus(28), h("b", { text: lt("lab.title") })),
+    h("button", { class: "lab-filebtn", id: "filebtn", "aria-haspopup": "menu", onclick: (e: Event) => { e.stopPropagation(); toggleFileMenu(); } },
+      h("span", { text: lt("lab.file") }), icon(`<path d="M5 7l4 4 4-4" stroke="currentColor" stroke-width="1.6" fill="none"/>`, 12)),
     h("div", { class: "lab-proj" }, h("b", { text: projectTitle() }), h("span", { class: dirty ? "unsaved" : "", text: `· ${dirty && project.kind === "free" ? lt("lab.unsaved") : project.kind === "free" && project.name ? lt("lab.saved") : ""}` })),
     h("button", { class: `lab-run${running ? " stop" : ""}`, onclick: () => setRunning(!running) },
       icon(running ? `<rect x="3" y="3" width="12" height="12" rx="1.5" fill="currentColor"/>` : `<path d="M4 2.5l11 6.5-11 6.5z" fill="currentColor"/>`, 14),
@@ -814,6 +816,10 @@ function onPointerUp(e: PointerEvent) {
 function onKey(e: KeyboardEvent) {
   const typing = (e.target as Element | null)?.closest?.("input, select, textarea");
   if (typing) return;
+  if (e.key === "Escape" && document.getElementById("filemenu")) {
+    closeFileMenu();
+    return;
+  }
   if (e.key === "Escape") {
     if (mode.kind === "link" && mode.start) {
       mode = { ...mode, start: null };
@@ -991,8 +997,8 @@ function renderRibbon() {
     row.append(
       group("lab.g.file",
         tool("lab.new", ICONS.newb, newBench),
-        tool("lab.open", ICONS.open, () => { ui.leftTab = "projects"; document.body.classList.remove("fold-left"); void refreshSaved(); renderLeft(); }),
-        tool("lab.save", ICONS.save, saveDialog, false, "Ctrl+S")),
+        tool("lab.open", ICONS.open, showMyProjects),
+        tool("lab.save", ICONS.save, () => saveDialog(), false, "Ctrl+S")),
       group("lab.g.check", tool("lab.tool.testbench", ICONS.test, testBenchDialog, false, "T")),
       group("lab.g.share",
         tool("lab.shopping", ICONS.cart, shoppingList),
@@ -1824,6 +1830,161 @@ function renderStatus() {
   );
 }
 
+// ─── File menu (next to the title) ─────────────────────────────────────────────
+
+function closeFileMenu() {
+  document.getElementById("filemenu")?.remove();
+  document.getElementById("filebtn")?.classList.remove("on");
+}
+
+function toggleFileMenu() {
+  if (document.getElementById("filemenu")) {
+    closeFileMenu();
+    return;
+  }
+  const btn = document.getElementById("filebtn")!;
+  btn.classList.add("on");
+  const r = btn.getBoundingClientRect();
+  const menu = h("div", { class: "lab-filemenu", id: "filemenu", role: "menu" });
+  menu.style.left = `${r.left}px`;
+  menu.style.top = `${r.bottom + 6}px`;
+  const item = (key: LabKey, act: () => void, keys = "", disabled = false) =>
+    h("button", { class: "lab-fm-item", role: "menuitem", disabled, onclick: () => { closeFileMenu(); act(); } }, h("span", { text: lt(key) }), keys ? h("kbd", { text: keys }) : null);
+  const head = (key: LabKey) => h("div", { class: "lab-fm-head", text: lt(key) });
+  const line = () => h("hr", { class: "lab-fm-line" });
+
+  const start = h("select", { class: "lab-select lab-fm-select", "aria-label": lt("lab.fm.startFrom") },
+    h("option", { value: "", text: lt("lab.fm.startFrom") }),
+    ...READY.map((rp) => h("option", { value: rp.id, text: lt(`lab.p.${rp.id}.title` as LabKey) })));
+  start.addEventListener("change", () => {
+    const rp = READY.find((x) => x.id === start.value);
+    closeFileMenu();
+    if (rp) openReady(rp);
+  });
+
+  const recent = (ui.saved ?? []).slice(0, 3).map((sv) =>
+    h("button", { class: "lab-fm-item recent", role: "menuitem", onclick: () => { closeFileMenu(); void openSaved(sv.name); } }, h("span", { text: sv.name })));
+
+  menu.append(
+    item("lab.fm.new", newBench),
+    item("lab.fm.open", showMyProjects),
+    line(),
+    head("lab.fm.fromReady"),
+    start,
+    line(),
+    item("lab.save", () => saveDialog(), "Ctrl+S"),
+    item("lab.fm.saveAs", () => saveDialog(true)),
+    item("lab.fm.import", importProject),
+    head("lab.fm.export"),
+    item("lab.fm.exportFile", () => void exportProject()),
+    item("lab.tool.photo", () => void savePicture()),
+    item("lab.tool.pcb", pcbDialog, "P"),
+    item("lab.shopping", shoppingList),
+    ...(recent.length ? [line(), head("lab.fm.recent"), ...recent] : []),
+    line(),
+    item("lab.tool.testbench", testBenchDialog, "T"),
+    item("lab.tool.charts", chartsDialog, "K"),
+    item("lab.tool.keys", shortcutsDialog, "?"),
+    item("lab.fm.settings", settingsDialog),
+  );
+  document.body.append(menu);
+  // Keep it on screen.
+  const m = menu.getBoundingClientRect();
+  if (m.bottom > window.innerHeight - 8) menu.style.maxHeight = `${window.innerHeight - r.bottom - 20}px`;
+  setTimeout(() => {
+    const away = (e: Event) => {
+      if (!(e.target as Element).closest?.("#filemenu, #filebtn")) {
+        closeFileMenu();
+        document.removeEventListener("pointerdown", away, true);
+      }
+    };
+    document.addEventListener("pointerdown", away, true);
+  }, 0);
+}
+
+function showMyProjects() {
+  ui.leftTab = "projects";
+  document.body.classList.remove("fold-left");
+  void refreshSaved();
+  renderLeft();
+}
+
+/** Export the circuit as a file that can be copied to another PC. */
+async function exportProject() {
+  const data = JSON.stringify({ version: 1, app: "Emery Lab", name: projectTitle(), circuit }, null, 1);
+  if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+    a.download = `${projectTitle()}.emerylab.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    return;
+  }
+  try {
+    const where = await Bridge.labExport(projectTitle(), data);
+    toast(lt("lab.fm.exported", { where }));
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+/** Open a project file someone exported (from a USB stick, a message…). */
+function importProject() {
+  const input = h("input", { type: "file", accept: ".json,application/json" }) as HTMLInputElement;
+  input.addEventListener("change", async () => {
+    const f = input.files?.[0];
+    if (!f) return;
+    try {
+      if (f.size > 2_000_000) throw new Error("too big");
+      const data = JSON.parse(await f.text()) as { circuit?: Circuit; name?: string };
+      const c = data.circuit;
+      if (!c || !Array.isArray(c.parts) || !Array.isArray(c.links)) throw new Error("not a circuit");
+      if (!PROGRAMS[c.program]) c.program = "blink";
+      if (running) setRunning(false);
+      history.push(clone(circuit));
+      project = { kind: "free", name: typeof data.name === "string" ? data.name.slice(0, 60) : null };
+      dirty = true;
+      selected = null;
+      setCircuit(c, true);
+      renderLeft();
+      renderTop();
+      setTimeout(() => bench.setView("home"), 60);
+      toast(lt("lab.fm.imported", { name: data.name ?? f.name }));
+    } catch {
+      toast(lt("lab.fm.badFile"));
+    }
+  });
+  input.click();
+}
+
+function settingsDialog() {
+  const langSel = h("select", { class: "lab-select" },
+    h("option", { value: "en", text: "English" }), h("option", { value: "fr", text: "Français" }), h("option", { value: "sw", text: "Kiswahili" }));
+  langSel.value = labLang();
+  langSel.addEventListener("change", () => {
+    setLabLang(langSel.value);
+    try { localStorage.setItem("emery-lab-lang", langSel.value); } catch { /* fine */ }
+    renderAll();
+    settingsDialog();
+  });
+  const mats = h("div", { class: "lab-swatches" });
+  for (const m of MATS)
+    mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), onclick: () => { ui.mat = m.color; bench.setMat(m.color); renderRibbon(); settingsDialog(); } }));
+  const shadows = h("input", { type: "checkbox" }) as HTMLInputElement;
+  shadows.checked = ui.shadows;
+  shadows.addEventListener("change", () => { ui.shadows = shadows.checked; bench.setShadows(ui.shadows); renderRibbon(); });
+  const row = (key: LabKey, ...c: Node[]) => h("label", { class: "lab-set-row" }, h("span", { text: lt(key) }), ...c);
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.fm.settings").replace(/…$/, "") }),
+    row("lab.lang", langSel),
+    row("lab.g.mat", mats),
+    row("lab.tool.shadows", shadows),
+    h("p", { class: "lab-muted", text: lt("lab.fm.settingsNote") }),
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })),
+  );
+}
+
 // ─── Projects: new, ready, save, open ──────────────────────────────────────────
 
 function newBench() {
@@ -1876,8 +2037,8 @@ function modal(...children: (Node | null)[]) {
   return box;
 }
 
-function saveDialog() {
-  const input = h("input", { class: "lab-input", value: project.kind === "free" && project.name ? project.name : projectTitle(), maxlength: 60 });
+function saveDialog(asNew = false) {
+  const input = h("input", { class: "lab-input", value: !asNew && project.kind === "free" && project.name ? project.name : asNew ? `${projectTitle()} 2` : projectTitle(), maxlength: 60 });
   const save = async () => {
     const name = input.value.trim();
     if (!name) return;
