@@ -254,15 +254,40 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (led) return led.mA;
     const r = res.find((x) => x.id === id);
     if (r && live) return Math.round(((live.v(r.a) - live.v(r.b)) / r.ohms) * 10000) / 10;
+    // A wire has no resistance, so its two ends are one net. To see the current
+    // in it, solve again with the wire as a tiny resistor (as a real meter in
+    // series does: it adds a little resistance).
+    const w = c.links.find((l) => l.id === id && l.type === "wire");
+    if (w && live) {
+      const c2: Circuit = { ...c, links: c.links.map((l) => (l.id === id ? { ...l, type: "resistor" as const, ohms: 0.01 } : l)) };
+      const a = solve(c2, chip, pressed, world).currentOf(id);
+      return a === null ? null : Math.abs(a);
+    }
     return null;
   };
   const ohmsBetween = (a: PinRef, b: PinRef): number => {
     const na = netOf(a), nb = netOf(b);
     if (na === nb) return 0;
+    // Not joined through resistors at all: open circuit ("OL").
+    const joined = (() => {
+      const seen = new Set([na]);
+      const todo = [na];
+      while (todo.length) {
+        const n = todo.pop()!;
+        if (n === nb) return true;
+        for (const r of res) {
+          const o = r.a === n ? r.b : r.b === n ? r.a : null;
+          if (o !== null && !seen.has(o)) seen.add(o), todo.push(o);
+        }
+      }
+      return false;
+    })();
+    if (!joined) return Infinity;
     // Power off: no drivers, LEDs don't conduct a meter's tiny current. Push 1 mA in.
-    const r = analyse(nb, [], res, [], { node: na, amps: 0.001 });
-    const v = r.v(na);
-    return v > 1e6 ? Infinity : v / 0.001;
+    const r = analyse(nb, [], res, [], { node: na, amps: 0.001 }, 1e-15);
+    const ohms = r.v(na) / 0.001;
+    return ohms > 40e6 ? Infinity : ohms; // past the meter's top range
+
   };
 
   // Short circuits: a source joined straight to GND.
@@ -323,7 +348,7 @@ const LED_R = 8; // the LED's own resistance when it conducts
  * resistors are resistors, and an LED is a voltage drop plus a small resistance
  * while forward-biased, an open circuit otherwise (found by iterating).
  */
-function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }) {
+function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9) {
   const nodes = new Set<string>();
   for (const d of drivers) nodes.add(d.n);
   for (const r of res) nodes.add(r.a), nodes.add(r.b);
@@ -348,7 +373,7 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
         G[ib][ia] -= g;
       }
     };
-    for (let i = 0; i < N; i++) G[i][i] += 1e-9; // nothing floats forever
+    for (let i = 0; i < N; i++) G[i][i] += leak; // nothing floats forever
     for (const d of drivers) {
       const i = idx.get(d.n);
       if (i === undefined) continue; // the driver is on the reference net itself

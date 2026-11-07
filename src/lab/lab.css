@@ -305,3 +305,32 @@ body.focus .lab-rail { display: none !important; }
 .lab-fm-line { border: 0; border-top: 1px solid var(--line); margin: 5px 4px; }
 .lab-fm-select { margin: 2px 8px 6px; }
 .lab-set-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 0; }
+
+/* Top bar: Build it for real and the ⋯ menu */
+.lab-btn.real { display: flex; align-items: center; gap: 7px; background: #23324a; border-color: #34507a; }
+.lab-btn.real:hover { background: #2c4062; }
+.lab-btn.more { display: grid; place-items: center; width: 38px; padding: 0; }
+.lab-btn.more.on { background: var(--card); }
+.lab-fm-on { font-style: normal; font: 600 11.5px var(--mono); color: var(--muted); }
+.lab-fm-on.on { color: #4cd38a; }
+
+/* Build it for real */
+.lab-real-body { display: flex; flex-direction: column; gap: 10px; min-height: 240px; }
+.lab-real-table td, .lab-real-table th { vertical-align: top; padding: 9px 10px; }
+.lab-real-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lab-real-table td.lab-muted { max-width: 240px; font-size: 12.5px; }
+.lab-real-links { display: flex; flex-wrap: wrap; gap: 5px; }
+.lab-real-link { border: 1px solid #34507a; background: #1d2a3e; color: #9cc6ff; border-radius: 7px; padding: 3px 8px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.lab-real-link:hover { background: #26395a; }
+.lab-real-steps { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 6px; }
+.lab-real-steps li { padding: 6px 8px; border-radius: 8px; background: var(--card); }
+.lab-real-steps li label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.lab-real-steps li input { margin-top: 3px; accent-color: #4cd38a; }
+.lab-real-steps li.done span { text-decoration: line-through; opacity: 0.55; }
+.lab-real-code { margin: 0; max-height: 300px; overflow: auto; padding: 12px 14px; border-radius: 10px; background: #0f1621; color: #d8e2ee; font: 12.5px/1.5 var(--mono); white-space: pre; user-select: text; }
+.lab-real-howto { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 5px; color: var(--text); font-size: 13.5px; }
+.lab-real-ok { color: #4cd38a; font-weight: 600; }
+.lab-real-bad { color: #ffb84d; font-weight: 600; }
+.lab-meter-x.dark { color: var(--muted); }
+.lab-real-table td:not(:first-child), .lab-real-table th:not(:first-child) { text-align: left; font-family: inherit; }
+.lab-real-table td.num, .lab-real-table th:nth-child(2), .lab-real-table th:nth-child(3), .lab-real-table th:nth-child(4) { text-align: right; font-family: var(--mono); }

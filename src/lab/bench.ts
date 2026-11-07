@@ -426,7 +426,11 @@ export class Bench {
   }
 
   showMarkers(points: { pos: THREE.Vector3; color: number }[]) {
-    for (const m of this.markers) this.scene.remove(m);
+    for (const m of this.markers) {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
     this.markers = points.map(({ pos, color }) => {
       const m = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.35, 8, 24), new THREE.MeshBasicMaterial({ color, depthTest: false }));
       m.rotation.x = -Math.PI / 2;
@@ -441,7 +445,16 @@ export class Bench {
 
   /** Multimeter probe pens touching pins (red, black). */
   showProbes(points: { pos: THREE.Vector3; color: number }[]) {
-    for (const p of this.probes) this.scene.remove(p);
+    for (const p of this.probes) {
+      this.scene.remove(p);
+      p.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          m.geometry.dispose();
+          (m.material as THREE.Material).dispose();
+        }
+      });
+    }
     this.probes = points.map(({ pos, color }) => {
       const g = new THREE.Group();
       const body = new THREE.MeshStandardMaterial({ color, roughness: 0.45 });

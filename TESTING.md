@@ -330,6 +330,9 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] View: X-ray (boards see-through), Shadows on/off, Full screen (F, again to leave), Fit all (H), mat colours (navy, green, grey, bare wood).
 - [ ] Project: New, Open, Save (Ctrl+S), Shopping list, **Test Bench** (T: ✓/✗ tests; Traffic light fails only the safety test until Fix it), **Save picture** (goes to Pictures\Emery Lab), Shortcuts (?).
 - [ ] Space starts and stops the code.
+- [ ] **⋯ menu** (top right): Undo/Redo, Shortcuts, Lessons, My projects, Build it for real, Export, Make PCB, Charts; View toggles (Parts panel, Info panel, Code panel, Shadows, X-ray: each shows on/off), Full screen; Language (English / Français / Kiswahili, ✓ on the current one); Lab settings.
+- [ ] **Build it for real** (top bar): Shopping list (typical prices, packs, Amazon / AliExpress / Video links open the browser, total), Wiring steps (tick boxes, holes in plain words), Code to upload (Copy the code + 4 upload steps), Check (problems, or "safe to build"). Traffic light shows "1 problem to fix first" until Fix it.
+- [ ] **Multimeter, checked against hand maths**: Blink D13→GND 4.69 V; resistor 2.70 V, 12.3 mA; mA on the D13 wire 12.3 mA (new); Ω on a resistor 220 Ω; two empty holes OL (was 1000 MΩ); pressed button 0 Ω and beep, released OL. A coloured ring shows which pin the next probe will touch. The panel no longer rebuilds while the code runs, so its buttons don't miss clicks.
 - [ ] **File menu** (next to "Emery Lab"): New project, Open my projects, Start from a ready project (list), Save, Save as a copy, Import a project file, Export → Project file (goes to Documents\Emery Lab\*.emerylab.json), Save picture, Make PCB, Shopping list, Recent projects, Test Bench, Charts, Shortcuts, Lab settings (language, mat, shadows). Export a project, New project, then Import that file: the circuit comes back. Esc or a click outside closes the menu.
 
 ## Parked (finish later)

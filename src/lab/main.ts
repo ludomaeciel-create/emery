@@ -452,14 +452,6 @@ function renderTop() {
   const top = $("#top");
   if (!top) return;
   clear(top);
-  const langSel = h("select", { class: "lab-select", title: lt("lab.lang"), "aria-label": lt("lab.lang") },
-    h("option", { value: "en", text: "English" }), h("option", { value: "fr", text: "Français" }), h("option", { value: "sw", text: "Kiswahili" }));
-  langSel.value = labLang();
-  langSel.addEventListener("change", () => {
-    setLabLang(langSel.value);
-    try { localStorage.setItem("emery-lab-lang", langSel.value); } catch { /* private mode: fine */ }
-    renderAll();
-  });
   top.append(
     h("div", { class: "lab-brand" }, octopus(28), h("b", { text: lt("lab.title") })),
     h("button", { class: "lab-filebtn", id: "filebtn", "aria-haspopup": "menu", onclick: (e: Event) => { e.stopPropagation(); toggleFileMenu(); } },
@@ -469,8 +461,12 @@ function renderTop() {
       icon(running ? `<rect x="3" y="3" width="12" height="12" rx="1.5" fill="currentColor"/>` : `<path d="M4 2.5l11 6.5-11 6.5z" fill="currentColor"/>`, 14),
       h("span", { text: running ? lt("lab.stop") : lt("lab.run") })),
     h("div", { class: "lab-grow" }),
+    h("button", { class: "lab-btn real", onclick: () => buildForReal() },
+      icon(`<path d="M3 5h12l-1.4 7H4.4z M6 15.5a1 1 0 1 0 0.01 0M12 15.5a1 1 0 1 0 0.01 0M3 5L2.3 2.5H1" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`, 16),
+      h("span", { text: lt("lab.real.title") })),
     h("button", { class: "lab-btn", text: lt("lab.save"), onclick: () => saveDialog() }),
-    langSel,
+    h("button", { class: "lab-btn more", id: "morebtn", title: lt("lab.more.title"), "aria-label": lt("lab.more.title"), "aria-haspopup": "menu", onclick: (e: Event) => { e.stopPropagation(); toggleMoreMenu(); } },
+      icon(`<circle cx="4" cy="9" r="1.4" fill="currentColor"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="14" cy="9" r="1.4" fill="currentColor"/>`, 18)),
     h("span", { class: "lab-offline" }, h("i"), lt("lab.offline")),
   );
 }
@@ -502,7 +498,7 @@ function art(type: string) {
 }
 
 function money(v: number) {
-  return v < 1 ? `~$${v.toFixed(2)}` : `~$${v.toFixed(0)}`;
+  return Number.isInteger(v) ? `~$${v}` : `~$${v.toFixed(2)}`;
 }
 
 function renderLeft() {
@@ -732,6 +728,11 @@ function onPointerMove(e: PointerEvent) {
       resolve();
     }
   }
+  if (mode.kind === "meter" && ui.meter.mode !== "mA") {
+    const hit = overBench ? nearestPin(e) : null;
+    bench.showMarkers(hit ? [{ pos: hit.pos, color: nextProbe === "red" ? 0xe53935 : 0x9aa3ab }] : []);
+    bench.canvas.title = hit ? `${label(hit.ref.part)} · ${hit.ref.pin}` : "";
+  }
   if (mode.kind === "link") {
     const hit = overBench ? nearestPin(e) : null;
     const marks: { pos: THREE.Vector3; color: number }[] = [];
@@ -816,7 +817,7 @@ function onPointerUp(e: PointerEvent) {
 function onKey(e: KeyboardEvent) {
   const typing = (e.target as Element | null)?.closest?.("input, select, textarea");
   if (typing) return;
-  if (e.key === "Escape" && document.getElementById("filemenu")) {
+  if (e.key === "Escape" && (document.getElementById("filemenu") || document.getElementById("moremenu"))) {
     closeFileMenu();
     return;
   }
@@ -1092,12 +1093,36 @@ function beepSound() {
 let nextProbe: "red" | "black" = "red";
 let meterPos: { x: number; y: number } | null = null;
 
+let meterKey = "";
+let probeKey = "";
+
+/** Only the numbers changed (the circuit ran on): update the screen in place. */
+function updateMeterReading(el: HTMLElement): boolean {
+  const screen = el.querySelector(".lab-meter-screen");
+  const say = el.querySelector(".lab-meter-say");
+  if (!screen || !say) return false;
+  const r = meterReading();
+  if (r.beep && !lastBeep) beepSound();
+  lastBeep = !!r.beep;
+  screen.classList.toggle("beep", !!r.beep);
+  screen.firstElementChild!.textContent = r.big;
+  say.textContent = r.say;
+  return true;
+}
+
 function renderMeter() {
   const el = $("#meter");
   if (!el) return;
+  // Probes on parts that are gone (deleted, another project) come off.
+  const exists = (r: PinRef | null) => (r && partOf(r.part) ? r : null);
+  ui.meter = { ...ui.meter, red: exists(ui.meter.red), black: exists(ui.meter.black), part: ui.meter.part && (partOf(ui.meter.part) || circuit.links.some((l) => l.id === ui.meter.part)) ? ui.meter.part : null };
+  const key = JSON.stringify([mode.kind === "meter", ui.meter, nextProbe, labLang()]);
+  if (key === meterKey && updateMeterReading(el)) return;
+  meterKey = key;
   clear(el);
   el.style.display = mode.kind === "meter" ? "" : "none";
   if (mode.kind !== "meter") {
+    probeKey = "";
     bench.showProbes([]);
     return;
   }
@@ -1111,7 +1136,7 @@ function renderMeter() {
   if (r.beep && !lastBeep) beepSound();
   lastBeep = !!r.beep;
   const modeBtn = (mm: MeterMode, text: string, title: LabKey) =>
-    h("button", { class: `lab-meter-mode${m.mode === mm ? " on" : ""}`, text, title: lt(title), onclick: () => { ui.meter = { ...ui.meter, mode: mm, part: null }; nextProbe = ui.meter.red ? "black" : "red"; renderMeter(); renderHelp(); } });
+    h("button", { class: `lab-meter-mode${m.mode === mm ? " on" : ""}`, text, title: lt(title), onclick: () => { ui.meter = { ...ui.meter, mode: mm, part: null }; nextProbe = ui.meter.red && !ui.meter.black ? "black" : "red"; renderMeter(); renderHelp(); } });
   const head = h("div", { class: "lab-meter-head", title: lt("lab.meter.drag") }, h("span", { class: "lab-grip", text: "⠿" }), h("b", { text: lt("lab.tool.meter") }), h("span", { class: "lab-grow" }),
     h("button", { class: "lab-meter-x", text: "×", title: lt("lab.meter.away"), onclick: () => setMode({ kind: "pick" }) }));
   head.addEventListener("pointerdown", (e) => startMeterDrag(e, el));
@@ -1143,7 +1168,11 @@ function renderMeter() {
   const red = m.red && pinWorld(circuit, m.red), black = m.black && pinWorld(circuit, m.black);
   if (red && m.mode !== "mA") probes.push({ pos: red, color: 0xe53935 });
   if (black && m.mode !== "mA") probes.push({ pos: black, color: 0x202226 });
-  bench.showProbes(probes);
+  const pk = JSON.stringify(probes.map((q) => [q.pos.x, q.pos.y, q.pos.z, q.color]));
+  if (pk !== probeKey) {
+    probeKey = pk;
+    bench.showProbes(probes);
+  }
 }
 
 function startMeterDrag(e: PointerEvent, el: HTMLElement) {
@@ -1833,73 +1862,130 @@ function renderStatus() {
 // ─── File menu (next to the title) ─────────────────────────────────────────────
 
 function closeFileMenu() {
-  document.getElementById("filemenu")?.remove();
-  document.getElementById("filebtn")?.classList.remove("on");
+  for (const id of ["filemenu", "moremenu"]) document.getElementById(id)?.remove();
+  for (const id of ["filebtn", "morebtn"]) document.getElementById(id)?.classList.remove("on");
 }
 
-function toggleFileMenu() {
-  if (document.getElementById("filemenu")) {
-    closeFileMenu();
-    return;
-  }
-  const btn = document.getElementById("filebtn")!;
+type MenuKit = {
+  item: (key: LabKey, act: () => void, keys?: string, disabled?: boolean) => HTMLElement;
+  toggle: (key: LabKey, on: boolean, act: () => void) => HTMLElement;
+  head: (key: LabKey) => HTMLElement;
+  line: () => HTMLElement;
+};
+
+/** A drop-down menu under `btnId`; `align` "right" keeps it inside the window. */
+function popMenu(menuId: string, btnId: string, build: (k: MenuKit) => (Node | null)[], align: "left" | "right" = "left") {
+  const wasOpen = !!document.getElementById(menuId);
+  closeFileMenu();
+  if (wasOpen) return;
+  const btn = document.getElementById(btnId)!;
   btn.classList.add("on");
   const r = btn.getBoundingClientRect();
-  const menu = h("div", { class: "lab-filemenu", id: "filemenu", role: "menu" });
-  menu.style.left = `${r.left}px`;
+  const menu = h("div", { class: "lab-filemenu", id: menuId, role: "menu" });
+  if (align === "left") menu.style.left = `${r.left}px`;
+  else menu.style.right = `${window.innerWidth - r.right}px`;
   menu.style.top = `${r.bottom + 6}px`;
-  const item = (key: LabKey, act: () => void, keys = "", disabled = false) =>
-    h("button", { class: "lab-fm-item", role: "menuitem", disabled, onclick: () => { closeFileMenu(); act(); } }, h("span", { text: lt(key) }), keys ? h("kbd", { text: keys }) : null);
-  const head = (key: LabKey) => h("div", { class: "lab-fm-head", text: lt(key) });
-  const line = () => h("hr", { class: "lab-fm-line" });
-
-  const start = h("select", { class: "lab-select lab-fm-select", "aria-label": lt("lab.fm.startFrom") },
-    h("option", { value: "", text: lt("lab.fm.startFrom") }),
-    ...READY.map((rp) => h("option", { value: rp.id, text: lt(`lab.p.${rp.id}.title` as LabKey) })));
-  start.addEventListener("change", () => {
-    const rp = READY.find((x) => x.id === start.value);
-    closeFileMenu();
-    if (rp) openReady(rp);
-  });
-
-  const recent = (ui.saved ?? []).slice(0, 3).map((sv) =>
-    h("button", { class: "lab-fm-item recent", role: "menuitem", onclick: () => { closeFileMenu(); void openSaved(sv.name); } }, h("span", { text: sv.name })));
-
-  menu.append(
-    item("lab.fm.new", newBench),
-    item("lab.fm.open", showMyProjects),
-    line(),
-    head("lab.fm.fromReady"),
-    start,
-    line(),
-    item("lab.save", () => saveDialog(), "Ctrl+S"),
-    item("lab.fm.saveAs", () => saveDialog(true)),
-    item("lab.fm.import", importProject),
-    head("lab.fm.export"),
-    item("lab.fm.exportFile", () => void exportProject()),
-    item("lab.tool.photo", () => void savePicture()),
-    item("lab.tool.pcb", pcbDialog, "P"),
-    item("lab.shopping", shoppingList),
-    ...(recent.length ? [line(), head("lab.fm.recent"), ...recent] : []),
-    line(),
-    item("lab.tool.testbench", testBenchDialog, "T"),
-    item("lab.tool.charts", chartsDialog, "K"),
-    item("lab.tool.keys", shortcutsDialog, "?"),
-    item("lab.fm.settings", settingsDialog),
-  );
+  const kit: MenuKit = {
+    item: (key, act, keys = "", disabled = false) =>
+      h("button", { class: "lab-fm-item", role: "menuitem", disabled, onclick: () => { closeFileMenu(); act(); } }, h("span", { text: lt(key) }), keys ? h("kbd", { text: keys }) : null),
+    toggle: (key, on, act) =>
+      h("button", { class: "lab-fm-item", role: "menuitemcheckbox", "aria-checked": String(on), onclick: () => { closeFileMenu(); act(); } }, h("span", { text: lt(key) }), h("i", { class: `lab-fm-on${on ? " on" : ""}`, text: on ? lt("lab.more.on") : lt("lab.more.off") })),
+    head: (key) => h("div", { class: "lab-fm-head", text: lt(key) }),
+    line: () => h("hr", { class: "lab-fm-line" }),
+  };
+  for (const n of build(kit)) if (n) menu.append(n);
   document.body.append(menu);
-  // Keep it on screen.
-  const m = menu.getBoundingClientRect();
-  if (m.bottom > window.innerHeight - 8) menu.style.maxHeight = `${window.innerHeight - r.bottom - 20}px`;
+  menu.style.maxHeight = `${window.innerHeight - r.bottom - 20}px`;
   setTimeout(() => {
     const away = (e: Event) => {
-      if (!(e.target as Element).closest?.("#filemenu, #filebtn")) {
+      if (!document.getElementById(menuId)) return document.removeEventListener("pointerdown", away, true);
+      if (!(e.target as Element).closest?.(`#${menuId}, #${btnId}`)) {
         closeFileMenu();
         document.removeEventListener("pointerdown", away, true);
       }
     };
     document.addEventListener("pointerdown", away, true);
   }, 0);
+}
+
+function toggleFileMenu() {
+  popMenu("filemenu", "filebtn", ({ item, head, line }) => {
+    const start = h("select", { class: "lab-select lab-fm-select", "aria-label": lt("lab.fm.startFrom") },
+      h("option", { value: "", text: lt("lab.fm.startFrom") }),
+      ...READY.map((rp) => h("option", { value: rp.id, text: lt(`lab.p.${rp.id}.title` as LabKey) })));
+    start.addEventListener("change", () => {
+      const rp = READY.find((x) => x.id === start.value);
+      closeFileMenu();
+      if (rp) openReady(rp);
+    });
+    const recent = (ui.saved ?? []).slice(0, 3).map((sv) =>
+      h("button", { class: "lab-fm-item recent", role: "menuitem", onclick: () => { closeFileMenu(); void openSaved(sv.name); } }, h("span", { text: sv.name })));
+    return [
+      item("lab.fm.new", newBench),
+      item("lab.fm.open", showMyProjects),
+      line(),
+      head("lab.fm.fromReady"),
+      start,
+      line(),
+      item("lab.save", () => saveDialog(), "Ctrl+S"),
+      item("lab.fm.saveAs", () => saveDialog(true)),
+      item("lab.fm.import", importProject),
+      head("lab.fm.export"),
+      item("lab.fm.exportFile", () => void exportProject()),
+      item("lab.tool.photo", () => void savePicture()),
+      item("lab.tool.pcb", pcbDialog, "P"),
+      item("lab.real.title", buildForReal),
+      ...(recent.length ? [line(), head("lab.fm.recent"), ...recent] : []),
+      line(),
+      item("lab.tool.testbench", testBenchDialog, "T"),
+      item("lab.tool.charts", chartsDialog, "K"),
+      item("lab.tool.keys", shortcutsDialog, "?"),
+      item("lab.fm.settings", settingsDialog),
+    ];
+  });
+}
+
+function setLangTo(code: string) {
+  setLabLang(code);
+  try { localStorage.setItem("emery-lab-lang", code); } catch { /* private mode: fine */ }
+  document.documentElement.lang = labLang();
+  renderAll();
+}
+
+function toggleMoreMenu() {
+  popMenu("moremenu", "morebtn", ({ item, toggle, head, line }) => {
+    const panel = (cls: string) => () => { document.body.classList.toggle(cls); setTimeout(() => bench.fit(), 150); };
+    const lang = (code: string, name: string) =>
+      h("button", { class: "lab-fm-item", role: "menuitemradio", "aria-checked": String(labLang() === code), onclick: () => { closeFileMenu(); setLangTo(code); } },
+        h("span", { text: name }), labLang() === code ? h("i", { class: "lab-fm-on on", text: "✓" }) : null);
+    return [
+      item("lab.tool.undo", undo, "Ctrl+Z", !history.length),
+      item("lab.tool.redo", redo, "Ctrl+Y", !future.length),
+      line(),
+      head("lab.more.help"),
+      item("lab.tool.keys", shortcutsDialog, "?"),
+      item("lab.more.lessons", () => { showMyProjects(); ui.leftTab = "projects"; renderLeft(); }),
+      head("lab.more.project"),
+      item("lab.fm.open", showMyProjects),
+      item("lab.real.title", buildForReal),
+      item("lab.fm.exportFile", () => void exportProject()),
+      item("lab.tool.pcb", pcbDialog, "P"),
+      item("lab.tool.charts", chartsDialog, "K"),
+      head("lab.more.view"),
+      toggle("lab.more.partsPanel", !document.body.classList.contains("fold-left"), panel("fold-left")),
+      toggle("lab.more.infoPanel", !document.body.classList.contains("fold-right"), panel("fold-right")),
+      toggle("lab.more.codePanel", ui.codeOpen, () => { ui.codeOpen = !ui.codeOpen; renderCode(); }),
+      toggle("lab.tool.shadows", ui.shadows, () => { ui.shadows = !ui.shadows; bench.setShadows(ui.shadows); renderRibbon(); }),
+      toggle("lab.tool.xray", ui.xray, () => { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }),
+      item("lab.more.fullscreen", fullScreen),
+      head("lab.lang"),
+      lang("en", "English"),
+      lang("fr", "Français"),
+      lang("sw", "Kiswahili"),
+      line(),
+      item("lab.fm.settings", settingsDialog),
+    ];
+  }, "right");
 }
 
 function showMyProjects() {
@@ -1963,9 +2049,7 @@ function settingsDialog() {
     h("option", { value: "en", text: "English" }), h("option", { value: "fr", text: "Français" }), h("option", { value: "sw", text: "Kiswahili" }));
   langSel.value = labLang();
   langSel.addEventListener("change", () => {
-    setLabLang(langSel.value);
-    try { localStorage.setItem("emery-lab-lang", langSel.value); } catch { /* fine */ }
-    renderAll();
+    setLangTo(langSel.value);
     settingsDialog();
   });
   const mats = h("div", { class: "lab-swatches" });
@@ -2095,25 +2179,161 @@ async function deleteSaved(name: string) {
 }
 
 function shoppingList() {
-  const items = new Map<string, { name: string; qty: number; each: number }>();
-  const add = (key: string, name: string, each: number) => {
-    const it = items.get(key) ?? { name, qty: 0, each };
-    it.qty++;
-    items.set(key, it);
-  };
-  for (const p of circuit.parts) add(`${p.type}${p.color ?? ""}`, label(p.id), PRICES[p.type]);
-  for (const l of circuit.links) add(l.type === "resistor" ? `r${l.ohms}` : "wire", label(l.id), PRICES[l.type]);
-  const table = h("table", { class: "lab-table" }, h("tr", {}, h("th", { text: "" }), h("th", { text: lt("lab.shop.qty") }), h("th", { text: lt("lab.shop.each") }), h("th", { text: lt("lab.shop.total") })));
-  let total = 0;
-  for (const it of items.values()) {
-    total += it.qty * it.each;
-    table.append(h("tr", {}, h("td", { text: it.name }), h("td", { text: String(it.qty) }), h("td", { text: money(it.each) }), h("td", { text: money(it.qty * it.each) })));
+  buildForReal("shop");
+}
+
+// ─── Build it for real: what to buy, how to wire it, the code to upload ─────────
+
+/**
+ * Typical online prices in US dollars (late 2026, cheap clones and small packs),
+ * what to search for, and how the part is sold. Not live prices.
+ */
+const SHOP: Record<string, { search: string; each: number; pack?: number; packPrice?: number; note?: LabKey }> = {
+  uno: { search: "Arduino Uno R3", each: 8, note: "lab.real.note.uno" },
+  usb: { search: "USB A to B cable Arduino", each: 1.5, note: "lab.real.note.usb" },
+  breadboard: { search: "400 point breadboard", each: 2.5 },
+  led: { search: "5mm LED assortment kit", each: 0.05, pack: 100, packPrice: 4, note: "lab.real.note.pack" },
+  resistor: { search: "220 ohm resistor 1/4W", each: 0.02, pack: 100, packPrice: 1.5, note: "lab.real.note.pack" },
+  button: { search: "6x6mm tactile push button", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
+  wire: { search: "male to male jumper wires breadboard", each: 0.05, pack: 65, packPrice: 3, note: "lab.real.note.pack" },
+  ldr: { search: "LDR light sensor module Arduino", each: 1 },
+  pir: { search: "HC-SR501 PIR motion sensor", each: 2, note: "lab.real.note.pir" },
+  mic: { search: "KY-038 sound sensor module", each: 1.5 },
+};
+
+function openLink(url: string) {
+  if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) void Bridge.openUrl(url);
+  else window.open(url, "_blank", "noopener");
+}
+
+/** Hole names in plain words: "c13", "the top − rail (14)". */
+function holeWords(pin: string): string {
+  const r = /^(tp|tn|bp|bn)(\d+)$/.exec(pin);
+  return r ? lt(`lab.real.rail.${r[1]}` as LabKey, { n: r[2] }) : pin;
+}
+
+function endWords(ref: PinRef): string {
+  const p = partOf(ref.part);
+  if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
+  if (p?.type === "breadboard") return /^(tp|tn|bp|bn)/.test(ref.pin) ? holeWords(ref.pin) : lt("lab.real.hole", { hole: ref.pin });
+  return `${label(ref.part)} ${ref.pin}`;
+}
+
+/** Build steps in order: board, breadboard, parts in holes, then wires and resistors. */
+function wiringSteps(): string[] {
+  const steps: string[] = [];
+  if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.uno"));
+  if (circuit.parts.some((p) => p.type === "breadboard")) steps.push(lt("lab.real.step.bb"));
+  for (const p of circuit.parts) {
+    if (!pluggable(p.type)) continue;
+    const ins = insertion(circuit, p);
+    if (!ins) {
+      steps.push(lt("lab.real.step.loose", { part: label(p.id) }));
+      continue;
+    }
+    if (p.type === "led") steps.push(lt("lab.real.step.led", { part: label(p.id), a: holeWords(ins.A.pin), k: holeWords(ins.K.pin) }));
+    else if (p.type === "button") steps.push(lt("lab.real.step.button", { part: label(p.id), holes: [ins["1a"], ins["1b"], ins["2a"], ins["2b"]].map((r) => holeWords(r.pin)).join(", ") }));
+    else steps.push(lt("lab.real.step.sensor", { part: label(p.id), vcc: holeWords(ins.VCC.pin), gnd: holeWords(ins.GND.pin), out: holeWords(ins.OUT.pin) }));
   }
-  table.append(h("tr", { class: "total" }, h("td", { text: lt("lab.shop.total") }), h("td", { text: "" }), h("td", { text: "" }), h("td", { text: `~$${total.toFixed(2)}` })));
-  modal(h("b", { class: "lab-modal-title", text: `${lt("lab.shop.title")} · ${projectTitle()}` }),
-    items.size ? table : h("p", { class: "lab-muted", text: lt("lab.shop.empty") }),
-    h("p", { class: "lab-muted small", text: lt("lab.price.note") }),
-    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })));
+  for (const l of circuit.links) {
+    if (l.type === "resistor") steps.push(lt("lab.real.step.resistor", { ohms: `${l.ohms ?? 220} Ω`, a: endWords(l.a), b: endWords(l.b) }));
+    else steps.push(lt("lab.real.step.wire", { a: endWords(l.a), b: endWords(l.b) }));
+  }
+  if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.power"));
+  return steps;
+}
+
+function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
+  const problems = solved?.problems ?? [];
+  // What to buy.
+  const rows = new Map<string, { key: string; name: string; qty: number }>();
+  const add = (key: string, name: string) => {
+    const r = rows.get(key) ?? { key, name, qty: 0 };
+    r.qty++;
+    rows.set(key, r);
+  };
+  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}` : p.type, label(p.id));
+  for (const l of circuit.links) add(l.type === "resistor" ? `resistor${l.ohms ?? 220}` : "wire", l.type === "resistor" ? `${lt("lab.part.resistor")} ${l.ohms ?? 220} Ω` : lt("lab.part.wire"));
+  if (circuit.parts.some((p) => p.type === "uno")) add("usb", lt("lab.real.usb"));
+  const shopOf = (key: string) => SHOP[key.replace(/#.*$/, "").replace(/\d+$/, "")] ?? SHOP[key];
+
+  const body = h("div", { class: "lab-real-body" });
+  const tabs = h("div", { class: "lab-pcb-tabs" });
+  const draw = () => {
+    clear(tabs);
+    clear(body);
+    for (const [k, key] of [["shop", "lab.real.tab.shop"], ["wire", "lab.real.tab.wire"], ["code", "lab.real.tab.code"], ["check", "lab.real.tab.check"]] as const)
+      tabs.append(h("button", { class: `lab-pcb-tab${tab === k ? " on" : ""}`, text: lt(key) + (k === "check" && problems.length ? ` (${problems.length})` : ""), onclick: () => { tab = k; draw(); } }));
+    if (tab === "shop") {
+      if (!rows.size) return body.append(h("p", { class: "lab-muted", text: lt("lab.shop.empty") }));
+      const t = h("table", { class: "lab-table lab-real-table" },
+        h("tr", {}, ...(["lab.real.part", "lab.shop.qty", "lab.shop.each", "lab.shop.total", "lab.real.where", "lab.real.notes"] as LabKey[]).map((k) => h("th", { text: lt(k) }))));
+      let total = 0;
+      for (const r of rows.values()) {
+        const sh = shopOf(r.key);
+        if (!sh) continue;
+        // Small parts come in packs: the cost is the pack, once.
+        const cost = sh.pack ? sh.packPrice! : sh.each * r.qty;
+        total += cost;
+        const q = encodeURIComponent(sh.search);
+        const link = (text: string, url: string) => h("button", { class: "lab-real-link", text, onclick: () => openLink(url) });
+        t.append(h("tr", {},
+          h("td", { text: r.name }),
+          h("td", { class: "num", text: String(r.qty) }),
+          h("td", { class: "num", text: money(sh.each) }),
+          h("td", { class: "num", text: sh.pack ? `${money(sh.packPrice!)} · ${lt("lab.real.packOf", { n: sh.pack })}` : money(cost) }),
+          h("td", {}, h("div", { class: "lab-real-links" },
+            link("Amazon", `https://www.amazon.com/s?k=${q}`),
+            link("AliExpress", `https://www.aliexpress.com/wholesale?SearchText=${q}`),
+            link(lt("lab.real.video"), `https://www.youtube.com/results?search_query=${encodeURIComponent(`how to use ${sh.search} arduino`)}`))),
+          h("td", { class: "lab-muted", text: sh.note ? lt(sh.note) : "" })));
+      }
+      t.append(h("tr", { class: "total" }, h("td", { text: lt("lab.shop.total") }), h("td"), h("td"), h("td", { class: "num", text: money(Math.round(total * 100) / 100) }), h("td"), h("td")));
+      body.append(t, h("p", { class: "lab-muted small", text: lt("lab.real.priceNote") }));
+    } else if (tab === "wire") {
+      const ol = h("ol", { class: "lab-real-steps" });
+      for (const st of wiringSteps()) {
+        const box = h("input", { type: "checkbox" }) as HTMLInputElement;
+        const li = h("li", {}, h("label", {}, box, h("span", { text: st })));
+        box.addEventListener("change", () => li.classList.toggle("done", box.checked));
+        ol.append(li);
+      }
+      body.append(h("p", { class: "lab-muted", text: lt("lab.real.wireIntro") }), ol,
+        h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: lt("lab.tool.pcb"), onclick: () => { closeModal(); pcbDialog(); } })));
+    } else if (tab === "code") {
+      const prog = PROGRAMS[circuit.program];
+      const pre = h("pre", { class: "lab-real-code", text: prog?.ino ?? "" });
+      const copy = h("button", { class: "lab-chip pink", text: lt("lab.real.copy"), onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(prog?.ino ?? "");
+          toast(lt("lab.real.copied"));
+        } catch {
+          toast(lt("lab.real.copyFail"));
+        }
+      } });
+      body.append(
+        h("div", { class: "lab-row" }, h("b", { text: prog?.file ?? "" }), h("span", { class: "lab-grow" }), copy),
+        pre,
+        h("ol", { class: "lab-real-howto" },
+          h("li", {}, h("span", { text: lt("lab.real.up1") }), " ", h("button", { class: "lab-real-link", text: "arduino.cc", onclick: () => openLink("https://www.arduino.cc/en/software") })),
+          h("li", { text: lt("lab.real.up2") }),
+          h("li", { text: lt("lab.real.up3") }),
+          h("li", { text: lt("lab.real.up4") })),
+      );
+    } else {
+      if (!problems.length) body.append(h("p", { class: "lab-real-ok", text: lt("lab.real.allGood") }));
+      else body.append(h("p", { class: "lab-real-bad", text: lt("lab.real.fixFirst", { n: problems.length }) }), ...problems.map((pr) => problemCard(pr)));
+      body.append(h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: lt("lab.tool.testbench"), onclick: () => { closeModal(); testBenchDialog(); } })));
+    }
+  };
+  draw();
+  const box = modal(
+    h("div", { class: "lab-row" }, h("b", { class: "lab-modal-title", text: lt("lab.real.heading", { name: projectTitle() }) }), h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-meter-x dark", text: "×", title: lt("lab.shop.close"), onclick: closeModal })),
+    h("p", { class: problems.length ? "lab-real-bad" : "lab-muted", text: problems.length ? lt("lab.real.fixFirst", { n: problems.length }) : lt("lab.real.sub") }),
+    tabs, body,
+  );
+  box.classList.add("wide");
 }
 
 // ─── Start ──────────────────────────────────────────────────────────────────────
