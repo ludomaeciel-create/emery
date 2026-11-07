@@ -42,6 +42,8 @@ export const CATALOG: CatalogItem[] = [
   { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
   { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
+  { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni" },
+  { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur" },
   res(100),
   res(220, "led"),
   res(330),

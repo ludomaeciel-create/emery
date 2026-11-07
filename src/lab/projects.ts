@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import fanHex from "./projects/motor_fan.hex?raw";
+import fanIno from "./projects/motor_fan.ino?raw";
 import servoHex from "./projects/knob_servo.hex?raw";
 import servoIno from "./projects/knob_servo.ino?raw";
 import thermoHex from "./projects/thermometer.hex?raw";
@@ -37,6 +39,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  motor_fan: { id: "motor_fan", file: "motor_fan.ino", hex: fanHex, ino: fanIno, pins: [3] },
   knob_servo: { id: "knob_servo", file: "knob_servo.ino", hex: servoHex, ino: servoIno, pins: [] },
   thermometer: { id: "thermometer", file: "thermometer.ino", hex: thermoHex, ino: thermoIno, pins: [13] },
   rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
@@ -288,6 +291,37 @@ READY.push({
     ],
   },
 });
+
+// Motor fan: D3 → 1 kΩ → base of a 2N2222 in f14–f16 (E, B, C). The motor
+// runs from the 9 V battery: + → motor → collector; emitter → GND, shared
+// with the Arduino.
+READY.push({
+  id: "motor_fan",
+  level: "intermediate",
+  program: "motor_fan",
+  steps: [
+    { add: ["uno", "bb", "bat", "wbp", "wbn", "gnd"], focus: "bat" },
+    { add: ["q1", "we"], focus: "q1" },
+    { add: ["rb", "wd3"], focus: "rb" },
+    { add: ["motor", "wmp", "wmn"], focus: "motor" },
+  ],
+  circuit: {
+    program: "motor_fan",
+    parts: [UNO, BB, { id: "bat", type: "battery", x: 20, z: -62, rot: 0, volts: 9 }, { id: "q1", type: "npn", x: hole("f15").x, z: hole("f15").z, rot: 0 }, { id: "motor", type: "motor", x: 30, z: 80, rot: 2 }],
+    links: [
+      wire("wbp", ["bat", "+"], ["bb", "tp20"], "#E2464F"),
+      wire("wbn", ["bat", "-"], ["bb", "tn20"], "#2B2F35"),
+      wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("we", ["bb", "j14"], ["bb", "bn14"], "#2B2F35"),
+      wire("bnl", ["bb", "bn2"], ["bb", "tn3"], "#2B2F35"),
+      { id: "rb", type: "resistor", a: { part: "bb", pin: "h15" }, b: { part: "bb", pin: "h10" }, ohms: 1000 },
+      wire("wd3", ["uno", "D3"], ["bb", "j10"], "#F08A24"),
+      wire("wmp", ["motor", "+"], ["bb", "tp26"], "#E2464F"),
+      wire("wmn", ["motor", "-"], ["bb", "j16"], "#1B1C1F"),
+    ],
+  },
+});
+READY[READY.length - 1].steps[0].add.push("bnl");
 
 /** The circuit as it stands after `step` steps (0 = empty mat). */
 export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circuit {

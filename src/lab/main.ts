@@ -324,6 +324,7 @@ function resolve() {
   for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
   buzzSound(solved.buzzers.size > 0);
   findServoPins();
+  for (const p of circuit.parts) if (p.type === "motor") bench.setMotor(p.id, Math.max(0, ((solved.motors.get(p.id) ?? 0) - 40) / 12));
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
@@ -1189,7 +1190,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp"] },
   { key: "lab.cat.motors", types: ["servo", "motor"] },
-  { key: "lab.br.resistors", types: ["resistor"] },
+  { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
 ];
@@ -1725,7 +1726,7 @@ function schematicDialog() {
 
 // ─── Make it permanent: perfboard plan and wiring list ─────────────────────────
 
-const LEG_WORDS: Record<string, string> = { R: "R", G: "G", B: "B", A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2", P: "+", N: "−" };
+const LEG_WORDS: Record<string, string> = { E: "E", C: "C", R: "R", G: "G", B: "B", A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2", P: "+", N: "−" };
 
 function pcbDialog() {
   const plan = perfboardPlan(circuit, {
@@ -1955,6 +1956,8 @@ function partBox(): HTMLElement {
       const pin = servoPin.get(p.id);
       stat(lt("lab.signal"), pin === null || pin === undefined ? "—" : pin < 14 ? `D${pin}` : `A${pin - 14}`);
     }
+    if (p.type === "motor") stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
+    if (p.type === "npn") stat(lt("lab.collector"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (stats.childElementCount) box.append(stats);
     if (p.type === "tmp") {
@@ -2573,6 +2576,8 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   rgb: { search: "RGB LED 5mm common cathode", each: 0.15, pack: 10, packPrice: 1.5, note: "lab.real.note.rgb" },
   buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
   pot: { search: "10k potentiometer breadboard", each: 0.6 },
+  motor: { search: "130 DC motor 3-6V with fan propeller", each: 1, note: "lab.real.note.motor" },
+  npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
 };
@@ -2591,6 +2596,7 @@ function holeWords(pin: string): string {
 function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
+  if (p?.type === "motor") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "servo") return lt("lab.real.servoLead", { part: label(p.id), lead: lt(`lab.real.servo.${ref.pin === "V+" ? "vp" : ref.pin.toLowerCase()}` as LabKey) });
   if (p?.type === "battery") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "breadboard") return /^(tp|tn|bp|bn)/.test(ref.pin) ? holeWords(ref.pin) : lt("lab.real.hole", { hole: ref.pin });
@@ -2603,6 +2609,7 @@ function wiringSteps(): string[] {
   if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.uno"));
   if (circuit.parts.some((p) => p.type === "breadboard")) steps.push(lt("lab.real.step.bb"));
   for (const p of circuit.parts) if (p.type === "battery") steps.push(lt("lab.real.step.battery", { part: label(p.id) }));
+  for (const p of circuit.parts) if (p.type === "motor") steps.push(lt("lab.real.step.motor", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) {
     if (!pluggable(p.type)) continue;
@@ -2614,6 +2621,7 @@ function wiringSteps(): string[] {
     if (p.type === "led") steps.push(lt("lab.real.step.led", { part: label(p.id), a: holeWords(ins.A.pin), k: holeWords(ins.K.pin) }));
     else if (p.type === "button") steps.push(lt("lab.real.step.button", { part: label(p.id), holes: [ins["1a"], ins["1b"], ins["2a"], ins["2b"]].map((r) => holeWords(r.pin)).join(", ") }));
     else if (p.type === "rgb") steps.push(lt("lab.real.step.rgb", { part: label(p.id), r: holeWords(ins.R.pin), k: holeWords(ins.K.pin), g: holeWords(ins.G.pin), b: holeWords(ins.B.pin) }));
+    else if (p.type === "npn") steps.push(lt("lab.real.step.npn", { part: label(p.id), e: holeWords(ins.E.pin), b: holeWords(ins.B.pin), c: holeWords(ins.C.pin) }));
     else if (p.type === "buzzer") steps.push(lt("lab.real.step.buzzer", { part: label(p.id), p: holeWords(ins.P.pin), n: holeWords(ins.N.pin) }));
     else if (p.type === "pot") steps.push(lt("lab.real.step.pot", { part: label(p.id), a: holeWords(ins["1"].pin), w: holeWords(ins.W.pin), b: holeWords(ins["2"].pin) }));
     else steps.push(lt("lab.real.step.sensor", { part: label(p.id), vcc: holeWords(ins.VCC.pin), gnd: holeWords(ins.GND.pin), out: holeWords(ins.OUT.pin) }));

@@ -12,21 +12,23 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
 export const BATTERY_PINS: Record<string, [number, number, number]> = { "+": [-4, 1.2, 30], "-": [4, 1.2, 30] };
 /** A servo's connector at the end of its cable: brown GND, red V+, orange signal. */
 export const SERVO_PINS: Record<string, [number, number, number]> = { GND: [-2.54, 1.2, 40], "V+": [0, 1.2, 40], SIG: [2.54, 1.2, 40] };
+/** A DC motor's two leads (red +, black −). */
+export const MOTOR_PINS: Record<string, [number, number, number]> = { "+": [-3, 1.2, 26], "-": [3, 1.2, 26] };
 /** Terminal pins of parts that sit on the mat and are wired (not plugged in). */
 export function terminalPins(t: PlacedType): Record<string, [number, number, number]> | null {
-  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : null;
+  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : null;
 }
 export type LinkedType = "wire" | "resistor";
 
@@ -104,6 +106,8 @@ const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
   led: { A: [-1.27, 0], K: [1.27, 0] },
   // RGB LED, common cathode: red, the long common leg (−), green, blue.
   rgb: { R: [-3.81, 0], K: [-1.27, 0], G: [1.27, 0], B: [3.81, 0] },
+  // NPN transistor (2N2222, TO-92), flat side toward you: E, B, C.
+  npn: { E: [-2.54, 0], B: [0, 0], C: [2.54, 0] },
   // TMP36 temperature sensor, flat side toward you: +Vs, Vout, GND.
   tmp: { VCC: [-2.54, 0], OUT: [0, 0], GND: [2.54, 0] },
   // Active buzzer: + and − legs 7.6 mm apart (three holes).
@@ -127,6 +131,8 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   battery: [30, 52],
   tmp: [6, 6],
   servo: [24, 34],
+  npn: [6, 6],
+  motor: [26, 34],
   pot: [10, 12],
 };
 

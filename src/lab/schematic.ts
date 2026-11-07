@@ -67,12 +67,17 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
     if (type === "led") return [["A", "+"], ["K", "−"]];
     if (type === "button") return [["1a", "1"], ["2a", "2"]];
     if (type === "buzzer") return [["P", "+"], ["N", "−"]];
+    if (type === "npn") return [["B", "B"], ["C", "C"], ["E", "E"]];
     if (type === "rgb") return [["R", "R"], ["G", "G"], ["B", "B"], ["K", "−"]];
     if (type === "pot") return [["1", "1"], ["W", "W"], ["2", "2"]];
     return [["VCC", "VCC"], ["GND", "GND"], ["OUT", "OUT"]];
   };
   for (const p of parts) {
     if (p.type === "uno") continue;
+    if (p.type === "motor") {
+      blocks.push({ id: p.id, kind: "motor", top: 0, h: 0, pins: [["+", "+"], ["-", "−"]].map(([pin, lbl]) => ({ label: lbl, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${lbl}` })) });
+      continue;
+    }
     if (p.type === "servo") {
       blocks.push({ id: p.id, kind: "servo", top: 0, h: 0, pins: ["GND", "V+", "SIG"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
       continue;
@@ -184,6 +189,10 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<path d="M${cx} ${cy - 28}v8l8 4-16 6 16 6-16 6 16 6-8 4v8" stroke="#222" stroke-width="1.8" fill="none"/><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
     } else if (b.kind === "button") {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 10}" x2="${cx}" y2="${cy + 26}"/><circle cx="${cx}" cy="${cy - 10}" r="2.5" fill="#222"/><circle cx="${cx}" cy="${cy + 10}" r="2.5" fill="#222"/><line x1="${cx - 8}" y1="${cy - 12}" x2="${cx - 8}" y2="${cy + 12}"/><line x1="${cx - 8}" y1="${cy}" x2="${cx - 18}" y2="${cy}"/></g>`);
+    } else if (b.kind === "motor") {
+      g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#FFF" stroke="#222" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#222" text-anchor="middle">M</text>`);
+    } else if (b.kind === "npn") {
+      g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><circle cx="${cx}" cy="${cy}" r="17"/><line x1="${cx - 16}" y1="${cy}" x2="${cx - 6}" y2="${cy}"/><line x1="${cx - 6}" y1="${cy - 10}" x2="${cx - 6}" y2="${cy + 10}" stroke-width="3"/><line x1="${cx - 6}" y1="${cy - 4}" x2="${cx + 8}" y2="${cy - 14}"/><line x1="${cx - 6}" y1="${cy + 4}" x2="${cx + 8}" y2="${cy + 14}"/><path d="M${cx + 2} ${cy + 13}l6 1-2-6" fill="#222"/></g><text class="s" x="${cx + 20}" y="${cy - 10}">C</text><text class="s" x="${cx + 20}" y="${cy + 18}">E</text>`);
     } else if (b.kind === "servo") {
       g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><text class="s" x="${cx}" y="${cy + 32}" text-anchor="middle">servo</text>`);
     } else if (b.kind === "battery") {

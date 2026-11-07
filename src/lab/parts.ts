@@ -560,6 +560,15 @@ export function makeBattery(volts: number): THREE.Group {
 // ─── TMP36 temperature sensor (TO-92: a little black half-cylinder) ───────────
 
 export function makeTmp(): THREE.Group {
+  return makeTo92(["TMP", "36"]);
+}
+
+/** NPN transistor 2N2222 in a TO-92 case. */
+export function makeNpn(): THREE.Group {
+  return makeTo92(["2N", "2222"]);
+}
+
+function makeTo92(lines: [string, string]): THREE.Group {
   const g = new THREE.Group();
   const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
   for (const x of [-2.54, 0, 2.54]) {
@@ -569,7 +578,7 @@ export function makeTmp(): THREE.Group {
   // Half a cylinder: round back, flat printed front (facing +z).
   const print = canvasTex(128, 128, (c) => {
     c.fillStyle = "#1A1B1E"; c.fillRect(0, 0, 128, 128);
-    c.fillStyle = "#D8DCE0"; c.font = `bold 26px ${FONT}`; c.fillText("TMP", 34, 56); c.fillText("36", 46, 86);
+    c.fillStyle = "#D8DCE0"; c.font = `bold 26px ${FONT}`; c.textAlign = "center"; c.fillText(lines[0], 64, 56); c.fillText(lines[1], 64, 86);
   });
   const shell = std("#1A1B1E", { roughness: 0.5 });
   const half = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 5, 24, 1, false, Math.PI / 2, Math.PI), shell);
@@ -638,6 +647,67 @@ export function makeServo(): Servo {
     setAngle(deg) {
       target = Math.max(0, Math.min(180, deg));
       if (!raf) raf = requestAnimationFrame(step);
+    },
+  };
+}
+
+// ─── Small DC motor (130 size) with a fan, two leads ──────────────────────────
+
+export interface Motor {
+  group: THREE.Group;
+  /** Turns per second of the fan (0 = still). */
+  setSpeed(rps: number): void;
+}
+
+export function makeMotor(): Motor {
+  const g = new THREE.Group();
+  // A cradle holds the silver can on its side, shaft pointing back (−z).
+  box(g, 22, 4, 26, std("#2B2F35", { roughness: 0.6 }), 0, 2, 0, 1);
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(10, 10, 25, 32), std("#C9CED4", { metalness: 0.85, roughness: 0.28 }));
+  can.rotation.x = Math.PI / 2;
+  can.position.set(0, 13, 0);
+  const capMat = std("#E8E1D4", { roughness: 0.6 });
+  const back = new THREE.Mesh(new THREE.CylinderGeometry(8.5, 8.5, 2, 32), capMat);
+  back.rotation.x = Math.PI / 2;
+  back.position.set(0, 13, 13);
+  g.add(can, back);
+  for (const x of [-3, 3]) box(g, 1.6, 3, 0.4, std("#C8A443", { metalness: 0.9, roughness: 0.3 }), x, 13, 14.2);
+  // Shaft and a three-blade fan that spins.
+  cyl(g, 1, 6, std("#B8BEC4", { metalness: 0.9 }), 0, 13, -15.5, 10).rotation.x = Math.PI / 2;
+  const fan = new THREE.Group();
+  fan.position.set(0, 13, -18.5);
+  const bladeMat = std("#E2464F", { roughness: 0.45, side: THREE.DoubleSide });
+  for (let i = 0; i < 3; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(5.5, 13, 0.8), bladeMat);
+    blade.position.y = 7.5;
+    const arm = new THREE.Group();
+    arm.rotation.z = (i * Math.PI * 2) / 3;
+    blade.rotation.y = 0.45;
+    arm.add(blade);
+    fan.add(arm);
+  }
+  fan.add(new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 3, 16).rotateX(Math.PI / 2), bladeMat));
+  g.add(fan);
+  // Leads from the tabs to the front.
+  for (const [x, col] of [[-3, "#D62F3A"], [3, "#1B1C1F"]] as const) {
+    const pts = [new THREE.Vector3(x, 13, 14.6), new THREE.Vector3(x, 11, 18), new THREE.Vector3(x, 2, 22), new THREE.Vector3(x, 1.2, 26)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.55, 6), std(col, { roughness: 0.45 })));
+  }
+  shadowed(g);
+  let speed = 0, shown = 0, raf = 0, last = 0;
+  const spin = (now: number) => {
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
+    shown += (speed - shown) * Math.min(1, dt * 3); // spins up and down like a real motor
+    fan.rotation.z -= shown * Math.PI * 2 * dt;
+    if (speed > 0 || shown > 0.05) raf = requestAnimationFrame(spin);
+    else (raf = 0), (last = 0);
+  };
+  return {
+    group: g,
+    setSpeed(rps) {
+      speed = rps;
+      if (rps > 0 && !raf) raf = requestAnimationFrame(spin);
     },
   };
 }

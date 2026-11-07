@@ -41,7 +41,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -57,6 +57,8 @@ export interface Solved {
   activeSensors: Set<string>;
   /** Active buzzers that are sounding. */
   buzzers: Set<string>;
+  /** Current through each DC motor, mA. */
+  motors: Map<string, number>;
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -283,8 +285,37 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       buzzerParts.push({ id: p.id, p: net(bp), n: net(bn) });
     }
   }
+  const bjts: Bjt[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "npn") continue;
+    const b = legNode(p.id, "B"), cc = legNode(p.id, "C"), e = legNode(p.id, "E");
+    if (!b || !cc || !e) {
+      problems.push({ kind: "unplugged", part: p.id });
+      continue;
+    }
+    bjts.push({ id: p.id, b: net(b), c: net(cc), e: net(e) });
+  }
+  // A small DC motor: about 25 Ω while it turns; it spins when current flows.
+  const motorParts: { id: string; p: string; n: string }[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "motor") continue;
+    const mp = net(`${p.id}:+`), mn = net(`${p.id}:-`);
+    res.push({ a: mp, b: mn, ohms: 25, id: p.id });
+    motorParts.push({ id: p.id, p: mp, n: mn });
+    // A pin gives 20–40 mA at most: a motor straight on a pin is a mistake.
+    if (uno)
+      for (let i = 0; i < 20; i++) {
+        const pn = net(`${uno.id}:${i < 14 ? `D${i}` : `A${i - 14}`}`);
+        if (pn === mp || pn === mn) {
+          problems.push({ kind: "pinMotor", part: p.id, pin: i < 14 ? `D${i}` : `A${i - 14}` });
+          break;
+        }
+      }
+  }
   const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: 1 }));
-  const live = gnd && (uno || sources.length) ? analyse(gnd, drivers, res, ledParts, undefined, 1e-9, sources) : null;
+  const live = gnd && (uno || sources.length) ? analyse(gnd, drivers, res, ledParts, undefined, 1e-9, sources, bjts) : null;
+  const motors = new Map<string, number>();
+  if (live) for (const m of motorParts) motors.set(m.id, Math.abs(live.v(m.p) - live.v(m.n)) / 25 * 1000);
   if (live)
     for (const d of ledParts) {
       const mA = (live.ledAmps.get(d.id) ?? 0) * 1000;
@@ -297,6 +328,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const currentOf = (id: string): number | null => {
     const led = leds.get(id);
     if (led) return led.mA;
+    if (live?.bjtAmps.has(id)) return Math.round(live.bjtAmps.get(id)! * 10000) / 10;
     if (c.parts.some((p) => p.id === id && p.type === "rgb"))
       return Math.round(["R", "G", "B"].reduce((a, ch) => a + (leds.get(`${id}:${ch}`)?.mA ?? 0), 0) * 10) / 10;
     const r = res.find((x) => x.id === id);
@@ -377,7 +409,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────
@@ -411,8 +443,21 @@ const LED_R = 8; // the LED's own resistance when it conducts
  * resistors are resistors, and an LED is a voltage drop plus a small resistance
  * while forward-biased, an open circuit otherwise (found by iterating).
  */
-function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9, sources: { p: string; n: string; v: number; r: number }[] = []) {
+// NPN transistor (2N2222-like): base–emitter is a diode (0.65 V, ~20 Ω); the
+// collector current is β × the base current until the transistor saturates,
+// where collector–emitter is a small 0.15 V drop. Found by iterating, like LEDs.
+const BJT = { vbe: 0.65, rbe: 20, beta: 100, vsat: 0.15, rsat: 0.5 };
+interface Bjt {
+  id: string;
+  b: string;
+  c: string;
+  e: string;
+}
+
+function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9, sources: { p: string; n: string; v: number; r: number }[] = [], bjts: Bjt[] = []) {
   const nodes = new Set<string>();
+  for (const t of bjts) nodes.add(t.b), nodes.add(t.c), nodes.add(t.e);
+  const state = new Map<string, "off" | "active" | "sat">(bjts.map((t) => [t.id, "off"]));
   for (const s of sources) nodes.add(s.p), nodes.add(s.n);
   for (const d of drivers) nodes.add(d.n);
   for (const r of res) nodes.add(r.a), nodes.add(r.b);
@@ -461,12 +506,49 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
       if (ia !== undefined) I[ia] += d.vf * g;
       if (ik !== undefined) I[ik] -= d.vf * g;
     }
+    for (const t of bjts) {
+      const st = state.get(t.id)!;
+      if (st === "off") continue;
+      const g = 1 / BJT.rbe;
+      stamp(t.b, t.e, g);
+      const ib = idx.get(t.b), ie = idx.get(t.e), ic = idx.get(t.c);
+      if (ib !== undefined) I[ib] += BJT.vbe * g;
+      if (ie !== undefined) I[ie] -= BJT.vbe * g;
+      if (st === "sat") {
+        stamp(t.c, t.e, 1 / BJT.rsat);
+        if (ic !== undefined) I[ic] += BJT.vsat / BJT.rsat;
+        if (ie !== undefined) I[ie] -= BJT.vsat / BJT.rsat;
+      } else {
+        // Collector current = gm·(Vb − Ve − vbe), flowing from C to E.
+        const gm = BJT.beta * g;
+        if (ic !== undefined) {
+          if (ib !== undefined) G[ic][ib] += gm;
+          if (ie !== undefined) G[ic][ie] -= gm;
+          I[ic] += gm * BJT.vbe;
+        }
+        if (ie !== undefined) {
+          if (ib !== undefined) G[ie][ib] -= gm;
+          G[ie][ie] += gm;
+          I[ie] -= gm * BJT.vbe;
+        }
+      }
+    }
     if (inject) {
       const i = idx.get(inject.node);
       if (i !== undefined) I[i] += inject.amps;
     }
     x = gauss(G, I);
     let changed = false;
+    for (const t of bjts) {
+      const st = state.get(t.id)!;
+      const ibase = (vOf(t.b) - vOf(t.e) - BJT.vbe) / BJT.rbe;
+      let next = st;
+      if (st === "off") next = vOf(t.b) - vOf(t.e) > BJT.vbe + 1e-6 ? "active" : "off";
+      else if (ibase < 0) next = "off";
+      else if (st === "active" && vOf(t.c) - vOf(t.e) < BJT.vsat) next = "sat";
+      else if (st === "sat" && (vOf(t.c) - vOf(t.e) - BJT.vsat) / BJT.rsat > BJT.beta * ibase) next = "active";
+      if (next !== st) state.set(t.id, next), (changed = true);
+    }
     for (const d of diodes) {
       const drop = vOf(d.a) - vOf(d.k);
       const isOn = on.get(d.id)!;
@@ -478,7 +560,13 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
   }
   const ledAmps = new Map<string, number>();
   for (const d of diodes) ledAmps.set(d.id, on.get(d.id) && d.a !== d.k ? Math.max(0, (vOf(d.a) - vOf(d.k) - d.vf) / LED_R) : 0);
-  return { v: vOf, ledAmps };
+  const bjtAmps = new Map<string, number>();
+  for (const t of bjts) {
+    const st = state.get(t.id);
+    const ibase = Math.max(0, (vOf(t.b) - vOf(t.e) - BJT.vbe) / BJT.rbe);
+    bjtAmps.set(t.id, st === "sat" ? Math.max(0, (vOf(t.c) - vOf(t.e) - BJT.vsat) / BJT.rsat) : st === "active" ? BJT.beta * ibase : 0);
+  }
+  return { v: vOf, ledAmps, bjtAmps, bjtState: state };
 }
 
 /** Solve G·x = I (Gaussian elimination with partial pivoting). */
