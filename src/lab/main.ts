@@ -315,6 +315,7 @@ function resolve() {
   for (const p of circuit.parts) if (p.type === "ldr" || p.type === "pir" || p.type === "mic") bench.setSensor(p.id, solved.activeSensors.has(p.id));
   for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, solved.leds.get(p.id)?.level ?? 0);
   for (const p of circuit.parts) if (p.type === "buzzer") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
+  for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
   buzzSound(solved.buzzers.size > 0);
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
@@ -381,6 +382,7 @@ const LED_NAMES: Record<string, LabKey> = { "#FF3B4E": "lab.c.red", "#FFC21A": "
 function label(id: string): string {
   const p = partOf(id);
   if (p?.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
+  if (p?.type === "battery") return lt("lab.part.battery", { v: p.volts ?? 9 });
   if (p) return lt(`lab.part.${p.type}` as LabKey);
   const l = linkOf(id);
   if (l) return l.type === "resistor" ? `${lt("lab.part.resistor")} ${ohms(l.ohms ?? 220)}` : lt("lab.part.wire");
@@ -392,7 +394,7 @@ function ohms(v: number) {
 }
 
 function pinLabel(ref: PinRef): string {
-  return ref.pin;
+  return ref.pin === "-" ? "−" : ref.pin;
 }
 
 // ─── Page skeleton ──────────────────────────────────────────────────────────────
@@ -557,6 +559,7 @@ function renderLeft() {
 function itemName(it: CatalogItem): string {
   if (it.type === "led" && it.color && LED_NAMES[it.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[it.color]) });
   if (it.type === "resistor") return `${lt("lab.part.resistor")} ${ohms(it.ohms ?? 220)}`;
+  if (it.type === "battery") return lt("lab.part.battery", { v: it.volts ?? 9 });
   return lt(`lab.part.${it.type}` as LabKey);
 }
 
@@ -651,7 +654,7 @@ function startFromCard(it: CatalogItem, e: PointerEvent) {
     return;
   }
   const t = it.type as PlacedType;
-  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : undefined };
+  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined };
   setMode({ kind: "place", ghost });
   cardDrag = { x: e.clientX, y: e.clientY };
 }
@@ -1141,7 +1144,8 @@ const browser = { open: false, hidden: new Set<string>(), closed: new Set<string
 
 const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.boards", types: ["uno", "breadboard"] },
-  { key: "lab.br.lights", types: ["led"] },
+  { key: "lab.cat.power", types: ["battery"] },
+  { key: "lab.br.lights", types: ["led", "rgb"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic"] },
   { key: "lab.br.resistors", types: ["resistor"] },
@@ -1680,7 +1684,7 @@ function schematicDialog() {
 
 // ─── Make it permanent: perfboard plan and wiring list ─────────────────────────
 
-const LEG_WORDS: Record<string, string> = { A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2", P: "+", N: "−" };
+const LEG_WORDS: Record<string, string> = { R: "R", G: "G", B: "B", A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2", P: "+", N: "−" };
 
 function pcbDialog() {
   const plan = perfboardPlan(circuit, {
@@ -1824,7 +1828,7 @@ function renderMission() {
   const done = step >= total;
   const key = (k: "s" | "h", n: number) => lt(`lab.p.${r.id}.${k}${n}` as LabKey);
   const hasButton = circuit.parts.some((p) => p.type === "button");
-  const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : lt("lab.mission.running")) : done ? lt("lab.mission.done") : key("s", step);
+  const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
   const bars = h("div", { class: "lab-bars" });
   for (let i = 1; i <= total; i++) bars.append(h("i", { class: i <= step ? "on" : "" }));
   m.append(
@@ -1906,7 +1910,7 @@ function partBox(): HTMLElement {
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
     if (stats.childElementCount) box.append(stats);
-    if (p.type === "buzzer") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
+    if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (p.type === "pot") {
       const v = Math.round((p.value ?? 0.5) * 100);
       const knob = h("input", { type: "range", min: "0", max: "100", value: String(v), class: "lab-range wide" }) as HTMLInputElement;
@@ -1972,8 +1976,10 @@ function emeryDefault(): string {
   if (!circuit.parts.length) return lt("lab.e.empty");
   const leds = [...(solved?.leds.values() ?? [])];
   if (leds.some((l) => l.level > 1.6)) return lt("lab.e.burn");
-  const lit = leds.filter((l) => l.level > 0).map((l) => label(l.id));
+  const chan: Record<string, LabKey> = { R: "lab.c.red", G: "lab.c.green", B: "lab.c.blue" };
+  const lit = leds.filter((l) => l.level > 0).map((l) => (l.id.includes(":") ? `${label(l.id.split(":")[0])} (${lt(chan[l.id.split(":")[1]])})` : label(l.id)));
   if (running && lit.length) return lt("lab.e.lit", { what: lit.join(", ") });
+  if (!circuit.parts.some((p) => p.type === "uno") && lit.length) return lt("lab.e.litBattery", { what: lit.join(", ") });
   if (running) return lt("lab.e.running");
   if (solved?.problems.length) return lt("lab.e.check");
   if (project.kind === "ready" && project.step < project.ready.steps.length) return lt("lab.e.build");
@@ -2503,6 +2509,9 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   ldr: { search: "LDR light sensor module Arduino", each: 1 },
   pir: { search: "HC-SR501 PIR motion sensor", each: 2, note: "lab.real.note.pir" },
   mic: { search: "KY-038 sound sensor module", each: 1.5 },
+  battery9: { search: "9V battery with snap connector", each: 2, note: "lab.real.note.battery" },
+  battery12: { search: "8 x AA battery holder 12V", each: 4, note: "lab.real.note.battery12" },
+  rgb: { search: "RGB LED 5mm common cathode", each: 0.15, pack: 10, packPrice: 1.5, note: "lab.real.note.rgb" },
   buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
   pot: { search: "10k potentiometer breadboard", each: 0.6 },
 };
@@ -2521,6 +2530,7 @@ function holeWords(pin: string): string {
 function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
+  if (p?.type === "battery") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "breadboard") return /^(tp|tn|bp|bn)/.test(ref.pin) ? holeWords(ref.pin) : lt("lab.real.hole", { hole: ref.pin });
   return `${label(ref.part)} ${ref.pin}`;
 }
@@ -2530,6 +2540,7 @@ function wiringSteps(): string[] {
   const steps: string[] = [];
   if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.uno"));
   if (circuit.parts.some((p) => p.type === "breadboard")) steps.push(lt("lab.real.step.bb"));
+  for (const p of circuit.parts) if (p.type === "battery") steps.push(lt("lab.real.step.battery", { part: label(p.id) }));
   for (const p of circuit.parts) {
     if (!pluggable(p.type)) continue;
     const ins = insertion(circuit, p);
@@ -2539,6 +2550,7 @@ function wiringSteps(): string[] {
     }
     if (p.type === "led") steps.push(lt("lab.real.step.led", { part: label(p.id), a: holeWords(ins.A.pin), k: holeWords(ins.K.pin) }));
     else if (p.type === "button") steps.push(lt("lab.real.step.button", { part: label(p.id), holes: [ins["1a"], ins["1b"], ins["2a"], ins["2b"]].map((r) => holeWords(r.pin)).join(", ") }));
+    else if (p.type === "rgb") steps.push(lt("lab.real.step.rgb", { part: label(p.id), r: holeWords(ins.R.pin), k: holeWords(ins.K.pin), g: holeWords(ins.G.pin), b: holeWords(ins.B.pin) }));
     else if (p.type === "buzzer") steps.push(lt("lab.real.step.buzzer", { part: label(p.id), p: holeWords(ins.P.pin), n: holeWords(ins.N.pin) }));
     else if (p.type === "pot") steps.push(lt("lab.real.step.pot", { part: label(p.id), a: holeWords(ins["1"].pin), w: holeWords(ins.W.pin), b: holeWords(ins["2"].pin) }));
     else steps.push(lt("lab.real.step.sensor", { part: label(p.id), vcc: holeWords(ins.VCC.pin), gnd: holeWords(ins.GND.pin), out: holeWords(ins.OUT.pin) }));
@@ -2560,7 +2572,7 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
     r.qty++;
     rows.set(key, r);
   };
-  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}` : p.type, label(p.id));
+  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}` : p.type === "battery" ? `battery${p.volts ?? 9}` : p.type, label(p.id));
   for (const l of circuit.links) add(l.type === "resistor" ? `resistor${l.ohms ?? 220}` : "wire", l.type === "resistor" ? `${lt("lab.part.resistor")} ${l.ohms ?? 220} Ω` : lt("lab.part.wire"));
   if (circuit.parts.some((p) => p.type === "uno")) add("usb", lt("lab.real.usb"));
   const shopOf = (key: string) => SHOP[key.replace(/#.*$/, "").replace(/\d+$/, "")] ?? SHOP[key];

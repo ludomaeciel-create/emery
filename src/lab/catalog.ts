@@ -4,8 +4,8 @@
 
 import type { LinkedType, PlacedType } from "./model";
 
-export type Category = "boards" | "lights" | "inputs" | "sensors" | "passive" | "sound" | "wires";
-export const CATEGORIES: Category[] = ["boards", "lights", "inputs", "sensors", "passive", "sound", "wires"];
+export type Category = "boards" | "power" | "lights" | "inputs" | "sensors" | "passive" | "sound" | "wires";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "inputs", "sensors", "passive", "sound", "wires"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -14,6 +14,7 @@ export interface CatalogItem {
   type: PlacedType | LinkedType;
   color?: string;
   ohms?: number;
+  volts?: number;
   /** Typical online price, US dollars. */
   price: number;
   /** Extra words to search by (any language). */
@@ -26,11 +27,14 @@ const res = (ohms: number, tags = ""): CatalogItem => ({ id: `r${ohms}`, cat: "p
 export const CATALOG: CatalogItem[] = [
   { id: "uno", cat: "boards", type: "uno", price: 8, tags: "arduino uno r3 atmega328p board carte bodi microcontroller" },
   { id: "breadboard", cat: "boards", type: "breadboard", price: 2.5, tags: "breadboard plaque d'essai ubao 400 points" },
+  { id: "battery9", cat: "power", type: "battery", volts: 9, price: 2, tags: "battery pile betri 9v pp3 power alimentation" },
+  { id: "battery12", cat: "power", type: "battery", volts: 12, price: 4, tags: "battery pile betri 12v 8 aa pack holder power alimentation" },
   led("led-red", "#FF3B4E", "red rouge nyekundu"),
   led("led-yellow", "#FFC21A", "yellow jaune njano"),
   led("led-green", "#22D36F", "green vert kijani"),
   led("led-blue", "#3A8DDE", "blue bleu bluu"),
   led("led-white", "#F4F4F4", "white blanc nyeupe"),
+  { id: "rgb", cat: "lights", type: "rgb", price: 0.15, tags: "rgb led colour color couleur rangi common cathode multicolor" },
   { id: "button", cat: "inputs", type: "button", price: 0.1, tags: "push button bouton poussoir kitufe switch tactile" },
   { id: "pot", cat: "inputs", type: "pot", price: 0.6, tags: "potentiometer potentiomètre knob bouton rotatif 10k variable resistor" },
   { id: "ldr", cat: "sensors", type: "ldr", price: 1, tags: "light sensor ldr photoresistor capteur lumière kihisi mwanga" },

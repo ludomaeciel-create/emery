@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import rgbHex from "./projects/rgb_colors.hex?raw";
+import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
 
 export interface Program {
@@ -31,6 +33,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
 };
 
 export interface ReadyProject {
@@ -170,6 +173,62 @@ function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, col
 }
 
 READY.push(sensorProject("night_light", "ldr", "A0", "#3A8DDE"), sensorProject("motion_alarm", "pir", "D2", "#33C27A"), sensorProject("clap_light", "mic", "D3", "#F08A24"));
+
+// RGB LED in g14–g17 (R, −, G, B); a 220 Ω resistor across the gap on each colour.
+const rgbPart = (id: string, first: string): Placed => {
+  const h = hole(first);
+  return { id, type: "rgb", x: h.x + 3.81, z: h.z, rot: 0 };
+};
+READY.push({
+  id: "rgb_colors",
+  level: "beginner",
+  program: "rgb_colors",
+  steps: [
+    { add: ["uno", "bb"], focus: "uno" },
+    { add: ["rgb"], focus: "rgb" },
+    { add: ["rR", "rG", "rB"], focus: "rR" },
+    { add: ["wR", "wG", "wB"], focus: "wR" },
+    { add: ["wK", "gnd"], focus: "wK" },
+  ],
+  circuit: {
+    program: "rgb_colors",
+    parts: [UNO, BB, rgbPart("rgb", "g14")],
+    links: [
+      { id: "rR", type: "resistor", a: { part: "bb", pin: "d14" }, b: { part: "bb", pin: "f14" }, ohms: 220 },
+      { id: "rG", type: "resistor", a: { part: "bb", pin: "d16" }, b: { part: "bb", pin: "f16" }, ohms: 220 },
+      { id: "rB", type: "resistor", a: { part: "bb", pin: "d17" }, b: { part: "bb", pin: "f17" }, ohms: 220 },
+      wire("wR", ["uno", "D9"], ["bb", "a14"], "#E2464F"),
+      wire("wG", ["uno", "D10"], ["bb", "a16"], "#33C27A"),
+      wire("wB", ["uno", "D11"], ["bb", "a17"], "#3A8DDE"),
+      wire("wK", ["bb", "j15"], ["bb", "bn15"], "#2B2F35"),
+      wire("gnd", ["uno", "GND2"], ["bb", "bn2"], "#2B2F35"),
+    ],
+  },
+});
+
+// A 9 V battery, a 1 kΩ resistor and an LED: no Arduino, no code.
+READY.push({
+  id: "battery_led",
+  level: "beginner",
+  program: "blink",
+  steps: [
+    { add: ["bb", "bat"], focus: "bat" },
+    { add: ["led1"], focus: "led1" },
+    { add: ["r1", "wk"], focus: "r1" },
+    { add: ["wp", "wn"], focus: "wp" },
+  ],
+  circuit: {
+    program: "blink",
+    parts: [BB, { id: "bat", type: "battery", x: -20, z: 10, rot: 0, volts: 9 }, led("led1", "e14", "#22D36F")],
+    links: [
+      res("r1", "a14", "tp14"),
+      wire("wk", ["bb", "a15"], ["bb", "tn15"], "#2B2F35"),
+      wire("wp", ["bat", "+"], ["bb", "tp2"], "#E2464F"),
+      wire("wn", ["bat", "-"], ["bb", "tn2"], "#2B2F35"),
+    ],
+  },
+});
+READY[READY.length - 1].circuit.links[0].ohms = 1000;
 
 /** The circuit as it stands after `step` steps (0 = empty mat). */
 export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circuit {

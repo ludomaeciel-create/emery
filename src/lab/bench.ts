@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makePot, makeResistor, makeSensor, makeUno, makeWire, type Button, type Buzzer, type Led, type Pot, type Sensor, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makePot, makeResistor, makeRgb, makeSensor, makeUno, makeWire, type Button, type Buzzer, type Led, type Pot, type Rgb, type Sensor, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -29,6 +29,7 @@ interface Drawn {
   sensor?: Sensor;
   buzzer?: Buzzer;
   pot?: Pot;
+  rgb?: Rgb;
 }
 
 export class Bench {
@@ -259,6 +260,11 @@ export class Bench {
       const sensor = makeSensor(p.type);
       return { sig: "", group: sensor.group, sensor };
     }
+    if (p.type === "battery") return { sig: "", group: makeBattery(p.volts ?? 9) };
+    if (p.type === "rgb") {
+      const rgb = makeRgb();
+      return { sig: "", group: rgb.group, rgb };
+    }
     if (p.type === "buzzer") {
       const buzzer = makeBuzzer();
       return { sig: "", group: buzzer.group, buzzer };
@@ -292,7 +298,7 @@ export class Bench {
     for (const p of c.parts) {
       seen.add(p.id);
       const y = standHeight(c, p);
-      const sig = `${p.type}|${p.color ?? ""}`;
+      const sig = `${p.type}|${p.color ?? ""}|${p.volts ?? ""}`;
       let d = this.drawn.get(p.id);
       if (!d || d.sig !== sig) {
         if (d) this.scene.remove(d.group);
@@ -411,6 +417,10 @@ export class Bench {
   /** A clap: the hand jumps a little. */
   clap() {
     this.clapT0 = performance.now();
+  }
+
+  setRgb(id: string, r: number, g: number, b: number) {
+    this.drawn.get(id)?.rgb?.setLevels(r, g, b);
   }
 
   setBuzzer(id: string, on: boolean) {

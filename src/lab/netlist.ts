@@ -39,7 +39,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -128,9 +128,13 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const net = (key: string) => u.find(key);
   const netOf = (ref: PinRef) => net(nodeKey(c, ref));
 
-  // Sources and ground.
-  const gnd = uno ? net(`${uno.id}:GND`) : null;
+  // Batteries: a voltage between their + and − terminals (with ~1 Ω inside).
+  const batteries = c.parts.filter((p) => p.type === "battery").map((p) => ({ id: p.id, p: net(`${p.id}:+`), n: net(`${p.id}:-`), v: p.volts ?? 9 }));
+
+  // Sources and ground. With no Arduino, a battery's − is the 0 V reference.
+  const gnd = uno ? net(`${uno.id}:GND`) : batteries[0]?.n ?? null;
   const potential = new Set<string>(); // nets that could ever be a source (for static checks)
+  for (const b of batteries) potential.add(b.p);
   if (uno) {
     potential.add(net(`${uno.id}:5V`));
     potential.add(net(`${uno.id}:3V3`));
@@ -170,12 +174,20 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
 
   const leds = new Map<string, LedResult>();
   const problems: Problem[] = [];
+  // Every light-emitting diode: plain LEDs, and the three inside an RGB LED
+  // (common cathode: legs R, K, G, B). Results are keyed "rgb1:R" etc. for RGB.
+  const diodeSpecs: { id: string; part: string; a: string; k: string; color?: string; vf?: number }[] = [];
   for (const p of c.parts) {
-    if (p.type !== "led") continue;
-    const a = legNode(p.id, "A"), k = legNode(p.id, "K");
+    if (p.type === "led") diodeSpecs.push({ id: p.id, part: p.id, a: "A", k: "K", color: p.color });
+    // Inside an RGB LED the green and blue chips need about 3 V, the red about 2 V.
+    if (p.type === "rgb") for (const [leg, col, vf] of [["R", "#FF3B4E", 2.0], ["G", "#22D36F", 3.0], ["B", "#3A8DDE", 3.0]] as const) diodeSpecs.push({ id: `${p.id}:${leg}`, part: p.id, a: leg, k: "K", color: col, vf });
+  }
+  const flagged = new Set<string>();
+  for (const d of diodeSpecs) {
+    const a = legNode(d.part, d.a), k = legNode(d.part, d.k);
     if (!a || !k) {
-      leds.set(p.id, { id: p.id, level: 0, mA: 0, problem: "unplugged" });
-      problems.push({ kind: "unplugged", part: p.id });
+      leds.set(d.id, { id: d.id, level: 0, mA: 0, problem: "unplugged" });
+      if (!flagged.has(`u${d.part}`)) problems.push({ kind: "unplugged", part: d.part }), flagged.add(`u${d.part}`);
       continue;
     }
     const an = net(a), kn = net(k);
@@ -186,23 +198,22 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     let problem: LedResult["problem"] = null;
     if (rStatic !== null && rGnd !== null && rStatic + rGnd === 0 && an !== kn) {
       problem = "noResistor";
-      problems.push({ kind: "noResistor", part: p.id });
+      if (!flagged.has(`r${d.part}`)) problems.push({ kind: "noResistor", part: d.part }), flagged.add(`r${d.part}`);
     } else if (rStatic === null || rGnd === null) {
       const back = reach(kn, (n) => potential.has(n)) !== null && reach(an, isGnd) !== null;
       if (back) {
         problem = "backwards";
-        problems.push({ kind: "backwards", part: p.id });
+        if (!flagged.has(`b${d.part}`)) problems.push({ kind: "backwards", part: d.part }), flagged.add(`b${d.part}`);
       } else problem = "noPath";
     }
-    leds.set(p.id, { id: p.id, level: 0, mA: 0, problem });
+    leds.set(d.id, { id: d.id, level: 0, mA: 0, problem });
   }
 
   // ─── Live: node voltages (nodal analysis) ────────────────────────────────────
   const ledParts: Diode[] = [];
-  for (const p of c.parts) {
-    if (p.type !== "led") continue;
-    const a = legNode(p.id, "A"), k = legNode(p.id, "K");
-    if (a && k) ledParts.push({ id: p.id, a: net(a), k: net(k), vf: forwardVolts(p.color) });
+  for (const d of diodeSpecs) {
+    const a = legNode(d.part, d.a), k = legNode(d.part, d.k);
+    if (a && k) ledParts.push({ id: d.id, a: net(a), k: net(k), vf: d.vf ?? forwardVolts(d.color) });
   }
   const drivers: Driver[] = [];
   if (uno) {
@@ -265,7 +276,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       buzzerParts.push({ id: p.id, p: net(bp), n: net(bn) });
     }
   }
-  const live = uno && gnd ? analyse(gnd, drivers, res, ledParts) : null;
+  const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: 1 }));
+  const live = gnd && (uno || sources.length) ? analyse(gnd, drivers, res, ledParts, undefined, 1e-9, sources) : null;
   if (live)
     for (const d of ledParts) {
       const mA = (live.ledAmps.get(d.id) ?? 0) * 1000;
@@ -278,6 +290,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const currentOf = (id: string): number | null => {
     const led = leds.get(id);
     if (led) return led.mA;
+    if (c.parts.some((p) => p.id === id && p.type === "rgb"))
+      return Math.round(["R", "G", "B"].reduce((a, ch) => a + (leds.get(`${id}:${ch}`)?.mA ?? 0), 0) * 10) / 10;
     const r = res.find((x) => x.id === id);
     if (r && live) return Math.round(((live.v(r.a) - live.v(r.b)) / r.ohms) * 10000) / 10;
     // A wire has no resistance, so its two ends are one net. To see the current
@@ -315,6 +329,16 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     return ohms > 40e6 ? Infinity : ohms; // past the meter's top range
 
   };
+
+  // Batteries: shorted, or more than 5 V pushed into the Arduino.
+  for (const b of batteries) {
+    if (b.p === b.n) problems.push({ kind: "batShort", part: b.id });
+    if (uno && b.v > 5.5) {
+      const unoNets = ["5V", "3V3", ...Array.from({ length: 20 }, (_, i) => (i < 14 ? `D${i}` : `A${i - 14}`))];
+      const hit = unoNets.find((pin) => net(`${uno.id}:${pin}`) === b.p);
+      if (hit) problems.push({ kind: "overVolt", part: b.id, pin: hit });
+    }
+  }
 
   // Short circuits: a source joined straight to GND.
   if (uno && gnd) {
@@ -374,8 +398,9 @@ const LED_R = 8; // the LED's own resistance when it conducts
  * resistors are resistors, and an LED is a voltage drop plus a small resistance
  * while forward-biased, an open circuit otherwise (found by iterating).
  */
-function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9) {
+function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9, sources: { p: string; n: string; v: number; r: number }[] = []) {
   const nodes = new Set<string>();
+  for (const s of sources) nodes.add(s.p), nodes.add(s.n);
   for (const d of drivers) nodes.add(d.n);
   for (const r of res) nodes.add(r.a), nodes.add(r.b);
   for (const d of diodes) nodes.add(d.a), nodes.add(d.k);
@@ -407,6 +432,14 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
       I[i] += d.v / d.r;
     }
     for (const r of res) stamp(r.a, r.b, 1 / Math.max(r.ohms, 0.001));
+    // A battery as a Norton source: its inner resistance between the terminals,
+    // and a current V/r pushed from − to +.
+    for (const s of sources) {
+      stamp(s.p, s.n, 1 / s.r);
+      const ip = idx.get(s.p), iN = idx.get(s.n);
+      if (ip !== undefined) I[ip] += s.v / s.r;
+      if (iN !== undefined) I[iN] -= s.v / s.r;
+    }
     for (const d of diodes) {
       if (!on.get(d.id) || d.a === d.k) continue;
       const g = 1 / LED_R;

@@ -67,11 +67,19 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
     if (type === "led") return [["A", "+"], ["K", "−"]];
     if (type === "button") return [["1a", "1"], ["2a", "2"]];
     if (type === "buzzer") return [["P", "+"], ["N", "−"]];
+    if (type === "rgb") return [["R", "R"], ["G", "G"], ["B", "B"], ["K", "−"]];
     if (type === "pot") return [["1", "1"], ["W", "W"], ["2", "2"]];
     return [["VCC", "VCC"], ["GND", "GND"], ["OUT", "OUT"]];
   };
   for (const p of parts) {
     if (p.type === "uno") continue;
+    if (p.type === "battery") {
+      blocks.push({ id: p.id, kind: "battery", top: 0, h: 0, extra: `${p.volts ?? 9} V`, pins: [
+        { label: "+", ref: { part: p.id, pin: "+" }, x: 0, y: 0, side: "left", member: `${t.name(p.id)} +` },
+        { label: "−", ref: { part: p.id, pin: "-" }, x: 0, y: 0, side: "left", member: `${t.name(p.id)} −` },
+      ] });
+      continue;
+    }
     const ins = insertion(c, p);
     const legs = legsOf(p.type);
     blocks.push({
@@ -90,7 +98,7 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
   const netKey = (pin: Pin) => (pin.ref ? s.netOf(pin.ref) : null);
   const netName = (key: string, members: Pin[]) => {
     const ard = members.filter((m) => m.side === "right").map((m) => m.label);
-    if (ard.includes("GND")) return "GND";
+    if (ard.includes("GND") || members.some((m) => m.ref?.pin === "-" && m.side === "left" && m.label === "−" && !uno)) return "GND";
     if (ard.includes("5V")) return "5V";
     if (ard.includes("3V3")) return "3V3";
     return ard[0] ?? key;
@@ -172,6 +180,14 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<path d="M${cx} ${cy - 28}v8l8 4-16 6 16 6-16 6 16 6-8 4v8" stroke="#222" stroke-width="1.8" fill="none"/><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
     } else if (b.kind === "button") {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 10}" x2="${cx}" y2="${cy + 26}"/><circle cx="${cx}" cy="${cy - 10}" r="2.5" fill="#222"/><circle cx="${cx}" cy="${cy + 10}" r="2.5" fill="#222"/><line x1="${cx - 8}" y1="${cy - 12}" x2="${cx - 8}" y2="${cy + 12}"/><line x1="${cx - 8}" y1="${cy}" x2="${cx - 18}" y2="${cy}"/></g>`);
+    } else if (b.kind === "battery") {
+      g.push(`<g stroke="#222" stroke-width="2"><line x1="${cx - 12}" y1="${cy - 10}" x2="${cx + 12}" y2="${cy - 10}"/><line x1="${cx - 6}" y1="${cy - 3}" x2="${cx + 6}" y2="${cy - 3}" stroke-width="3.5"/><line x1="${cx - 12}" y1="${cy + 4}" x2="${cx + 12}" y2="${cy + 4}"/><line x1="${cx - 6}" y1="${cy + 11}" x2="${cx + 6}" y2="${cy + 11}" stroke-width="3.5"/><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 11}" x2="${cx}" y2="${cy + 26}"/></g><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
+    } else if (b.kind === "rgb") {
+      for (const [i, col] of ["#FF3B4E", "#22D36F", "#3A8DDE"].entries()) {
+        const x = cx - 26 + i * 22;
+        g.push(`<g stroke="#222" stroke-width="1.6" fill="none"><path d="M${x - 7} ${cy - 10}h14l-7 12z" fill="${col}"/><line x1="${x - 7}" y1="${cy + 2}" x2="${x + 7}" y2="${cy + 2}"/><line x1="${x}" y1="${cy + 2}" x2="${x}" y2="${cy + 14}"/></g>`);
+      }
+      g.push(`<line x1="${cx - 26}" y1="${cy + 14}" x2="${cx + 18}" y2="${cy + 14}" stroke="#222" stroke-width="1.6"/>`);
     } else if (b.kind === "buzzer") {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><path d="M${cx - 10} ${cy - 10}h8v20h-8z"/><path d="M${cx - 2} ${cy - 10}l12 -10v40l-12 -10" fill="#EEE"/><path d="M${cx + 15} ${cy - 6}q5 6 0 12M${cx + 19} ${cy - 10}q8 10 0 20"/></g>`);
     } else if (b.kind === "pot") {

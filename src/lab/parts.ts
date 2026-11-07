@@ -457,6 +457,106 @@ export function makeSensor(type: "ldr" | "pir" | "mic"): Sensor {
   return { group: g, setActive: (on) => { statusMat.emissiveIntensity = on ? 2.2 : 0; } };
 }
 
+// ─── RGB LED (5 mm, diffused, four legs: R, common −, G, B) ───────────────────
+
+export interface Rgb {
+  group: THREE.Group;
+  setLevels(r: number, g: number, b: number): void;
+}
+
+export function makeRgb(): Rgb {
+  const g = new THREE.Group();
+  const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
+  for (const x of [-3.81, -1.27, 1.27, 3.81]) {
+    // The legs bend in toward the 5 mm body.
+    const pts = [new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, 2.2, 0), new THREE.Vector3(x * 0.32, 3.6, 0), new THREE.Vector3(x * 0.32, 4.6, 0)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.25, 6), leg));
+  }
+  // Milky (diffused) epoxy, so the three colours blend into one.
+  const body = new THREE.MeshPhysicalMaterial({ color: "#F2F2F0", roughness: 0.35, transmission: 0, transparent: true, opacity: 0.93, clearcoat: 0.6, emissive: "#000000", emissiveIntensity: 1 });
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.0, 1, 28), body);
+  rim.position.set(0, 4.5, 0);
+  const cylb = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 5, 28), body);
+  cylb.position.set(0, 7.5, 0);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(2.5, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), body);
+  dome.position.set(0, 10, 0);
+  g.add(rim, cylb, dome);
+  shadowed(g);
+  const light = new THREE.PointLight("#ffffff", 0, 60, 2);
+  light.position.set(0, 9, 0);
+  g.add(light);
+  const glowMat = new THREE.SpriteMaterial({ map: glowTex("#ffffff"), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const glow = new THREE.Sprite(glowMat);
+  glow.position.set(0, 8.5, 0);
+  glow.visible = false;
+  glow.raycast = () => {};
+  g.add(glow);
+  return {
+    group: g,
+    setLevels(r, gr, b) {
+      const k = (v: number) => Math.min(v, 1.5);
+      const col = new THREE.Color(k(r), k(gr), k(b));
+      const sum = k(r) + k(gr) + k(b);
+      body.emissive.copy(col).multiplyScalar(1.8);
+      light.color.copy(col);
+      light.intensity = sum * 500;
+      glowMat.color.copy(col);
+      glow.visible = sum > 0.02;
+      glow.scale.setScalar(16 + Math.min(sum, 2) * 8);
+    },
+  };
+}
+
+// ─── Batteries: 9 V (PP3) and 12 V (8 × AA holder), with red and black leads ───
+
+export function makeBattery(volts: number): THREE.Group {
+  const g = new THREE.Group();
+  const leadEnd = (x: number) => new THREE.Vector3(x, 1.2, 30);
+  if (volts <= 9) {
+    // A PP3 9 V battery lying flat, terminals toward the front.
+    const wrap = canvasTex(256, 512, (c) => {
+      const gr = c.createLinearGradient(0, 0, 0, 512);
+      gr.addColorStop(0, "#1C1D20"); gr.addColorStop(0.55, "#1C1D20"); gr.addColorStop(0.56, "#E8A321"); gr.addColorStop(1, "#D18A12");
+      c.fillStyle = gr; c.fillRect(0, 0, 256, 512);
+      c.fillStyle = "#F4F4F4"; c.font = `bold 92px ${FONT}`; c.fillText("9V", 64, 200);
+      c.font = `bold 30px ${FONT}`; c.fillText("ALKALINE", 56, 250);
+    });
+    const body = new THREE.Mesh(new RoundedBoxGeometry(26.5, 17.5, 48, 3, 2), std("#ffffff", { map: wrap, roughness: 0.4, metalness: 0.15 }));
+    body.position.set(0, 8.75, -4);
+    body.rotation.x = 0;
+    g.add(body);
+    // The snap: a black clip over the two terminals, leads coming out of it.
+    box(g, 22, 6, 7, std("#151618", { roughness: 0.6 }), 0, 12, 22, 1);
+  } else {
+    // A black 8 × AA holder (12 V), the top four cells showing.
+    box(g, 32, 15, 58, std("#141517", { roughness: 0.7 }), 0, 7.5, -3, 1.5);
+    const cell = std("#2F6FB5", { roughness: 0.35, metalness: 0.2 });
+    for (let i = 0; i < 4; i++) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 50, 20), cell);
+      m.rotation.x = Math.PI / 2;
+      m.position.set(-11.4 + i * 7.6, 14.5, -3);
+      g.add(m);
+    }
+    const label = canvasTex(256, 64, (c) => {
+      c.fillStyle = "#141517"; c.fillRect(0, 0, 256, 64);
+      c.fillStyle = "#F4F4F4"; c.font = `bold 40px ${FONT}`; c.fillText("12V  8×AA", 22, 46);
+    });
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(26, 6.5), new THREE.MeshBasicMaterial({ map: label }));
+    tag.position.set(0, 7.5, 26.05);
+    g.add(tag);
+    box(g, 8, 4, 4, std("#151618"), 0, 4, 26);
+  }
+  // Red (+) and black (−) leads, ending in tinned tips you can wire to.
+  for (const [x, col] of [[-4, "#D62F3A"], [4, "#1B1C1F"]] as const) {
+    const from = new THREE.Vector3(x * 0.6, volts <= 9 ? 12 : 4, volts <= 9 ? 25 : 27);
+    const to = leadEnd(x);
+    const curve = new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(0, 1, 2)), to.clone().add(new THREE.Vector3(0, 2, -1.5)), to]);
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.65, 8), std(col, { roughness: 0.4 })));
+    cyl(g, 0.45, 2.4, std("#C8CDD2", { metalness: 0.9, roughness: 0.3 }), to.x, to.y, to.z + 0.4, 8).rotation.x = Math.PI / 2;
+  }
+  return shadowed(g);
+}
+
 // ─── Active buzzer (12 mm, + and − legs three holes apart) ─────────────────────
 
 export interface Buzzer {
