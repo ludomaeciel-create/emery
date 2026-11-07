@@ -115,6 +115,21 @@ function sensorSpot(p: Placed): THREE.Vector3 {
   return new THREE.Vector3(p.x + Math.sin(a) * local, 0, p.z + Math.cos(a) * local);
 }
 
+/** How far the ultrasonic sensor sees: the hand if it is in front, else the part's setting. */
+function sonarCm(id: string): number {
+  const p = partOf(id);
+  if (!p) return 100;
+  const base = Math.max(2, Math.min(400, p.value ?? 100));
+  if (mode.kind !== "hand" || !hand.over) return base;
+  const a = (p.rot * Math.PI) / 2;
+  const fx = Math.sin(a), fz = Math.cos(a);
+  const dx = hand.x - p.x, dz = hand.z - p.z;
+  const along = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+  // A 30° cone in front of the two "eyes".
+  if (along > 15 && side < along * 0.55 + 20) return Math.max(2, Math.min(base, Math.round(along / 10)));
+  return base;
+}
+
 /** Radius of the circle of light a lamp makes on the bench. */
 const spotRadius = (height: number, size: number) => 12.5 * size + height * 0.34;
 
@@ -695,7 +710,7 @@ function startFromCard(it: CatalogItem, e: PointerEvent) {
     return;
   }
   const t = it.type as PlacedType;
-  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined };
+  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : t === "sonar" ? 100 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined };
   setMode({ kind: "place", ghost });
   cardDrag = { x: e.clientX, y: e.clientY };
 }
@@ -1188,7 +1203,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.power", types: ["battery"] },
   { key: "lab.br.lights", types: ["led", "rgb"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
-  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp"] },
+  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar"] },
   { key: "lab.cat.motors", types: ["servo", "motor"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
@@ -1960,6 +1975,18 @@ function partBox(): HTMLElement {
     if (p.type === "npn") stat(lt("lab.collector"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (stats.childElementCount) box.append(stats);
+    if (p.type === "sonar") {
+      const d = Math.round(p.value ?? 100);
+      const dist = h("input", { type: "range", min: "2", max: "300", value: String(d), class: "lab-range wide" }) as HTMLInputElement;
+      const out = h("b", { class: "lab-mono", text: `${d} cm` });
+      dist.addEventListener("input", () => {
+        out.textContent = `${dist.value} cm`;
+        const q = circuit.parts.find((x) => x.id === p.id);
+        if (q) q.value = Number(dist.value);
+      });
+      dist.addEventListener("change", () => { dirty = true; renderTop(); });
+      box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.objectDist") }), dist, out), h("span", { class: "lab-muted small", text: lt("lab.sonar.hint") }));
+    }
     if (p.type === "tmp") {
       const t = Math.round(p.value ?? 25);
       const room = h("input", { type: "range", min: "-10", max: "60", value: String(t), class: "lab-range wide" }) as HTMLInputElement;
@@ -2579,6 +2606,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   motor: { search: "130 DC motor 3-6V with fan propeller", each: 1, note: "lab.real.note.motor" },
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
+  sonar: { search: "HC-SR04 ultrasonic sensor", each: 1.5 },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
 };
 
@@ -2621,6 +2649,7 @@ function wiringSteps(): string[] {
     if (p.type === "led") steps.push(lt("lab.real.step.led", { part: label(p.id), a: holeWords(ins.A.pin), k: holeWords(ins.K.pin) }));
     else if (p.type === "button") steps.push(lt("lab.real.step.button", { part: label(p.id), holes: [ins["1a"], ins["1b"], ins["2a"], ins["2b"]].map((r) => holeWords(r.pin)).join(", ") }));
     else if (p.type === "rgb") steps.push(lt("lab.real.step.rgb", { part: label(p.id), r: holeWords(ins.R.pin), k: holeWords(ins.K.pin), g: holeWords(ins.G.pin), b: holeWords(ins.B.pin) }));
+    else if (p.type === "sonar") steps.push(lt("lab.real.step.sonar", { part: label(p.id), vcc: holeWords(ins.VCC.pin), t: holeWords(ins.TRIG.pin), e: holeWords(ins.ECHO.pin), g: holeWords(ins.GND.pin) }));
     else if (p.type === "npn") steps.push(lt("lab.real.step.npn", { part: label(p.id), e: holeWords(ins.E.pin), b: holeWords(ins.B.pin), c: holeWords(ins.C.pin) }));
     else if (p.type === "buzzer") steps.push(lt("lab.real.step.buzzer", { part: label(p.id), p: holeWords(ins.P.pin), n: holeWords(ins.N.pin) }));
     else if (p.type === "pot") steps.push(lt("lab.real.step.pot", { part: label(p.id), a: holeWords(ins["1"].pin), w: holeWords(ins.W.pin), b: holeWords(ins["2"].pin) }));
@@ -2760,6 +2789,12 @@ async function start() {
     ui.serial.push(line);
     if (ui.serial.length > 200) ui.serial.shift();
     renderSerial();
+  };
+  chip.onPulse = (pin, us) => {
+    // An ultrasonic sensor hears its trigger (≥ 10 µs) and answers with an echo
+    // as long as the sound's trip: 58 µs per cm, after a short 0.45 ms delay.
+    if (us < 8 || !solved) return;
+    for (const s of solved.sonars) if (s.trig === pin && s.echo !== null) chip.echo(s.echo, 450, sonarCm(s.id) * 58);
   };
   chip.onTick = () => {
     drawTimeline();

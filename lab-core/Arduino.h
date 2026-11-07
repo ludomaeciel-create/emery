@@ -29,6 +29,7 @@ void analogWrite(uint8_t pin, int value);
 int analogRead(uint8_t pin);
 unsigned long millis();
 unsigned long micros();
+unsigned long pulseIn(uint8_t pin, uint8_t state, unsigned long timeout = 1000000UL);
 void delay(unsigned long ms);
 void delayMicroseconds(unsigned int us);
 long map(long x, long inMin, long inMax, long outMin, long outMax);

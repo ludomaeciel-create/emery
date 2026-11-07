@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { CatalogItem } from "./catalog";
-import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeSensor, makeServo, makeTmp, makeUno, makeWire } from "./parts";
+import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeSensor, makeServo, makeSonar, makeTmp, makeUno, makeWire } from "./parts";
 
 const W = 240, H = 168;
 const cache = new Map<string, string>();
@@ -54,6 +54,7 @@ function model(it: CatalogItem): THREE.Object3D {
     case "tmp": return makeTmp();
     case "servo": return makeServo().group;
     case "npn": return makeNpn();
+    case "sonar": return makeSonar();
     case "motor": return makeMotor().group;
     case "battery": return makeBattery(it.volts ?? 9);
     case "ldr": case "pir": case "mic": return makeSensor(it.type).group;

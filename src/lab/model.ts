@@ -12,9 +12,9 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
   return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor";
@@ -40,7 +40,7 @@ export interface Placed {
   /** Quarter turns, 0–3. */
   rot: number;
   color?: string;
-  /** A knob's position, 0 to 1 (potentiometer); the room's °C (temperature sensor). */
+  /** A knob's position, 0 to 1 (potentiometer); the room's °C (temperature sensor); cm to the object (ultrasonic). */
   value?: number;
   /** A battery's voltage (9 or 12). */
   volts?: number;
@@ -106,6 +106,8 @@ const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
   led: { A: [-1.27, 0], K: [1.27, 0] },
   // RGB LED, common cathode: red, the long common leg (−), green, blue.
   rgb: { R: [-3.81, 0], K: [-1.27, 0], G: [1.27, 0], B: [3.81, 0] },
+  // HC-SR04 ultrasonic sensor: VCC, Trig, Echo, GND in a row.
+  sonar: { VCC: [-3.81, 0], TRIG: [-1.27, 0], ECHO: [1.27, 0], GND: [3.81, 0] },
   // NPN transistor (2N2222, TO-92), flat side toward you: E, B, C.
   npn: { E: [-2.54, 0], B: [0, 0], C: [2.54, 0] },
   // TMP36 temperature sensor, flat side toward you: +Vs, Vout, GND.
@@ -132,6 +134,7 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   tmp: [6, 6],
   servo: [24, 34],
   npn: [6, 6],
+  sonar: [45, 12],
   motor: [26, 34],
   pot: [10, 12],
 };

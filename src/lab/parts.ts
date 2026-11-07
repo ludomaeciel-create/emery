@@ -712,6 +712,41 @@ export function makeMotor(): Motor {
   };
 }
 
+// ─── HC-SR04 ultrasonic sensor: blue board standing up, two silver "eyes" ────
+
+export function makeSonar(): THREE.Group {
+  const g = new THREE.Group();
+  const pinMat = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+  for (const x of [-3.81, -1.27, 1.27, 3.81]) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.64, 9, 0.64), pinMat);
+    pin.position.set(x, 2.5, 0);
+    g.add(pin);
+  }
+  box(g, 10.2, 2.5, 2.5, std("#141619"), 0, 5.6, 0);
+  // The board stands upright, facing +z (the eyes look toward you).
+  const board = canvasTex(512, 256, (c) => {
+    c.fillStyle = "#1D5FA8"; c.fillRect(0, 0, 512, 256);
+    c.fillStyle = "#EAF2FF"; c.font = `bold 30px ${FONT}`; c.textAlign = "center";
+    c.fillText("HC-SR04", 256, 140);
+    c.font = `bold 20px ${FONT}`; c.fillText("Vcc   Trig   Echo   Gnd", 256, 236);
+  });
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(45, 20, 1.6), [std("#1D5FA8"), std("#1D5FA8"), std("#1D5FA8"), std("#1D5FA8"), std("#ffffff", { map: board, roughness: 0.5 }), std("#1D5FA8")]);
+  pcb.position.set(0, 17, -0.8);
+  g.add(pcb);
+  const can = std("#C9CED4", { metalness: 0.85, roughness: 0.3 });
+  const mesh = std("#2B2E33", { roughness: 0.95 });
+  for (const x of [-13, 13]) {
+    const eye = new THREE.Mesh(new THREE.CylinderGeometry(8, 8, 12, 32, 1, true), can);
+    eye.rotation.x = Math.PI / 2;
+    eye.position.set(x, 18, 6);
+    const net = new THREE.Mesh(new THREE.CircleGeometry(7.6, 32), mesh);
+    net.position.set(x, 18, 11.9);
+    g.add(eye, net);
+  }
+  box(g, 5, 4, 3, std("#C8CDD2", { metalness: 0.8 }), 0, 25, 0.8); // crystal
+  return shadowed(g);
+}
+
 // ─── Active buzzer (12 mm, + and − legs three holes apart) ─────────────────────
 
 export interface Buzzer {

@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import sonarHex from "./projects/distance_alarm.hex?raw";
+import sonarIno from "./projects/distance_alarm.ino?raw";
 import fanHex from "./projects/motor_fan.hex?raw";
 import fanIno from "./projects/motor_fan.ino?raw";
 import servoHex from "./projects/knob_servo.hex?raw";
@@ -39,6 +41,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  distance_alarm: { id: "distance_alarm", file: "distance_alarm.ino", hex: sonarHex, ino: sonarIno, pins: [9, 8] },
   motor_fan: { id: "motor_fan", file: "motor_fan.ino", hex: fanHex, ino: fanIno, pins: [3] },
   knob_servo: { id: "knob_servo", file: "knob_servo.ino", hex: servoHex, ino: servoIno, pins: [] },
   thermometer: { id: "thermometer", file: "thermometer.ino", hex: thermoHex, ino: thermoIno, pins: [13] },
@@ -322,6 +325,33 @@ READY.push({
   },
 });
 READY[READY.length - 1].steps[0].add.push("bnl");
+
+// Distance alarm: HC-SR04 in c4–c7 (VCC, Trig, Echo, GND) facing you; buzzer
+// in e20/e23 on pin 8.
+READY.push({
+  id: "distance_alarm",
+  level: "intermediate",
+  program: "distance_alarm",
+  steps: [
+    { add: ["uno", "bb", "gnd"], focus: "uno" },
+    { add: ["sonar", "w5v", "wsg"], focus: "sonar" },
+    { add: ["wt", "we"], focus: "sonar" },
+    { add: ["bz", "wb", "wbn"], focus: "bz" },
+  ],
+  circuit: {
+    program: "distance_alarm",
+    parts: [UNO, BB, { id: "sonar", type: "sonar", x: hole("c5").x + 1.27, z: hole("c5").z, rot: 0, value: 100 }, { id: "bz", type: "buzzer", x: hole("e20").x + 3.81, z: hole("e20").z, rot: 0 }],
+    links: [
+      wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("w5v", ["uno", "5V"], ["bb", "a4"], "#E2464F"),
+      wire("wsg", ["bb", "a7"], ["bb", "tn7"], "#2B2F35"),
+      wire("wt", ["uno", "D9"], ["bb", "a5"], "#F2C230"),
+      wire("we", ["uno", "D10"], ["bb", "a6"], "#3A8DDE"),
+      wire("wb", ["uno", "D8"], ["bb", "a20"], "#F08A24"),
+      wire("wbn", ["bb", "a23"], ["bb", "tn23"], "#2B2F35"),
+    ],
+  },
+});
 
 /** The circuit as it stands after `step` steps (0 = empty mat). */
 export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circuit {

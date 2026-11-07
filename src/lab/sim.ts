@@ -52,6 +52,15 @@ export class Uno {
     return this.pulseAt[pin] >= 0 && this.time - this.pulseAt[pin] < 0.05;
   }
 
+  /** Drive `pin` HIGH for `widthUs`, starting `afterUs` from now (an ultrasonic echo). */
+  echo(pin: number, afterUs: number, widthUs: number) {
+    const cyc = (us: number) => Math.max(1, Math.round((us * CLOCK) / 1e6));
+    this.cpu.addClockEvent(() => {
+      this.setInput(pin, true);
+      this.cpu.addClockEvent(() => this.setInput(pin, false), cyc(widthUs));
+    }, cyc(afterUs));
+  }
+
   /** Length of the last short HIGH pulse on `pin`, in µs (0 if none lately). */
   pulseUs(pin: number) {
     return this.isPulsing(pin) ? this.pulse[pin] : 0;
@@ -123,6 +132,7 @@ export class Uno {
           if (high !== this.levels[pin]) {
             this.levels[pin] = high;
             const t = this.time;
+            const wasPulsing = this.isPulsing(pin);
             // Short HIGH pulses (servo signals, ultrasonic triggers) are measured
             // here instead of being reported one by one.
             if (high) this.rise[pin] = t;
@@ -131,7 +141,7 @@ export class Uno {
               this.pulseAt[pin] = t;
               this.onPulse(pin, this.pulse[pin]);
             }
-            if (!this.isPulsing(pin)) this.onPin({ pin, high: !!high, t });
+            if (!wasPulsing) this.onPin({ pin, high: !!high, t });
           }
         }
       });

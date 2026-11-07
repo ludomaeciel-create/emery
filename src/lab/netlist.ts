@@ -59,6 +59,8 @@ export interface Solved {
   buzzers: Set<string>;
   /** Current through each DC motor, mA. */
   motors: Map<string, number>;
+  /** Powered ultrasonic sensors and the Arduino pins on their TRIG and ECHO. */
+  sonars: { id: string; trig: number | null; echo: number | null }[];
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -396,6 +398,32 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   }
 
   // Inputs: what each input pin reads.
+  // Ultrasonic sensors: powered ones answer the code's trigger pulses with an
+  // echo pulse (the simulator times it), so their ECHO pin is left alone here.
+  const sonars: { id: string; trig: string; echo: string }[] = [];
+  const echoNets = new Set<string>();
+  for (const p of c.parts) {
+    if (p.type !== "sonar") continue;
+    const vcc = legNode(p.id, "VCC"), g = legNode(p.id, "GND"), tr = legNode(p.id, "TRIG"), ec = legNode(p.id, "ECHO");
+    if (!vcc || !g || !tr || !ec) {
+      problems.push({ kind: "unplugged", part: p.id });
+      continue;
+    }
+    if (!uno || net(vcc) !== net(`${uno.id}:5V`) || net(g) !== gnd) {
+      problems.push({ kind: "unpowered", part: p.id });
+      continue;
+    }
+    sonars.push({ id: p.id, trig: net(tr), echo: net(ec) });
+    echoNets.add(net(ec));
+  }
+  /** Arduino pin number on a net, or null. */
+  const pinOnNet = (n: string): number | null => {
+    if (!uno) return null;
+    for (let i = 0; i < 20; i++) if (net(`${uno.id}:${i < 14 ? `D${i}` : `A${i - 14}`}`) === n) return i;
+    return null;
+  };
+  const sonarPins = sonars.map((s) => ({ id: s.id, trig: pinOnNet(s.trig), echo: pinOnNet(s.echo) }));
+
   const inputs = new Map<number, boolean>();
   const analog = new Map<number, number>();
   if (uno && live) for (let ch = 0; ch < 6; ch++) analog.set(ch, Math.max(0, Math.min(5, live.v(net(`${uno.id}:A${ch}`)))));
@@ -405,11 +433,12 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       if (mode !== "in" && mode !== "in-pullup") continue;
       const name = pin < 14 ? `D${pin}` : `A${pin - 14}`;
       const n = net(`${uno.id}:${name}`);
+      if (echoNets.has(n)) continue;
       inputs.set(pin, live ? live.v(n) > 2.5 : mode === "in-pullup");
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, sonars: sonarPins, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

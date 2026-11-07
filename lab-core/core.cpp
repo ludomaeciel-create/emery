@@ -5,6 +5,7 @@
 
 static volatile unsigned long ms_count = 0;
 static volatile uint8_t ms_frac = 0;
+static volatile unsigned long ovf_count = 0;
 
 // Timer0, prescaler 64: one overflow every 1.024 ms at 16 MHz (like the Uno).
 ISR(TIMER0_OVF_vect) {
@@ -14,6 +15,7 @@ ISR(TIMER0_OVF_vect) {
   if (f >= 125) { f -= 125; m += 1; }
   ms_frac = f;
   ms_count = m;
+  ovf_count++;
 }
 
 unsigned long millis() {
@@ -23,12 +25,24 @@ unsigned long millis() {
   return m;
 }
 
+// Microseconds: timer0 overflows × 256 ticks + the current tick, 4 µs each.
 unsigned long micros() {
   uint8_t s = SREG; cli();
-  unsigned long m = ms_count;
+  unsigned long m = ovf_count;
   uint8_t t = TCNT0;
+  if ((TIFR0 & (1 << TOV0)) && t < 255) m++; // an overflow is waiting to be counted
   SREG = s;
-  return m * 1000UL + t * 4UL;
+  return ((m << 8) + t) * 4UL;
+}
+
+// How long `pin` stays at `state`, in µs; 0 if nothing comes within `timeout` µs.
+unsigned long pulseIn(uint8_t pin, uint8_t state, unsigned long timeout) {
+  unsigned long start = micros();
+  while (digitalRead(pin) == state) if (micros() - start > timeout) return 0;
+  while (digitalRead(pin) != state) if (micros() - start > timeout) return 0;
+  unsigned long rise = micros();
+  while (digitalRead(pin) == state) if (micros() - start > timeout) return 0;
+  return micros() - rise;
 }
 
 void delay(unsigned long ms) {
