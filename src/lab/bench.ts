@@ -247,6 +247,14 @@ export class Bench {
   }
 
   /** Bring the scene in line with the model. New parts drop in if `animate`. */
+  private hidden = new Set<string>();
+
+  /** Parts hidden from the bench (the Browser's eye buttons). */
+  setHidden(ids: Set<string>) {
+    this.hidden = new Set(ids);
+    for (const [id, d] of this.drawn) d.group.visible = !this.hidden.has(id);
+  }
+
   sync(c: Circuit, animate: boolean) {
     const seen = new Set<string>();
     for (const p of c.parts) {
@@ -288,6 +296,7 @@ export class Bench {
       this.drawn.delete(id);
       if (this.highlightId === id) this.select(null);
     }
+    for (const [id, d] of this.drawn) d.group.visible = !this.hidden.has(id);
     if (this.highlightId) this.select(this.highlightId);
   }
 
@@ -496,7 +505,7 @@ export class Bench {
 
   /** The part under the pointer, if any. */
   pick(e: { clientX: number; clientY: number }): string | null {
-    const hits = this.ray(e).intersectObjects([...this.drawn.values()].map((d) => d.group), true);
+    const hits = this.ray(e).intersectObjects([...this.drawn.values()].filter((d) => d.group.visible).map((d) => d.group), true);
     for (const h of hits) {
       let o: THREE.Object3D | null = h.object;
       while (o && !o.userData.id) o = o.parent;

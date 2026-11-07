@@ -186,6 +186,7 @@ function putLampDown() {
 function renderHandBar() {
   const el = $("#handbar");
   if (!el) return;
+  queueMicrotask(placeBrowser);
   clear(el);
   el.style.display = mode.kind === "hand" ? "" : "none";
   if (mode.kind !== "hand") {
@@ -270,10 +271,13 @@ function setCircuit(c: Circuit, animate: boolean) {
 }
 
 function refresh(animate: boolean) {
+  for (const id of [...browser.hidden]) if (!partOf(id) && !linkOf(id)) browser.hidden.delete(id);
+  bench.setHidden(browser.hidden);
   bench.sync(circuit, animate);
   if (selected && !circuit.parts.some((p) => p.id === selected) && !circuit.links.some((l) => l.id === selected)) selected = null;
   bench.select(selected);
   resolve();
+  renderBrowser();
   renderTop();
   renderMission();
   renderStatus();
@@ -398,6 +402,7 @@ function skeleton() {
           h("div", { class: "lab-notes", id: "notes" }),
           h("div", { class: "lab-meter", id: "meter" }),
           h("div", { class: "lab-handbar", id: "handbar" }),
+          h("div", { class: "lab-browser", id: "browser" }),
           h("div", { class: "lab-compass", id: "compass" }),
           h("div", { class: "lab-help", id: "help" }),
           h("div", { class: "lab-toast", id: "toast" }),
@@ -439,6 +444,7 @@ function renderAll() {
   renderStatus();
   renderMeter();
   renderHandBar();
+  renderBrowser();
 }
 
 // ─── Top bar ────────────────────────────────────────────────────────────────────
@@ -849,6 +855,7 @@ function onKey(e: KeyboardEvent) {
     saveDialog();
   } else if (e.ctrlKey || e.metaKey || e.altKey) return;
   else if (e.key === "w" || e.key === "W") setMode({ kind: "link", type: "wire", start: null });
+  else if (e.key === "b" || e.key === "B") { browser.open = !browser.open; renderBrowser(); }
   else if (e.key === "j" || e.key === "J") setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" });
   else if (e.key === "g" || e.key === "G") setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" });
   else if (e.key === "n" || e.key === "N") setMode({ kind: "note" });
@@ -868,6 +875,7 @@ function onKey(e: KeyboardEvent) {
 function select(id: string | null) {
   selected = id;
   bench.select(id);
+  renderBrowser();
   emeryText = "";
   renderRight();
   renderRibbon();
@@ -1031,6 +1039,101 @@ function fullScreen() {
   } else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   renderRibbon();
   setTimeout(() => bench.fit(), 120);
+}
+
+// ─── Browser: every part on the bench, grouped, with counts ─────────────────────
+
+const browser = { open: false, hidden: new Set<string>(), closed: new Set<string>() };
+
+const GROUPS: { key: LabKey; types: string[] }[] = [
+  { key: "lab.br.boards", types: ["uno", "breadboard"] },
+  { key: "lab.br.lights", types: ["led"] },
+  { key: "lab.br.inputs", types: ["button"] },
+  { key: "lab.br.sensors", types: ["ldr", "pir", "mic"] },
+  { key: "lab.br.resistors", types: ["resistor"] },
+  { key: "lab.br.wires", types: ["wire"] },
+];
+
+/** Where an item is plugged, in a few characters: "e13 → e14", "D13 → c13". */
+function whereShort(id: string): string {
+  const p = partOf(id);
+  if (p) {
+    if (!pluggable(p.type)) return "";
+    const ins = insertion(circuit, p);
+    if (!ins) return lt("lab.br.loose");
+    return Object.values(ins).map((r) => r.pin).join(" · ");
+  }
+  const l = linkOf(id);
+  return l ? `${l.a.pin} → ${l.b.pin}` : "";
+}
+
+function placeBrowser() {
+  const el = document.getElementById("browser");
+  const hb = document.getElementById("handbar");
+  if (!el) return;
+  el.style.top = hb && hb.style.display !== "none" && hb.offsetHeight ? `${hb.offsetHeight + 24}px` : "14px";
+}
+
+function renderBrowser() {
+  const el = $("#browser");
+  if (!el) return;
+  clear(el);
+  const items = [
+    ...circuit.parts.map((p) => ({ id: p.id, type: p.type as string })),
+    ...circuit.links.map((l) => ({ id: l.id, type: l.type as string })),
+  ];
+  const chev = (open: boolean) => icon(`<path d="${open ? "M5 7l4 4 4-4" : "M7 5l4 4-4 4"}" stroke="currentColor" stroke-width="1.6" fill="none"/>`, 12);
+  el.append(h("button", { class: "lab-br-head", "aria-expanded": String(browser.open), onclick: () => { browser.open = !browser.open; renderBrowser(); } },
+    icon(`<path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6"/>`, 16),
+    h("b", { text: lt("lab.br.title") }),
+    h("span", { class: "lab-br-count", text: lt("lab.br.items", { n: items.length }) }),
+    chev(browser.open)));
+  placeBrowser();
+  if (!browser.open) return;
+  const list = h("div", { class: "lab-br-list" });
+  if (!items.length) list.append(h("p", { class: "lab-muted small", text: lt("lab.br.empty") }));
+  const eye = (on: boolean) => icon(on
+    ? `<path d="M1.5 9s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5z" stroke="currentColor" stroke-width="1.4" fill="none"/><circle cx="9" cy="9" r="2.2" fill="currentColor"/>`
+    : `<path d="M1.5 9s2.8-5 7.5-5 7.5 5 7.5 5-2.8 5-7.5 5-7.5-5-7.5-5z M3 15L15 3" stroke="currentColor" stroke-width="1.4" fill="none"/>`, 15);
+  const setHidden = (ids: string[], hide: boolean) => {
+    for (const id of ids) hide ? browser.hidden.add(id) : browser.hidden.delete(id);
+    bench.setHidden(browser.hidden);
+    renderBrowser();
+  };
+  for (const g of GROUPS) {
+    const mine = items.filter((it) => g.types.includes(it.type));
+    if (!mine.length) continue;
+    const open = !browser.closed.has(g.key);
+    const allHidden = mine.every((it) => browser.hidden.has(it.id));
+    list.append(h("div", { class: "lab-br-group" },
+      h("button", { class: "lab-br-gname", onclick: () => { open ? browser.closed.add(g.key) : browser.closed.delete(g.key); renderBrowser(); } }, chev(open), h("span", { text: lt(g.key) })),
+      h("span", { class: "lab-br-n", text: String(mine.length) }),
+      h("button", { class: "lab-br-eye", title: lt(allHidden ? "lab.br.show" : "lab.br.hide"), onclick: () => setHidden(mine.map((m) => m.id), !allHidden) }, eye(!allHidden))));
+    if (!open) continue;
+    // Number repeated names: LED 1, LED 2…
+    const seen = new Map<string, number>();
+    const totals = new Map<string, number>();
+    for (const it of mine) totals.set(label(it.id), (totals.get(label(it.id)) ?? 0) + 1);
+    for (const it of mine) {
+      const name = label(it.id);
+      const n = (seen.get(name) ?? 0) + 1;
+      seen.set(name, n);
+      const hidden = browser.hidden.has(it.id);
+      const prob = solved?.problems.some((pr) => pr.part === it.id);
+      const p = partOf(it.id);
+      list.append(h("div", { class: `lab-br-item${selected === it.id ? " on" : ""}${hidden ? " hidden" : ""}` },
+        h("button", { class: "lab-br-eye", title: lt(hidden ? "lab.br.show" : "lab.br.hide"), onclick: () => setHidden([it.id], !hidden) }, eye(!hidden)),
+        h("button", { class: "lab-br-name", title: lt("lab.br.goto"), onclick: () => { if (hidden) setHidden([it.id], false); select(it.id); bench.focus(it.id); } },
+          p?.type === "led" ? h("i", { class: "lab-br-dot", style: `background:${p.color ?? "#FF3B4E"}` }) : linkOf(it.id)?.type === "wire" ? h("i", { class: "lab-br-dot wire", style: `background:${linkOf(it.id)!.color ?? "#E2464F"}` }) : null,
+          h("span", { text: (totals.get(name) ?? 0) > 1 ? `${name} #${n}` : name }),
+          prob ? h("i", { class: "lab-br-warn", text: "!", title: lt("lab.br.problem") }) : null),
+        h("span", { class: "lab-br-where", text: whereShort(it.id) })));
+    }
+  }
+  el.append(list);
+  if (items.length) el.append(h("div", { class: "lab-br-foot" },
+    h("span", { class: "lab-muted small", text: lt("lab.br.need", { n: items.length }) }),
+    h("button", { class: "lab-chip", text: lt("lab.real.tab.shop"), onclick: () => buildForReal("shop") })));
 }
 
 // ─── Multimeter ─────────────────────────────────────────────────────────────────
@@ -1460,7 +1563,7 @@ function pcbDialog() {
 const SHORTCUTS: [string, LabKey][] = [
   ["Esc", "lab.tool.pick"], ["W", "lab.tool.wire"], ["R", "lab.tool.turn"], ["Ctrl+D", "lab.tool.copy"], ["Del", "lab.tool.delete"],
   ["Ctrl+Z", "lab.tool.undo"], ["Ctrl+Y", "lab.tool.redo"], ["N", "lab.tool.note"], ["J", "lab.tool.meter"], ["G", "lab.tool.hand"],
-  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"],
+  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"], ["B", "lab.br.title"],
   ["Space", "lab.run"], ["Ctrl+S", "lab.save"], ["?", "lab.tool.keys"],
 ];
 
@@ -1972,6 +2075,7 @@ function toggleMoreMenu() {
       item("lab.tool.pcb", pcbDialog, "P"),
       item("lab.tool.charts", chartsDialog, "K"),
       head("lab.more.view"),
+      toggle("lab.br.title", browser.open, () => { browser.open = !browser.open; renderBrowser(); }),
       toggle("lab.more.partsPanel", !document.body.classList.contains("fold-left"), panel("fold-left")),
       toggle("lab.more.infoPanel", !document.body.classList.contains("fold-right"), panel("fold-right")),
       toggle("lab.more.codePanel", ui.codeOpen, () => { ui.codeOpen = !ui.codeOpen; renderCode(); }),
