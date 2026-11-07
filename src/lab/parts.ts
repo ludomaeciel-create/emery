@@ -313,8 +313,14 @@ function glowTex(color: string) {
 /** A 5 mm LED standing on its legs: anode (long leg) at x −1.27, cathode at +1.27. */
 export function makeLed(color: string): Led {
   const g = new THREE.Group();
-  const body = std(color, { transparent: true, opacity: 0.92, roughness: 0.15, emissive: color, emissiveIntensity: 0 });
+  const body = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.9, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.05, ior: 1.5, emissive: color, emissiveIntensity: 0 });
   const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
+  // The die and its little frame inside the clear epoxy.
+  const die = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.2, 0.5), std("#9AA0A6", { metalness: 0.8, roughness: 0.35 }));
+  die.position.set(0.5, 6.4, 0);
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 2.6, 0.5), std("#9AA0A6", { metalness: 0.8, roughness: 0.35 }));
+  post.position.set(-0.9, 6.2, 0);
+  g.add(die, post);
   for (const x of [-1.27, 1.27]) {
     const l = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 4), leg);
     l.position.set(x, 2, 0);
@@ -451,6 +457,93 @@ export function makeSensor(type: "ldr" | "pir" | "mic"): Sensor {
   return { group: g, setActive: (on) => { statusMat.emissiveIntensity = on ? 2.2 : 0; } };
 }
 
+// ─── Active buzzer (12 mm, + and − legs three holes apart) ─────────────────────
+
+export interface Buzzer {
+  group: THREE.Group;
+  setOn(on: boolean): void;
+}
+
+export function makeBuzzer(): Buzzer {
+  const g = new THREE.Group();
+  const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
+  for (const x of [-3.81, 3.81]) cyl(g, 0.3, 4, leg, x, 2, 0, 8);
+  const shell = std("#151618", { roughness: 0.55 });
+  const body = cyl(g, 6, 8.5, shell, 0, 4 + 4.25, 0, 40);
+  body.castShadow = true;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(5.9, 0.25, 8, 40), std("#26282B", { roughness: 0.4 }));
+  ring.rotation.x = Math.PI / 2;
+  ring.position.set(0, 12.5, 0);
+  g.add(ring);
+  // Top: the sound hole and a white "+" printed by the + leg.
+  const top = canvasTex(128, 128, (c) => {
+    c.fillStyle = "#1C1D20"; c.fillRect(0, 0, 128, 128);
+    c.fillStyle = "#050506"; c.beginPath(); c.arc(64, 64, 11, 0, 7); c.fill();
+    c.fillStyle = "#E8E8E8"; c.fillRect(18, 60, 18, 6); c.fillRect(24, 54, 6, 18);
+  });
+  const cap = new THREE.Mesh(new THREE.CircleGeometry(5.95, 40), std("#ffffff", { map: top, roughness: 0.5 }));
+  cap.rotation.x = -Math.PI / 2;
+  cap.position.set(0, 12.51, 0);
+  g.add(cap);
+  // A sound ring that pulses while it buzzes.
+  const waveMat = new THREE.MeshBasicMaterial({ color: "#FFD36B", transparent: true, opacity: 0, depthWrite: false });
+  const wave = new THREE.Mesh(new THREE.RingGeometry(7, 7.8, 40), waveMat);
+  wave.rotation.x = -Math.PI / 2;
+  wave.position.set(0, 12.6, 0);
+  wave.raycast = () => {};
+  g.add(wave);
+  shadowed(g);
+  let on = false;
+  const tick = () => {
+    if (!on) return;
+    const k = (performance.now() / 500) % 1;
+    wave.scale.setScalar(1 + k * 0.9);
+    waveMat.opacity = 0.7 * (1 - k);
+    requestAnimationFrame(tick);
+  };
+  return {
+    group: g,
+    setOn(v) {
+      if (v === on) return;
+      on = v;
+      waveMat.opacity = 0;
+      if (on) requestAnimationFrame(tick);
+    },
+  };
+}
+
+// ─── Potentiometer (10 kΩ, three legs in a row, a knob on top) ────────────────
+
+export interface Pot {
+  group: THREE.Group;
+  setValue(v: number): void;
+}
+
+export function makePot(): Pot {
+  const g = new THREE.Group();
+  const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
+  for (const x of [-2.54, 0, 2.54]) box(g, 0.8, 4, 0.4, leg, x, 2, 0);
+  // Blue body with a metal shaft and a ribbed black knob.
+  box(g, 9.6, 5, 9.6, std("#2457B5", { roughness: 0.45 }), 0, 6.5, 2.5, 0.6);
+  cyl(g, 3.2, 1.2, std("#C8CDD2", { metalness: 0.9, roughness: 0.3 }), 0, 9.6, 2.5, 28);
+  const knob = new THREE.Group();
+  knob.position.set(0, 10.2, 2.5);
+  const ribs = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.6, 6, 18), std("#1B1C1F", { roughness: 0.6, flatShading: true }));
+  ribs.position.y = 3;
+  const mark = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 2.6), std("#F4F4F4", { roughness: 0.4 }));
+  mark.position.set(0, 6.05, -1.6);
+  knob.add(ribs, mark);
+  g.add(knob);
+  shadowed(g);
+  return {
+    group: g,
+    // 0 → turned fully left (−135°), 1 → fully right (+135°).
+    setValue(v) {
+      knob.rotation.y = -(v - 0.5) * (Math.PI * 1.5);
+    },
+  };
+}
+
 // ─── The Hand tool: a hand, and a flashlight ───────────────────────────────────
 
 /** A friendly flat hand, palm down, fingers pointing away (−z). About 18 cm long. */
@@ -510,7 +603,15 @@ export function makeFlashlight(): Flashlight {
 
 // ─── Resistor (bands for 220 Ω: red red brown, gold) ───────────────────────────
 
-export function makeResistor(a: THREE.Vector3, b: THREE.Vector3): THREE.Group {
+/** Colour bands of a resistor value: digit, digit, multiplier, gold (5 %). */
+export function resistorBands(ohms: number): string[] {
+  const COL = ["#1A1A1A", "#6B3E1E", "#D12F2F", "#E8731A", "#F2C230", "#2E9E4A", "#2F6FD1", "#7B3FB3", "#8A8F96", "#F4F4F4"];
+  const e = Math.max(0, Math.floor(Math.log10(Math.max(ohms, 10))) - 1);
+  const two = Math.round(ohms / 10 ** e);
+  return [COL[Math.floor(two / 10) % 10], COL[two % 10], COL[Math.min(e, 9)], "#C9A227"];
+}
+
+export function makeResistor(a: THREE.Vector3, b: THREE.Vector3, ohms = 220): THREE.Group {
   const g = new THREE.Group();
   const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
   const y = a.y;
@@ -520,11 +621,26 @@ export function makeResistor(a: THREE.Vector3, b: THREE.Vector3): THREE.Group {
   g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.28, 8), leg));
   const dir = b.clone().sub(a);
   dir.y = 0;
-  const bodyTex = canvasTex(256, 64, (c) => {
-    c.fillStyle = "#D8C39A"; c.fillRect(0, 0, 256, 64);
-    for (const [col, x] of [["#B5462E", 60], ["#B5462E", 96], ["#6B3E1E", 132], ["#C9A227", 196]] as const) { c.fillStyle = col; c.fillRect(x, 0, 18, 64); }
+  const bands = resistorBands(ohms);
+  // The capsule's texture runs along its length (top of the canvas = one end),
+  // so the bands are rows: digit, digit, multiplier, then a gap and gold.
+  const bodyTex = canvasTex(64, 256, (c) => {
+    const gr = c.createLinearGradient(0, 0, 0, 256);
+    gr.addColorStop(0, "#D2B98C"); gr.addColorStop(0.5, "#DCC69C"); gr.addColorStop(1, "#D2B98C");
+    c.fillStyle = gr; c.fillRect(0, 0, 64, 256);
+    [0.16, 0.32, 0.48, 0.8].forEach((f, i) => { c.fillStyle = bands[i]; c.fillRect(0, f * 256 - 13, 64, 26); });
   });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(1.25, 5.2, 8, 20), std("#ffffff", { map: bodyTex, roughness: 0.5 }));
+  // A carbon-film body: a banded cylinder between two rounded, slightly fatter ends.
+  const body = new THREE.Group();
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 4.4, 24, 1, true), std("#ffffff", { map: bodyTex, roughness: 0.55 }));
+  body.add(tube);
+  const endMat = std("#D2B98C", { roughness: 0.55 });
+  for (const s of [-1, 1]) {
+    const end = new THREE.Mesh(new THREE.SphereGeometry(1.32, 24, 12), endMat);
+    end.scale.set(1, 1.05, 1);
+    end.position.y = s * 2.35;
+    body.add(end);
+  }
   body.position.copy(mid);
   body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
   g.add(body);

@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBreadboard, makeButton, makeDesk, makeFlashlight, makeHand, makeLed, makeResistor, makeSensor, makeUno, makeWire, type Button, type Led, type Sensor, type Uno } from "./parts";
+import { arch, hop, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makePot, makeResistor, makeSensor, makeUno, makeWire, type Button, type Buzzer, type Led, type Pot, type Sensor, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -27,6 +27,8 @@ interface Drawn {
   button?: Button;
   uno?: Uno;
   sensor?: Sensor;
+  buzzer?: Buzzer;
+  pot?: Pot;
 }
 
 export class Bench {
@@ -257,6 +259,15 @@ export class Bench {
       const sensor = makeSensor(p.type);
       return { sig: "", group: sensor.group, sensor };
     }
+    if (p.type === "buzzer") {
+      const buzzer = makeBuzzer();
+      return { sig: "", group: buzzer.group, buzzer };
+    }
+    if (p.type === "pot") {
+      const pot = makePot();
+      pot.setValue(p.value ?? 0.5);
+      return { sig: "", group: pot.group, pot };
+    }
     const button = makeButton();
     void c;
     return { sig: "", group: button.group, button };
@@ -296,17 +307,18 @@ export class Bench {
       if (!this.drops.has(p.id)) d.group.position.set(p.x, y, p.z);
       else d.group.position.x = p.x, d.group.position.z = p.z;
       d.group.rotation.y = (p.rot * Math.PI) / 2;
+      d.pot?.setValue(p.value ?? 0.5);
     }
     for (const l of c.links) {
       seen.add(l.id);
       const pts = this.linkPoints(c, l);
       if (!pts) continue;
       const [a, b] = pts;
-      const sig = `${l.type}|${l.color}|${a.toArray().map((v) => v.toFixed(2))}|${b.toArray().map((v) => v.toFixed(2))}`;
+      const sig = `${l.type}|${l.color}|${l.ohms ?? ""}|${a.toArray().map((v) => v.toFixed(2))}|${b.toArray().map((v) => v.toFixed(2))}`;
       const d = this.drawn.get(l.id);
       if (d && d.sig === sig) continue;
       if (d) this.scene.remove(d.group);
-      const group = l.type === "resistor" ? makeResistor(a, b) : makeWire(route(a, b), l.color ?? "#E2464F");
+      const group = l.type === "resistor" ? makeResistor(a, b, l.ohms ?? 220) : makeWire(route(a, b), l.color ?? "#E2464F");
       group.userData.id = l.id;
       this.drawn.set(l.id, { sig, group });
       this.scene.add(group);
@@ -399,6 +411,10 @@ export class Bench {
   /** A clap: the hand jumps a little. */
   clap() {
     this.clapT0 = performance.now();
+  }
+
+  setBuzzer(id: string, on: boolean) {
+    this.drawn.get(id)?.buzzer?.setOn(on);
   }
 
   setSensor(id: string, on: boolean) {

@@ -12,9 +12,9 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
   return t !== "uno" && t !== "breadboard";
@@ -29,6 +29,8 @@ export interface Placed {
   /** Quarter turns, 0–3. */
   rot: number;
   color?: string;
+  /** A knob's position, 0 to 1 (potentiometer). */
+  value?: number;
 }
 
 export interface PinRef {
@@ -89,6 +91,10 @@ const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
   pir: MODULE,
   mic: MODULE,
   led: { A: [-1.27, 0], K: [1.27, 0] },
+  // Active buzzer: + and − legs 7.6 mm apart (three holes).
+  buzzer: { P: [-3.81, 0], N: [3.81, 0] },
+  // Potentiometer: end 1, wiper W in the middle, end 2.
+  pot: { "1": [-2.54, 0], W: [0, 0], "2": [2.54, 0] },
   button: { "1a": [-3.81, -3.2], "1b": [-3.81, 3.2], "2a": [3.81, -3.2], "2b": [3.81, 3.2] },
 };
 
@@ -101,6 +107,8 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   ldr: [12, 12],
   pir: [24, 24],
   mic: [14, 14],
+  buzzer: [12, 12],
+  pot: [10, 12],
 };
 
 export function legNames(type: PlacedType): string[] {

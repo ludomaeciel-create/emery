@@ -1,0 +1,99 @@
+// Part pictures for the shelf, rendered from the very same 3D models the bench
+// uses, so the card looks exactly like the part you get. One small renderer,
+// drawn once per part and kept as a PNG.
+
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { CatalogItem } from "./catalog";
+import { makeBreadboard, makeButton, makeBuzzer, makeLed, makePot, makeResistor, makeSensor, makeUno, makeWire } from "./parts";
+
+const W = 240, H = 168;
+const cache = new Map<string, string>();
+let renderer: THREE.WebGLRenderer | null = null;
+let scene: THREE.Scene | null = null;
+
+function setup() {
+  if (renderer) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.85;
+  scene = new THREE.Scene();
+  const pm = new THREE.PMREMGenerator(renderer);
+  scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  // A soft studio: key light from the front left, a cool rim from behind.
+  const key = new THREE.DirectionalLight("#fff6ea", 1.5);
+  key.position.set(-60, 120, 90);
+  const rim = new THREE.DirectionalLight("#cfe0ff", 0.7);
+  rim.position.set(80, 60, -100);
+  scene.add(key, rim);
+}
+
+function model(it: CatalogItem): THREE.Object3D {
+  switch (it.type) {
+    case "uno": return makeUno().group;
+    case "breadboard": return makeBreadboard().group;
+    case "led": {
+      const l = makeLed(it.color ?? "#FF3B4E");
+      return l.group;
+    }
+    case "button": return makeButton().group;
+    case "pot": {
+      const p = makePot();
+      p.setValue(0.3);
+      return p.group;
+    }
+    case "buzzer": return makeBuzzer().group;
+    case "ldr": case "pir": case "mic": return makeSensor(it.type).group;
+    case "resistor": return makeResistor(new THREE.Vector3(-6, 0, 0), new THREE.Vector3(6, 0, 0), it.ohms ?? 220);
+    default: {
+      const pts = [new THREE.Vector3(-14, 0, 4), new THREE.Vector3(-8, 10, 0), new THREE.Vector3(0, 13, -2), new THREE.Vector3(8, 10, 0), new THREE.Vector3(14, 0, 4)];
+      return makeWire(pts, "#E2464F");
+    }
+  }
+}
+
+function dispose(o: THREE.Object3D) {
+  o.traverse((x) => {
+    const m = x as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+      const map = (mat as THREE.MeshStandardMaterial).map;
+      map?.dispose();
+      mat.dispose();
+    }
+  });
+}
+
+/** A PNG data URL of the part, at a three-quarter view. */
+export function thumbnail(it: CatalogItem): string {
+  const hit = cache.get(it.id);
+  if (hit) return hit;
+  setup();
+  const obj = model(it);
+  // Lights inside LED models would wash the picture out.
+  obj.traverse((x) => { if ((x as THREE.Light).isLight) x.visible = false; });
+  scene!.add(obj);
+  const box = new THREE.Box3().setFromObject(obj);
+  const size = box.getSize(new THREE.Vector3());
+  const centre = box.getCenter(new THREE.Vector3());
+  const r = box.getBoundingSphere(new THREE.Sphere()).radius * 0.82 + 0.5;
+  void size;
+  const cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 2000);
+  const dist = r / Math.tan((30 * Math.PI) / 360) * 0.95;
+  cam.position.copy(centre).add(new THREE.Vector3(0.55, 0.62, 0.95).normalize().multiplyScalar(dist));
+  cam.lookAt(centre);
+  renderer!.render(scene!, cam);
+  const url = renderer!.domElement.toDataURL("image/png");
+  scene!.remove(obj);
+  dispose(obj);
+  cache.set(it.id, url);
+  return url;
+}

@@ -23,6 +23,8 @@ import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
+import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
+import { thumbnail } from "./thumbs";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -34,7 +36,7 @@ type Project = { kind: "ready"; ready: ReadyProject; step: number; fixed: boolea
 type Mode =
   | { kind: "pick" }
   | { kind: "place"; ghost: Placed }
-  | { kind: "link"; type: LinkedType; start: PinRef | null }
+  | { kind: "link"; type: LinkedType; start: PinRef | null; ohms?: number }
   | { kind: "meter" }
   | { kind: "hand" }
   | { kind: "note" };
@@ -56,6 +58,8 @@ let wireColor: string | null = null;
 const ui = {
   codeOpen: false,
   leftTab: "parts" as "parts" | "projects",
+  partsQuery: "",
+  partsCat: "all" as "all" | "recent" | Category,
   missionFolded: false,
   compassFolded: false,
   hintOpen: false,
@@ -78,7 +82,6 @@ let bench: Bench;
 let chip: Uno;
 let loadedProgram = "";
 
-const PRICES: Record<string, number> = { uno: 8, breadboard: 2, led: 0.05, resistor: 0.02, button: 0.1, wire: 0.05, ldr: 1, pir: 2, mic: 1.5 };
 
 // ─── The Hand tool and what the sensors feel ───────────────────────────────────
 
@@ -233,7 +236,7 @@ function renderHandBar() {
 }
 const WIRE_COLORS = ["#E2464F", "#2B2F35", "#F2C230", "#33C27A", "#3A8DDE", "#F08A24"];
 const LED_COLORS = ["#FF3B4E", "#FFC21A", "#22D36F", "#3A8DDE", "#F4F4F4"];
-const OHMS = [220, 330, 1000, 10000];
+const OHMS = [100, 220, 330, 1000, 4700, 10000];
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -311,11 +314,37 @@ function resolve() {
   }
   for (const p of circuit.parts) if (p.type === "ldr" || p.type === "pir" || p.type === "mic") bench.setSensor(p.id, solved.activeSensors.has(p.id));
   for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, solved.leds.get(p.id)?.level ?? 0);
+  for (const p of circuit.parts) if (p.type === "buzzer") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
+  buzzSound(solved.buzzers.size > 0);
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
   renderStatus();
   renderMeter();
+}
+
+// One soft tone while any buzzer sounds (a real active buzzer is about 2.3 kHz).
+let buzzCtx: AudioContext | null = null;
+let buzzOsc: OscillatorNode | null = null;
+function buzzSound(on: boolean) {
+  if (on === !!buzzOsc) return;
+  try {
+    if (on) {
+      buzzCtx ??= new AudioContext();
+      const g = buzzCtx.createGain();
+      g.gain.value = 0.025;
+      buzzOsc = buzzCtx.createOscillator();
+      buzzOsc.type = "square";
+      buzzOsc.frequency.value = 2300;
+      buzzOsc.connect(g).connect(buzzCtx.destination);
+      buzzOsc.start();
+    } else {
+      buzzOsc?.stop();
+      buzzOsc = null;
+    }
+  } catch {
+    buzzOsc = null;
+  }
 }
 
 function setRunning(on: boolean) {
@@ -481,29 +510,6 @@ function renderTop() {
 
 // ─── Left: parts and projects ───────────────────────────────────────────────────
 
-const ART: Record<string, string> = {
-  uno: `<rect x="14" y="10" width="72" height="38" rx="3" fill="#0B7E8A"/><rect x="22" y="12" width="44" height="4" fill="#17191C"/><rect x="40" y="26" width="30" height="8" fill="#17191C"/><rect x="6" y="16" width="16" height="11" fill="#C8CDD2"/><rect x="8" y="34" width="12" height="10" fill="#17191C"/>`,
-  breadboard: `<rect x="10" y="12" width="80" height="34" rx="2" fill="#F4F4EF"/><path d="M14 16h72" stroke="#D63A49" stroke-width="1.2"/><path d="M14 42h72" stroke="#2F6FD1" stroke-width="1.2"/><g fill="#3B3F44"><rect x="16" y="22" width="3" height="3"/><rect x="26" y="22" width="3" height="3"/><rect x="36" y="22" width="3" height="3"/><rect x="46" y="22" width="3" height="3"/><rect x="56" y="22" width="3" height="3"/><rect x="66" y="22" width="3" height="3"/><rect x="76" y="22" width="3" height="3"/><rect x="16" y="33" width="3" height="3"/><rect x="26" y="33" width="3" height="3"/><rect x="36" y="33" width="3" height="3"/><rect x="46" y="33" width="3" height="3"/><rect x="56" y="33" width="3" height="3"/><rect x="66" y="33" width="3" height="3"/><rect x="76" y="33" width="3" height="3"/></g>`,
-  led: `<path d="M42 26a8 8 0 0 1 16 0v10H42z" fill="#FF3B4E"/><rect x="40" y="35" width="20" height="3" fill="#C42536"/><path d="M46 38v14M54 38v10" stroke="#9AA3AB" stroke-width="1.6"/>`,
-  resistor: `<path d="M8 28h18M74 28h18" stroke="#9AA3AB" stroke-width="1.6"/><rect x="26" y="21" width="48" height="14" rx="7" fill="#D8C39A"/><rect x="36" y="21" width="4" height="14" fill="#B5462E"/><rect x="46" y="21" width="4" height="14" fill="#B5462E"/><rect x="56" y="21" width="4" height="14" fill="#6B3E1E"/>`,
-  button: `<rect x="32" y="16" width="36" height="28" rx="3" fill="#0F1114"/><circle cx="50" cy="30" r="8" fill="#E04A4A"/><path d="M36 44v6M64 44v6" stroke="#9AA3AB" stroke-width="1.6"/>`,
-  wire: `<path d="M14 42c10-34 62-34 72 0" stroke="#E2464F" stroke-width="4" fill="none" stroke-linecap="round"/><rect x="10" y="40" width="8" height="8" rx="1" fill="#2A2D31"/><rect x="82" y="40" width="8" height="8" rx="1" fill="#2A2D31"/>`,
-  ldr: `<rect x="30" y="18" width="40" height="30" rx="2" fill="#1D5FA8"/><circle cx="50" cy="16" r="9" fill="#E8C07A"/><path d="M44 12h12M44 16h12M44 20h12" stroke="#9A3B12" stroke-width="1.5"/><path d="M45 48v6M50 48v6M55 48v6" stroke="#D9B84A" stroke-width="1.6"/>`,
-  pir: `<rect x="26" y="26" width="48" height="22" rx="2" fill="#1F6B3A"/><path d="M32 30a18 18 0 0 1 36 0z" fill="#FAFAF6" stroke="#D0D0C8"/><path d="M45 48v6M50 48v6M55 48v6" stroke="#D9B84A" stroke-width="1.6"/>`,
-  mic: `<rect x="28" y="20" width="44" height="28" rx="2" fill="#1D5FA8"/><circle cx="58" cy="30" r="9" fill="#1A1B1E"/><circle cx="58" cy="30" r="6" fill="#4A4D52"/><rect x="34" y="26" width="10" height="10" fill="#2E68C9"/><path d="M45 48v6M50 48v6M55 48v6" stroke="#D9B84A" stroke-width="1.6"/>`,
-  sensor: `<rect x="22" y="22" width="56" height="20" rx="2" fill="#1D5FA8"/><circle cx="38" cy="26" r="9" fill="#C9CED4"/><circle cx="62" cy="26" r="9" fill="#C9CED4"/>`,
-  servo: `<rect x="28" y="20" width="44" height="22" rx="2" fill="#2E68C9"/><rect x="40" y="12" width="20" height="10" rx="2" fill="#F2F4F6"/>`,
-  buzzer: `<circle cx="50" cy="28" r="16" fill="#17191C"/><circle cx="50" cy="28" r="10" fill="#2A2D31"/>`,
-};
-
-function art(type: string) {
-  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  s.setAttribute("viewBox", "0 0 100 56");
-  s.setAttribute("width", "80");
-  s.setAttribute("height", "46");
-  s.innerHTML = ART[type] ?? "";
-  return s;
-}
 
 function money(v: number) {
   return Number.isInteger(v) ? `~$${v}` : `~$${v.toFixed(2)}`;
@@ -518,21 +524,7 @@ function renderLeft() {
     h("span", { class: "lab-grow" }), h("button", { class: "lab-fold", text: "‹", title: lt("lab.fold"), onclick: () => toggle("left") })));
 
   if (ui.leftTab === "parts") {
-    const list = h("div", { class: "lab-cards" });
-    const hasUno = circuit.parts.some((p) => p.type === "uno");
-    const card = (type: string, ready: boolean) => {
-      const active = (mode.kind === "place" && mode.ghost.type === type) || (mode.kind === "link" && mode.type === type);
-      const disabled = !ready || (type === "uno" && hasUno);
-      const el = h("button", { class: `lab-card${active ? " on" : ""}${ready ? "" : " soon"}`, disabled, title: ready ? lt("lab.price.note") : lt("lab.soon") },
-        h("div", { class: "lab-card-art" }, art(type)),
-        h("b", { text: lt(`lab.part.${type}` as LabKey) + (type === "resistor" ? " 220 Ω" : "") }),
-        h("div", { class: "lab-card-foot" }, h("span", { text: ready ? money(PRICES[type]) : "" }), h("span", { class: "lab-soon", title: ready ? lt("lab.video") : "", text: ready ? "▶" : lt("lab.soon") })));
-      if (ready && !disabled) el.addEventListener("pointerdown", (e) => startFromCard(type, e));
-      return el;
-    };
-    for (const t of ["uno", "breadboard", "led", "resistor", "button", "wire", "ldr", "pir", "mic"]) list.append(card(t, true));
-    for (const t of ["sensor", "servo", "buzzer"]) list.append(card(t, false));
-    left.append(h("p", { class: "lab-note", text: lt("lab.parts.hint") }), list);
+    renderShelf(left);
     return;
   }
 
@@ -560,18 +552,106 @@ function renderLeft() {
   left.append(list);
 }
 
+// ─── The parts shelf: search, categories, real pictures ────────────────────────
+
+function itemName(it: CatalogItem): string {
+  if (it.type === "led" && it.color && LED_NAMES[it.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[it.color]) });
+  if (it.type === "resistor") return `${lt("lab.part.resistor")} ${ohms(it.ohms ?? 220)}`;
+  return lt(`lab.part.${it.type}` as LabKey);
+}
+
+function recentIds(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem("emery-lab-recent") ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+
+function rememberRecent(id: string) {
+  const list = [id, ...recentIds().filter((x) => x !== id)].slice(0, 8);
+  try { localStorage.setItem("emery-lab-recent", JSON.stringify(list)); } catch { /* fine */ }
+}
+
+/** Search across every language's name plus the item's tags; all words must match. */
+function matches(it: CatalogItem, q: string): boolean {
+  if (!q) return true;
+  const hay = `${itemName(it)} ${lt(`lab.cat.${it.cat}` as LabKey)} ${it.tags}`.toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
+}
+
+let thumbQueue: (() => void)[] = [];
+
+function renderShelf(left: HTMLElement) {
+  const hasUno = circuit.parts.some((p) => p.type === "uno");
+  const search = h("input", { class: "lab-input lab-shelf-search", type: "search", placeholder: lt("lab.shelf.search"), value: ui.partsQuery, "aria-label": lt("lab.shelf.search") }) as HTMLInputElement;
+  const chips = h("div", { class: "lab-shelf-cats" });
+  const grid = h("div", { class: "lab-cards" });
+  const count = h("div", { class: "lab-shelf-count" });
+  const recent = recentIds();
+  const fill = () => {
+    clear(chips);
+    clear(grid);
+    thumbQueue = [];
+    const q = ui.partsQuery.trim();
+    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : CATALOG.filter((i) => i.cat === cat);
+    const chip = (cat: typeof ui.partsCat, text: string) => {
+      const n = pool(cat).filter((i) => matches(i, q)).length;
+      if (cat === "recent" && !recent.length) return;
+      chips.append(h("button", { class: `lab-shelf-cat${ui.partsCat === cat ? " on" : ""}`, onclick: () => { ui.partsCat = cat; fill(); } }, h("span", { text }), h("i", { text: String(n) })));
+    };
+    chip("all", lt("lab.cat.all"));
+    chip("recent", lt("lab.cat.recent"));
+    for (const c of CATEGORIES) chip(c, lt(`lab.cat.${c}` as LabKey));
+    const items = pool(ui.partsCat).filter((i) => matches(i, q));
+    count.textContent = lt("lab.shelf.count", { n: items.length });
+    if (!items.length) grid.append(h("p", { class: "lab-muted small lab-shelf-none", text: lt("lab.shelf.none") }));
+    for (const it of items) {
+      const active = (mode.kind === "place" && mode.ghost.type === it.type && (it.type !== "led" || mode.ghost.color === it.color)) || (mode.kind === "link" && mode.type === it.type && (it.type !== "resistor" || mode.ohms === it.ohms));
+      const disabled = it.type === "uno" && hasUno;
+      const img = h("img", { alt: "", draggable: "false" }) as HTMLImageElement;
+      const el = h("button", { class: `lab-card${active ? " on" : ""}`, disabled, title: disabled ? lt("lab.shelf.oneUno") : lt("lab.shelf.place") },
+        h("div", { class: "lab-card-art" }, img),
+        h("b", { text: itemName(it) }),
+        h("span", { class: "lab-card-cat", text: lt(`lab.cat.${it.cat}` as LabKey) }),
+        h("div", { class: "lab-card-foot" }, h("span", { class: "lab-sim", text: lt("lab.shelf.sim") }), h("span", { class: "lab-price", text: money(it.price) })));
+      if (!disabled) el.addEventListener("pointerdown", (e) => startFromCard(it, e));
+      thumbQueue.push(() => { img.src = thumbnail(it); });
+      grid.append(el);
+    }
+    // Draw the pictures a few at a time so the panel opens at once.
+    const q2 = thumbQueue;
+    const step = () => {
+      if (q2 !== thumbQueue) return;
+      const t0 = performance.now();
+      while (q2.length && performance.now() - t0 < 24) q2.shift()!();
+      if (q2.length) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  search.addEventListener("input", () => {
+    ui.partsQuery = search.value;
+    if (ui.partsQuery && ui.partsCat === "recent") ui.partsCat = "all";
+    fill();
+  });
+  search.addEventListener("keydown", (e) => e.stopPropagation());
+  left.append(h("div", { class: "lab-shelf-top" }, search, chips, count), grid);
+  fill();
+}
+
 // ─── Placing parts (click a card, or drag it onto the bench) ───────────────────
 
 let cardDrag: { x: number; y: number } | null = null;
 
-function startFromCard(type: string, e: PointerEvent) {
+function startFromCard(it: CatalogItem, e: PointerEvent) {
   e.preventDefault();
-  if (type === "wire" || type === "resistor") {
-    setMode({ kind: "link", type: type as LinkedType, start: null });
+  rememberRecent(it.id);
+  if (it.type === "wire" || it.type === "resistor") {
+    setMode({ kind: "link", type: it.type as LinkedType, start: null, ohms: it.ohms });
     return;
   }
-  const t = type as PlacedType;
-  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? LED_COLORS[0] : undefined };
+  const t = it.type as PlacedType;
+  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : undefined };
   setMode({ kind: "place", ghost });
   cardDrag = { x: e.clientX, y: e.clientY };
 }
@@ -664,8 +744,9 @@ function linkClick(e: { clientX: number; clientY: number }) {
   }
   const type = mode.type;
   const id = newId(circuit, type === "wire" ? "w" : "r");
-  change((c) => c.links.push(type === "wire" ? { id, type, a, b, color: autoColor(a, b) } : { id, type, a, b, ohms: 220 }));
-  mode = { kind: "link", type, start: null };
+  const value = mode.ohms ?? 220;
+  change((c) => c.links.push(type === "wire" ? { id, type, a, b, color: autoColor(a, b) } : { id, type, a, b, ohms: value }));
+  mode = { kind: "link", type, start: null, ohms: mode.ohms };
   if (type === "resistor") setMode({ kind: "pick" });
   renderHelp();
   bench.showMarkers([]);
@@ -1061,9 +1142,10 @@ const browser = { open: false, hidden: new Set<string>(), closed: new Set<string
 const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.boards", types: ["uno", "breadboard"] },
   { key: "lab.br.lights", types: ["led"] },
-  { key: "lab.br.inputs", types: ["button"] },
+  { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic"] },
   { key: "lab.br.resistors", types: ["resistor"] },
+  { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
 ];
 
@@ -1598,7 +1680,7 @@ function schematicDialog() {
 
 // ─── Make it permanent: perfboard plan and wiring list ─────────────────────────
 
-const LEG_WORDS: Record<string, string> = { A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2" };
+const LEG_WORDS: Record<string, string> = { A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2", P: "+", N: "−" };
 
 function pcbDialog() {
   const plan = perfboardPlan(circuit, {
@@ -1824,6 +1906,21 @@ function partBox(): HTMLElement {
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
     if (stats.childElementCount) box.append(stats);
+    if (p.type === "buzzer") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
+    if (p.type === "pot") {
+      const v = Math.round((p.value ?? 0.5) * 100);
+      const knob = h("input", { type: "range", min: "0", max: "100", value: String(v), class: "lab-range wide" }) as HTMLInputElement;
+      const out = h("b", { class: "lab-mono", text: `${v} %` });
+      knob.addEventListener("input", () => {
+        out.textContent = `${knob.value} %`;
+        const q = circuit.parts.find((x) => x.id === p.id);
+        if (q) q.value = Number(knob.value) / 100;
+        bench.sync(circuit, false);
+        resolve();
+      });
+      knob.addEventListener("change", () => { dirty = true; renderTop(); });
+      box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.knob") }), knob, out));
+    }
     if (p.type === "led") box.append(h("span", { class: "lab-muted small", text: lt("lab.color") }), swatches(LED_COLORS, p.color, (c) => change((cc) => { const q = cc.parts.find((x) => x.id === p.id); if (q) q.color = c; })));
     const row = h("div", { class: "lab-row" });
     if (!running) row.append(h("button", { class: "lab-chip", text: `↻ ${lt("lab.tool.turn")}`, onclick: turnSelected }));
@@ -2406,6 +2503,8 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   ldr: { search: "LDR light sensor module Arduino", each: 1 },
   pir: { search: "HC-SR501 PIR motion sensor", each: 2, note: "lab.real.note.pir" },
   mic: { search: "KY-038 sound sensor module", each: 1.5 },
+  buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
+  pot: { search: "10k potentiometer breadboard", each: 0.6 },
 };
 
 function openLink(url: string) {
@@ -2440,6 +2539,8 @@ function wiringSteps(): string[] {
     }
     if (p.type === "led") steps.push(lt("lab.real.step.led", { part: label(p.id), a: holeWords(ins.A.pin), k: holeWords(ins.K.pin) }));
     else if (p.type === "button") steps.push(lt("lab.real.step.button", { part: label(p.id), holes: [ins["1a"], ins["1b"], ins["2a"], ins["2b"]].map((r) => holeWords(r.pin)).join(", ") }));
+    else if (p.type === "buzzer") steps.push(lt("lab.real.step.buzzer", { part: label(p.id), p: holeWords(ins.P.pin), n: holeWords(ins.N.pin) }));
+    else if (p.type === "pot") steps.push(lt("lab.real.step.pot", { part: label(p.id), a: holeWords(ins["1"].pin), w: holeWords(ins.W.pin), b: holeWords(ins["2"].pin) }));
     else steps.push(lt("lab.real.step.sensor", { part: label(p.id), vcc: holeWords(ins.VCC.pin), gnd: holeWords(ins.GND.pin), out: holeWords(ins.OUT.pin) }));
   }
   for (const l of circuit.links) {

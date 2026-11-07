@@ -53,6 +53,8 @@ export interface Solved {
   analog: Map<number, number>;
   /** Sensors whose status light is on (powered light sensor, triggered motion/sound). */
   activeSensors: Set<string>;
+  /** Active buzzers that are sounding. */
+  buzzers: Set<string>;
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -241,6 +243,28 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
   const res = resistors.map((r) => ({ a: r.a, b: r.b, ohms: r.ohms, id: r.link.id }));
+  // A potentiometer is two resistors that share the wiper: 10 kΩ split by the knob.
+  // An active buzzer is a load of about 160 Ω (≈ 30 mA at 5 V) that beeps above ~2.5 V.
+  const buzzerParts: { id: string; p: string; n: string }[] = [];
+  for (const p of c.parts) {
+    if (p.type === "pot") {
+      const e1 = legNode(p.id, "1"), w = legNode(p.id, "W"), e2 = legNode(p.id, "2");
+      if (!e1 || !w || !e2) {
+        problems.push({ kind: "unplugged", part: p.id });
+        continue;
+      }
+      const v = Math.min(1, Math.max(0, p.value ?? 0.5));
+      res.push({ a: net(e1), b: net(w), ohms: Math.max(1, 10_000 * v), id: `${p.id}:1` }, { a: net(w), b: net(e2), ohms: Math.max(1, 10_000 * (1 - v)), id: `${p.id}:2` });
+    } else if (p.type === "buzzer") {
+      const bp = legNode(p.id, "P"), bn = legNode(p.id, "N");
+      if (!bp || !bn) {
+        problems.push({ kind: "unplugged", part: p.id });
+        continue;
+      }
+      res.push({ a: net(bp), b: net(bn), ohms: 160, id: p.id });
+      buzzerParts.push({ id: p.id, p: net(bp), n: net(bn) });
+    }
+  }
   const live = uno && gnd ? analyse(gnd, drivers, res, ledParts) : null;
   if (live)
     for (const d of ledParts) {
@@ -249,6 +273,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       leds.set(d.id, { ...l, mA: Math.round(mA * 10) / 10, level: mA <= 0.05 ? 0 : mA / 14 });
     }
   const volts = (ref: PinRef): number | null => (live ? live.v(netOf(ref)) : null);
+  const buzzers = new Set<string>();
+  if (live) for (const b of buzzerParts) if (live.v(b.p) - live.v(b.n) > 2.5) buzzers.add(b.id);
   const currentOf = (id: string): number | null => {
     const led = leds.get(id);
     if (led) return led.mA;
@@ -314,7 +340,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

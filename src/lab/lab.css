@@ -358,3 +358,25 @@ body.focus .lab-rail { display: none !important; }
 .lab-br-where { color: var(--muted); font: 11.5px var(--mono); padding-right: 6px; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .lab-br-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
 .lab-sch { background: #fff; }
+
+/* Parts shelf: search, categories, real pictures */
+.lab-shelf-top { display: flex; flex-direction: column; gap: 9px; padding: 10px 12px 8px; position: sticky; top: 0; background: var(--panel, #18212e); z-index: 1; }
+.lab-shelf-search { width: 100%; box-sizing: border-box; padding: 9px 12px 9px 34px; background: #121a26 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Ccircle cx='7' cy='7' r='5' stroke='%238C9AAD' stroke-width='1.6' fill='none'/%3E%3Cpath d='M11 11l3.5 3.5' stroke='%238C9AAD' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat 11px center; }
+.lab-shelf-cats { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.lab-shelf-cat { flex: none; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); border-radius: 999px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+.lab-shelf-cat i { font-style: normal; color: var(--muted); font: 11.5px var(--mono); }
+.lab-shelf-cat:hover { background: #26344a; }
+.lab-shelf-cat.on { background: #E9EEF5; color: #13202f; border-color: #E9EEF5; }
+.lab-shelf-cat.on i { color: #44556b; }
+.lab-shelf-count { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.lab-shelf-none { grid-column: 1 / -1; }
+.lab-card-art { height: 92px; background: radial-gradient(ellipse at 50% 40%, #F4F6F9 0%, #D9DFE7 100%); overflow: hidden; }
+.lab-card-art img { width: 100%; height: 100%; object-fit: contain; }
+.lab-card b { font-size: 12.5px; line-height: 1.25; }
+.lab-card-cat { color: var(--muted); font-size: 11px; margin-top: -4px; }
+.lab-card-foot { align-items: center; }
+.lab-sim { font: 600 9.5px var(--mono); letter-spacing: 0.06em; color: #8fd3b0; border: 1px solid #2f6a51; border-radius: 4px; padding: 1px 4px; }
+.lab-price { font: 600 12px var(--mono); color: var(--text); }
+.lab-knob { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lab-range.wide { flex: 1; min-width: 120px; }
+.lab-card-foot { gap: 6px; flex-wrap: wrap; }
