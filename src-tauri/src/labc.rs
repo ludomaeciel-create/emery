@@ -1,0 +1,331 @@
+// Emery Lab: compile the student's own Arduino code, on this computer, offline.
+//
+//   • The compiler is Arduino's official avr-gcc. Emery uses one it finds (its
+//     own copy in %LOCALAPPDATA%\Emery\avr-gcc, an Arduino IDE install, or one
+//     on PATH), or downloads Arduino's package once when the student clicks
+//     "Install the compiler" (≈ 52 MB, checked against Arduino's SHA-256).
+//   • The code is built against Emery's own small Arduino core (MIT, lab-core/),
+//     embedded in this binary, so what runs in the lab is what was compiled.
+//   • Nothing is sent anywhere; the build happens in a temporary folder.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
+
+/// Arduino's own toolchain package for Windows (from its package_index).
+const AVR_GCC_URL: &str = "https://downloads.arduino.cc/tools/avr-gcc-7.3.0-atmel3.6.1-arduino7-i686-w64-mingw32.zip";
+const AVR_GCC_SHA256: &str = "a54f64755fff4cb792a1495e5defdd789902a2a3503982e81b898299cf39800e";
+const AVR_GCC_SIZE: u64 = 52_519_412;
+
+/// The lab's Arduino core, compiled with every sketch.
+const CORE: &[(&str, &str)] = &[
+    ("Arduino.h", include_str!("../../lab-core/Arduino.h")),
+    ("core.cpp", include_str!("../../lab-core/core.cpp")),
+    ("Servo.h", include_str!("../../lab-core/Servo.h")),
+    ("servo.cpp", include_str!("../../lab-core/servo.cpp")),
+    ("Wire.h", include_str!("../../lab-core/Wire.h")),
+    ("wire.cpp", include_str!("../../lab-core/wire.cpp")),
+    ("LiquidCrystal_I2C.h", include_str!("../../lab-core/LiquidCrystal_I2C.h")),
+    ("lcd.cpp", include_str!("../../lab-core/lcd.cpp")),
+];
+
+fn exe(name: &str) -> String {
+    if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    }
+}
+
+fn own_dir() -> PathBuf {
+    crate::platform::local_dir().join("avr-gcc")
+}
+
+/// The folder holding avr-g++, and where it came from.
+fn find_toolchain() -> Option<(PathBuf, &'static str)> {
+    let has = |bin: &Path| bin.join(exe("avr-g++")).is_file() && bin.join(exe("avr-objcopy")).is_file();
+    for bin in [own_dir().join("avr").join("bin"), own_dir().join("bin")] {
+        if has(&bin) {
+            return Some((bin, "emery"));
+        }
+    }
+    // An Arduino IDE install (1.x and 2.x keep tools here).
+    let mut roots = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        roots.push(PathBuf::from(local).join("Arduino15"));
+    }
+    roots.push(crate::platform::home_dir().join(".arduino15"));
+    for root in roots {
+        let tools = root.join("packages").join("arduino").join("tools").join("avr-gcc");
+        if let Ok(rd) = fs::read_dir(&tools) {
+            let mut versions: Vec<PathBuf> = rd.flatten().map(|e| e.path().join("bin")).filter(|b| has(b)).collect();
+            versions.sort();
+            if let Some(bin) = versions.pop() {
+                return Some((bin, "arduino"));
+            }
+        }
+    }
+    // On PATH.
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            if has(&dir) {
+                return Some((dir, "path"));
+            }
+        }
+    }
+    None
+}
+
+#[derive(Serialize)]
+pub struct CompilerStatus {
+    found: bool,
+    /// "emery", "arduino" or "path".
+    source: Option<&'static str>,
+    download_mb: u64,
+}
+
+#[tauri::command]
+pub fn lab_compiler_status() -> CompilerStatus {
+    let t = find_toolchain();
+    CompilerStatus { found: t.is_some(), source: t.map(|t| t.1), download_mb: AVR_GCC_SIZE / 1_000_000 }
+}
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    done: u64,
+    total: u64,
+    stage: &'static str,
+}
+
+/// Download Arduino's avr-gcc once (the student clicked "Install"), check its
+/// SHA-256, unpack it into %LOCALAPPDATA%\Emery\avr-gcc.
+#[tauri::command]
+pub async fn lab_compiler_install(app: AppHandle) -> Result<(), String> {
+    if find_toolchain().is_some() {
+        return Ok(());
+    }
+    let base = crate::platform::local_dir();
+    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+    let zip = base.join("avr-gcc-download.zip");
+    let client = reqwest::Client::builder().timeout(Duration::from_secs(900)).build().map_err(|e| e.to_string())?;
+    let mut resp = client.get(AVR_GCC_URL).send().await.map_err(|e| format!("Could not reach downloads.arduino.cc: {e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("downloads.arduino.cc answered {}", resp.status()));
+    }
+    let mut file = fs::File::create(&zip).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    let mut done: u64 = 0;
+    let mut last = Instant::now();
+    use std::io::Write;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        done += chunk.len() as u64;
+        if done > AVR_GCC_SIZE + 1_000_000 {
+            let _ = fs::remove_file(&zip);
+            return Err("The download is bigger than expected; stopped.".into());
+        }
+        hash.update(&chunk);
+        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        if last.elapsed() > Duration::from_millis(250) {
+            last = Instant::now();
+            let _ = app.emit_to("lab", "lab-compiler-progress", Progress { done, total: AVR_GCC_SIZE, stage: "download" });
+        }
+    }
+    drop(file);
+    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != AVR_GCC_SHA256 {
+        let _ = fs::remove_file(&zip);
+        return Err("The downloaded file is not Arduino's original (checksum mismatch); it was deleted.".into());
+    }
+    let _ = app.emit_to("lab", "lab-compiler-progress", Progress { done, total: AVR_GCC_SIZE, stage: "unpack" });
+    let dest = own_dir();
+    let tmp = base.join("avr-gcc-unpacking");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    // Windows 10 and later ship tar (bsdtar), which reads .zip files.
+    let mut cmd = Command::new(if cfg!(windows) { "tar.exe" } else { "unzip" });
+    if cfg!(windows) {
+        cmd.arg("-xf").arg(&zip).arg("-C").arg(&tmp);
+    } else {
+        cmd.arg("-q").arg(&zip).arg("-d").arg(&tmp);
+    }
+    hide_window(&mut cmd);
+    let ok = cmd.status().map_err(|e| format!("Could not unpack: {e}"))?.success();
+    let _ = fs::remove_file(&zip);
+    if !ok {
+        return Err("Unpacking the compiler failed.".into());
+    }
+    let _ = fs::remove_dir_all(&dest);
+    fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    if find_toolchain().map(|t| t.1) != Some("emery") {
+        return Err("The compiler was unpacked but avr-g++ is missing.".into());
+    }
+    let _ = app.emit_to("lab", "lab-compiler-progress", Progress { done, total: AVR_GCC_SIZE, stage: "done" });
+    Ok(())
+}
+
+#[cfg(windows)]
+fn hide_window(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+}
+#[cfg(not(windows))]
+fn hide_window(_cmd: &mut Command) {}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Diagnostic {
+    line: u32,
+    col: u32,
+    /// "error" or "warning".
+    kind: String,
+    message: String,
+}
+
+#[derive(Serialize)]
+pub struct CompileResult {
+    ok: bool,
+    hex: String,
+    /// Flash used, bytes (of 32 256).
+    size: u32,
+    diagnostics: Vec<Diagnostic>,
+    /// Raw compiler output, for the curious.
+    log: String,
+}
+
+/// gcc messages about the sketch: "sketch.ino:12:5: error: 'x' was not declared".
+fn parse_diagnostics(out: &str) -> Vec<Diagnostic> {
+    let mut list = Vec::new();
+    for line in out.lines() {
+        let Some(rest) = line.strip_prefix("sketch.ino:") else { continue };
+        let mut parts = rest.splitn(4, ':');
+        let (Some(l), Some(c), Some(kind), Some(msg)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
+        let kind = kind.trim();
+        if kind != "error" && kind != "warning" && kind != "fatal error" {
+            continue;
+        }
+        if let (Ok(line), Ok(col)) = (l.parse(), c.parse()) {
+            list.push(Diagnostic { line, col, kind: if kind == "warning" { "warning".into() } else { "error".into() }, message: msg.trim().to_string() });
+        }
+    }
+    list
+}
+
+fn run(cmd: &mut Command, limit: Duration) -> Result<(bool, String), String> {
+    hide_window(cmd);
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            let out = child.wait_with_output().map_err(|e| e.to_string())?;
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            return Ok((status.success(), text));
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            return Err("The compiler took too long and was stopped.".into());
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+/// Compile a sketch. `prototypes` are declarations of the sketch's own
+/// functions (Arduino adds these so a function can be used before it is written).
+#[tauri::command]
+pub async fn lab_compile(source: String, prototypes: String) -> Result<CompileResult, String> {
+    if source.len() > 200_000 || prototypes.len() > 20_000 {
+        return Err("This program is too long.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || compile(&source, &prototypes)).await.map_err(|e| e.to_string())?
+}
+
+fn compile(source: &str, prototypes: &str) -> Result<CompileResult, String> {
+    let (bin, _) = find_toolchain().ok_or("No compiler yet: install it first.")?;
+    let dir = crate::platform::local_dir().join("lab-build").join(format!("b{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (name, text) in CORE {
+        fs::write(dir.join(name), text).map_err(|e| e.to_string())?;
+    }
+    let sketch = format!("#include \"Arduino.h\"\n{prototypes}\n#line 1 \"sketch.ino\"\n{source}\n");
+    fs::write(dir.join("sketch.cpp"), sketch).map_err(|e| e.to_string())?;
+    let elf = dir.join("sketch.elf");
+    let mut gpp = Command::new(bin.join(exe("avr-g++")));
+    gpp.current_dir(&dir).args([
+        "-Os", "-mmcu=atmega328p", "-DF_CPU=16000000UL", "-DARDUINO=10819", "-std=gnu++11", "-fno-exceptions",
+        "-fno-threadsafe-statics", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wl,--gc-sections", "-I.",
+        "sketch.cpp", "core.cpp", "servo.cpp", "wire.cpp", "lcd.cpp", "-o", "sketch.elf",
+    ]);
+    let (ok, log) = run(&mut gpp, Duration::from_secs(90))?;
+    let mut diagnostics = parse_diagnostics(&log);
+    if !ok {
+        if diagnostics.is_empty() {
+            diagnostics.push(Diagnostic { line: 0, col: 0, kind: "error".into(), message: log.lines().find(|l| l.contains("error")).unwrap_or("The program could not be built.").trim().to_string() });
+        }
+        let _ = fs::remove_dir_all(&dir);
+        return Ok(CompileResult { ok: false, hex: String::new(), size: 0, diagnostics, log });
+    }
+    let hex_path = dir.join("sketch.hex");
+    let mut objcopy = Command::new(bin.join(exe("avr-objcopy")));
+    objcopy.args(["-O", "ihex", "-R", ".eeprom"]).arg(&elf).arg(&hex_path);
+    let (ok2, log2) = run(&mut objcopy, Duration::from_secs(30))?;
+    if !ok2 {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(format!("Could not make the .hex: {log2}"));
+    }
+    let hex = fs::read_to_string(&hex_path).map_err(|e| e.to_string())?;
+    let size = hex_bytes(&hex);
+    let _ = fs::remove_dir_all(&dir);
+    Ok(CompileResult { ok: true, hex, size, diagnostics, log })
+}
+
+/// Bytes of program in an Intel HEX file (data records only).
+fn hex_bytes(hex: &str) -> u32 {
+    hex.lines()
+        .filter(|l| l.len() > 9 && &l[7..9] == "00")
+        .filter_map(|l| u32::from_str_radix(&l[1..3], 16).ok())
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_gcc_messages() {
+        let out = "sketch.ino: In function 'void loop()':\nsketch.ino:7:3: error: 'digitalWrit' was not declared in this scope\nsketch.ino:9:1: warning: unused variable 'x' [-Wunused-variable]\ncore.cpp:3:1: error: not ours\n";
+        let d = parse_diagnostics(out);
+        assert_eq!(d.len(), 2);
+        assert_eq!(d[0], Diagnostic { line: 7, col: 3, kind: "error".into(), message: "'digitalWrit' was not declared in this scope".into() });
+        assert_eq!(d[1].kind, "warning");
+    }
+
+    #[test]
+    fn counts_hex_bytes() {
+        assert_eq!(hex_bytes(":100000000C9434000C9446000C9446000C9446006A\n:00000001FF\n"), 16);
+    }
+
+    #[test]
+    fn compiles_blink_when_a_compiler_is_here() {
+        if find_toolchain().is_none() {
+            return;
+        }
+        let r = compile("void setup(){pinMode(13,OUTPUT);}\nvoid loop(){digitalWrite(13,HIGH);delay(500);digitalWrite(13,LOW);delay(500);}", "").unwrap();
+        assert!(r.ok, "{}", r.log);
+        assert!(r.size > 200);
+        let bad = compile("void setup(){}\nvoid loop(){ digitalWrit(13, HIGH); }", "").unwrap();
+        assert!(!bad.ok);
+        assert_eq!(bad.diagnostics[0].line, 2);
+        // A function used before it is written works with the prototypes,
+        // and line numbers still match the student's code.
+        let two = "void setup(){ blinkTimes(3); }\nvoid loop(){ x++; }\nvoid blinkTimes(int n) { }\n";
+        let r2 = compile(two, "void blinkTimes(int n);").unwrap();
+        assert!(!r2.ok);
+        assert_eq!(r2.diagnostics.iter().filter(|d| d.kind == "error").map(|d| d.line).collect::<Vec<_>>(), vec![2]);
+        let r3 = compile("#include <Servo.h>\nServo s;\nvoid setup(){ s.attach(9); go(); }\nvoid loop(){}\nvoid go(){ s.write(90); }", "void go();").unwrap();
+        assert!(r3.ok, "{}", r3.log);
+    }
+}

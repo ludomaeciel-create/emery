@@ -43,3 +43,13 @@ full licence texts ship in `node_modules/three/LICENSE` and
 
 The lab's ready projects are compiled against Emery's own mini Arduino core
 (`lab-core/`, MIT, part of Emery), not the official Arduino core.
+
+## Arduino AVR toolchain (avr-gcc 7.3.0-atmel3.6.1-arduino7) — not bundled
+
+Emery Lab can compile students' own Arduino code with Arduino's avr-gcc
+toolchain (GCC: GPL-3.0 with the GCC Runtime Library Exception; binutils:
+GPL-3.0; avr-libc: modified BSD). Emery does not ship these files. It uses a
+copy already on the computer (Arduino IDE, PATH), or, only when the user
+clicks "Install the compiler", downloads Arduino's original package from
+https://downloads.arduino.cc/tools/ and checks its SHA-256 before unpacking it
+into %LOCALAPPDATA%\Emery\avr-gcc. Source: https://github.com/arduino/toolchain-avr

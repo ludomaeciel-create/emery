@@ -5,7 +5,7 @@
 
 import type { Circuit } from "./model";
 import { solve, type SensorWorld } from "./netlist";
-import { PROGRAMS } from "./projects";
+import { programOf } from "./projects";
 import { Uno, parseHex } from "./sim";
 import type { LabKey } from "./i18n";
 
@@ -21,7 +21,7 @@ export interface TestResult {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 export async function runTests(c: Circuit, label: (id: string) => string): Promise<TestResult[]> {
-  const prog = PROGRAMS[c.program] ?? PROGRAMS.blink;
+  const prog = programOf(c);
   const chip = new Uno(parseHex(prog.hex));
   const pressed = new Set<string>();
   const buttons = c.parts.filter((p) => p.type === "button").map((p) => p.id);

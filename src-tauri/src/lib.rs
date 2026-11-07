@@ -11,6 +11,7 @@ mod fix;
 mod gemini;
 mod groq;
 mod lab;
+mod labc;
 mod gemini_hooks;
 mod agent_hooks;
 mod guard;
@@ -1017,6 +1018,9 @@ pub fn run() {
             lab::lab_save_image,
             lab::lab_export,
             lab::lab_save_text,
+            labc::lab_compiler_status,
+            labc::lab_compiler_install,
+            labc::lab_compile,
             boot,
             save_settings,
             set_collapsed,

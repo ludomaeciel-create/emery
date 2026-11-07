@@ -74,8 +74,10 @@ export interface Circuit {
   links: Linked[];
   /** Sticky notes pinned to the bench. */
   notes?: Note[];
-  /** Which ready program the chip runs (until code editing exists). */
+  /** Which program the chip runs: a ready one, or "custom" (the student's own). */
   program: string;
+  /** The student's own sketch, and its last good build. */
+  code?: { ino: string; hex?: string };
 }
 
 export const emptyCircuit = (): Circuit => ({ parts: [], links: [], program: "blink" });

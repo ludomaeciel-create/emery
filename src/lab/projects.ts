@@ -401,6 +401,18 @@ READY.push({
   },
 });
 
+/** The program a circuit runs: a ready one, or the student's own build. */
+export function programOf(c: Circuit): Program {
+  if (c.program === "custom" && c.code) return customProgram(c.code.ino, c.code.hex ?? "");
+  return PROGRAMS[c.program] ?? PROGRAMS.blink;
+}
+
+/** The student's sketch as a Program; the timeline shows the pins it sets as OUTPUT. */
+export function customProgram(ino: string, hex: string): Program {
+  const pins = [...ino.matchAll(/pinMode\s*\(\s*(\d+)\s*,\s*OUTPUT/g)].map((m) => Number(m[1])).filter((n) => n < 14);
+  return { id: "custom", file: "my_code.ino", hex, ino, pins: [...new Set(pins)].slice(0, 4) };
+}
+
 /** The circuit as it stands after `step` steps (0 = empty mat). */
 export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circuit {
   const ids = new Set(p.steps.slice(0, step).flatMap((s) => s.add));

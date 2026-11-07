@@ -27,7 +27,7 @@ import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { drawSchematic, netsCsv } from "./schematic";
-import { PROGRAMS, READY, circuitAt, type ReadyProject } from "./projects";
+import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
 import { Uno, parseHex, type PinChange } from "./sim";
 
@@ -315,11 +315,14 @@ function refresh(animate: boolean) {
 // ─── Circuit + chip ─────────────────────────────────────────────────────────────
 
 function ensureProgram() {
-  const id = PROGRAMS[circuit.program] ? circuit.program : "blink";
+  if (circuit.program === "custom" && !circuit.code) circuit.program = "blink";
+  const id = circuit.program === "custom" || PROGRAMS[circuit.program] ? circuit.program : "blink";
   circuit.program = id;
-  if (loadedProgram !== id) {
-    loadedProgram = id;
-    chip.load(parseHex(PROGRAMS[id].hex));
+  // The student's own code is keyed by its build, so a new upload reloads the chip.
+  const key = id === "custom" ? `custom:${circuit.code?.hex ?? ""}` : id;
+  if (loadedProgram !== key) {
+    loadedProgram = key;
+    chip.load(parseHex(programOf(circuit).hex));
     if (running) {
       ui.history = [];
       ui.serial = [];
@@ -1524,7 +1527,7 @@ function meterClick(e: { clientX: number; clientY: number }) {
 // ─── Scope: any pin on the timeline ─────────────────────────────────────────────
 
 function lanes(): number[] {
-  return ui.scopePins ?? (PROGRAMS[circuit.program] ?? PROGRAMS.blink).pins;
+  return ui.scopePins ?? programOf(circuit).pins;
 }
 
 function openScope() {
@@ -1645,7 +1648,7 @@ function testBenchDialog() {
   const draw = () => {
     clear(list);
     if (ui.testing) list.append(h("p", { class: "lab-muted", text: lt("lab.t.running") }));
-    else if (!ui.tests) list.append(h("p", { class: "lab-muted", text: lt("lab.t.intro", { file: PROGRAMS[circuit.program].file }) }));
+    else if (!ui.tests) list.append(h("p", { class: "lab-muted", text: lt("lab.t.intro", { file: programOf(circuit).file }) }));
     else {
       const ok = ui.tests.filter((t) => t.ok).length;
       list.append(h("p", { class: ok === ui.tests.length ? "lab-pass" : "lab-muted", text: lt("lab.t.score", { ok, n: ui.tests.length }) }));
@@ -2133,8 +2136,8 @@ async function askEmery(kind: "why" | "part") {
   const langName = { en: "English", fr: "French", sw: "Swahili" }[labLang()];
   const prompt =
     `You are Emery, a friendly lab partner for a student in a 3D electronics lab with a simulated Arduino Uno.\n` +
-    `Program running: ${PROGRAMS[circuit.program].file} (${running ? "running" : "stopped"}).\n${describe()}\n` +
-    `The code:\n${PROGRAMS[circuit.program].ino}\n` +
+    `Program running: ${programOf(circuit).file} (${running ? "running" : "stopped"}).\n${describe()}\n` +
+    `The code:\n${programOf(circuit).ino}\n` +
     (kind === "part" && sel ? `The student asks: explain this part and its role here: ${sel}.\n` : `The student asks: why is the circuit doing what it does right now? If something is wrong, say what to change.\n`) +
     `Reply with JSON only: {"answer": "2 to 4 short sentences in ${langName}, concrete, about what is on the bench right now"}. ${forReader()}`;
   emeryBusy = true;
@@ -2173,10 +2176,16 @@ function highlight(code: string) {
 function programSelect() {
   const sel = h("select", { class: "lab-select", title: lt("lab.code.program") });
   for (const p of Object.values(PROGRAMS)) sel.append(h("option", { value: p.id, text: p.file }));
+  sel.append(h("option", { value: "custom", text: `✎ ${lt("lab.code.mine")}` }));
   sel.value = circuit.program;
   sel.addEventListener("change", () => {
     ui.scopePins = null;
-    change((c) => { c.program = sel.value; });
+    change((c) => {
+      // Picking "my code" the first time starts from the program shown now.
+      if (sel.value === "custom" && !c.code) c.code = { ino: programOf(c).ino };
+      c.program = sel.value;
+    });
+    if (sel.value === "custom") ui.codeOpen = true;
     ensureProgram();
     if (running) setRunning(true);
   });
@@ -2190,7 +2199,7 @@ function renderCode() {
   if (!c) return;
   clear(c);
   c.classList.toggle("open", ui.codeOpen);
-  const prog = PROGRAMS[circuit.program] ?? PROGRAMS.blink;
+  const prog = programOf(circuit);
   if (!ui.codeOpen) {
     c.append(h("div", { class: "lab-code-bar" },
       h("span", { class: "lab-braces", text: "{ }" }), h("b", { text: lt("lab.code") }), programSelect(),
@@ -2199,8 +2208,10 @@ function renderCode() {
     return;
   }
   c.append(
+    circuit.program === "custom" ? codeEditor() :
     h("div", { class: "lab-code-left" },
       h("div", { class: "lab-pane-head" }, programSelect(), h("span", { class: "lab-muted", text: lt("lab.code.real") }), h("span", { class: "lab-grow" }),
+        h("button", { class: "lab-chip pink", text: lt("lab.code.editCopy"), onclick: editCopy }),
         h("button", { class: "lab-chip", text: lt("lab.code.hide"), onclick: () => { ui.codeOpen = false; renderCode(); } })),
       h("pre", { class: "lab-pre", html: highlight(prog.ino) })),
     h("div", { class: "lab-code-right" },
@@ -2211,6 +2222,191 @@ function renderCode() {
   );
   renderSerial();
   drawTimeline();
+}
+
+// ─── Your own code: edit, check and upload (compiled on this PC) ────────────────
+
+/** Start editing a copy of the program shown now. */
+function editCopy() {
+  const ino = programOf(circuit).ino;
+  change((c) => {
+    c.code = { ino };
+    c.program = "custom";
+  });
+  ui.codeOpen = true;
+  ensureProgram();
+  renderCode();
+}
+
+/**
+ * Arduino lets you use a function before you write it: it adds a declaration
+ * for each of your functions at the top. Same here, for simple signatures.
+ */
+export function prototypesOf(ino: string): string {
+  const types = "void|int|long|float|double|bool|boolean|byte|char|unsigned int|unsigned long|unsigned char|uint8_t|uint16_t|uint32_t|int8_t|int16_t|int32_t|word|size_t";
+  const clean = ino.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "").replace(/"(?:\\.|[^"\\])*"/g, '""');
+  const re = new RegExp(`^\\s*((?:static\\s+|inline\\s+)*(?:${types})\\s*\\*?\\s+([A-Za-z_]\\w*)\\s*\\(([^()]*)\\))\\s*\\{`, "gm");
+  const out: string[] = [];
+  for (const m of clean.matchAll(re)) {
+    if (m[2] === "setup" || m[2] === "loop" || /=/.test(m[3])) continue;
+    out.push(`${m[1].replace(/\s+/g, " ")};`);
+  }
+  return [...new Set(out)].join("\n");
+}
+
+type Diag = { line: number; col: number; kind: "error" | "warning"; message: string };
+const build = {
+  compiler: null as null | { found: boolean; source: "emery" | "arduino" | "path" | null; download_mb: number },
+  busy: false,
+  installing: null as null | { done: number; total: number; stage: string },
+  diags: [] as Diag[],
+  size: 0,
+  note: "",
+};
+const inTauri = () => !!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+
+async function checkCompiler() {
+  if (!inTauri()) return;
+  try {
+    build.compiler = await Bridge.labCompilerStatus();
+  } catch {
+    build.compiler = null;
+  }
+  renderCode();
+}
+
+async function installCompiler() {
+  build.installing = { done: 0, total: (build.compiler?.download_mb ?? 52) * 1e6, stage: "download" };
+  renderCode();
+  const off = await listen<{ done: number; total: number; stage: string }>("lab-compiler-progress", (e) => {
+    build.installing = e.payload;
+    const bar = document.getElementById("compiler-bar");
+    if (bar) bar.style.width = `${Math.round((e.payload.done / e.payload.total) * 100)}%`;
+  });
+  try {
+    await Bridge.labCompilerInstall();
+    toast(lt("lab.code.installed"));
+  } catch (e) {
+    toast(String(e));
+  } finally {
+    off();
+    build.installing = null;
+    await checkCompiler();
+  }
+}
+
+/** Compile the sketch; if it builds, load it into the chip and run it. */
+async function checkAndUpload() {
+  const ino = circuit.code?.ino ?? "";
+  if (build.busy) return;
+  build.busy = true;
+  build.note = lt("lab.code.building");
+  renderCode();
+  try {
+    const r = await Bridge.labCompile(ino, prototypesOf(ino));
+    build.diags = r.diagnostics;
+    build.size = r.size;
+    if (r.ok) {
+      change((c) => { if (c.code) c.code.hex = r.hex; });
+      build.note = lt("lab.code.uploaded", { kb: (r.size / 1024).toFixed(1) });
+      ui.scopePins = null;
+      ensureProgram();
+      setRunning(true);
+    } else build.note = lt("lab.code.fix", { n: r.diagnostics.filter((d) => d.kind === "error").length });
+  } catch (e) {
+    build.note = String(e);
+  } finally {
+    build.busy = false;
+    renderCode();
+  }
+}
+
+/** Plain-words help for the compiler messages students meet most. */
+function explainDiag(m: string): string {
+  if (/was not declared in this scope/.test(m)) return lt("lab.code.why.undeclared");
+  if (/expected ';'/.test(m)) return lt("lab.code.why.semicolon");
+  if (/expected '\}'|expected declaration/.test(m)) return lt("lab.code.why.brace");
+  if (/No such file or directory/.test(m)) return lt("lab.code.why.library");
+  return "";
+}
+
+function codeEditor(): HTMLElement {
+  const ino = circuit.code?.ino ?? "";
+  const lines = () => (ta.value.match(/\n/g)?.length ?? 0) + 1;
+  const errLines = new Set(build.diags.filter((d) => d.kind === "error").map((d) => d.line));
+  const gutter = h("div", { class: "lab-ed-gutter" });
+  const paint = () => {
+    clear(gutter);
+    for (let i = 1; i <= lines(); i++) gutter.append(h("div", { class: errLines.has(i) ? "err" : "", text: String(i) }));
+    view.innerHTML = highlight(ta.value) + "\n";
+  };
+  const view = h("pre", { class: "lab-pre lab-ed-view", "aria-hidden": "true" });
+  const ta = h("textarea", { class: "lab-ed-text", spellcheck: "false", "aria-label": lt("lab.code.mine"), autocomplete: "off" }) as HTMLTextAreaElement;
+  ta.value = ino;
+  ta.addEventListener("input", () => {
+    if (circuit.code) circuit.code.ino = ta.value;
+    dirty = true;
+    paint();
+  });
+  ta.addEventListener("change", () => renderTop());
+  ta.addEventListener("scroll", () => {
+    view.scrollTop = ta.scrollTop;
+    view.scrollLeft = ta.scrollLeft;
+    gutter.scrollTop = ta.scrollTop;
+  });
+  ta.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const a = ta.selectionStart;
+      ta.setRangeText("  ", a, ta.selectionEnd, "end");
+      ta.dispatchEvent(new Event("input"));
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void checkAndUpload();
+    } else if (e.key === "Enter") {
+      // Keep the indent of the line above.
+      e.preventDefault();
+      const a = ta.selectionStart;
+      const lineStart = ta.value.lastIndexOf("\n", a - 1) + 1;
+      const indent = /^\s*/.exec(ta.value.slice(lineStart, a))![0];
+      const extra = /\{\s*$/.test(ta.value.slice(lineStart, a)) ? "  " : "";
+      ta.setRangeText(`\n${indent}${extra}`, a, ta.selectionEnd, "end");
+      ta.dispatchEvent(new Event("input"));
+    }
+  });
+  paint();
+  const goTo = (line: number) => {
+    const at = ta.value.split("\n").slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+    ta.focus();
+    ta.setSelectionRange(at, at);
+    ta.scrollTop = Math.max(0, (line - 4) * 20.8);
+  };
+
+  // What can build the code here.
+  let status: HTMLElement;
+  if (!inTauri()) status = h("span", { class: "lab-muted small", text: lt("lab.code.appOnly") });
+  else if (build.installing)
+    status = h("span", { class: "lab-ed-install" }, h("span", { class: "small", text: lt(build.installing.stage === "unpack" ? "lab.code.unpacking" : "lab.code.downloading") }), h("span", { class: "lab-ed-bar" }, h("i", { id: "compiler-bar", style: `width:${Math.round((build.installing.done / build.installing.total) * 100)}%` })));
+  else if (build.compiler && !build.compiler.found)
+    status = h("span", { class: "lab-ed-install" }, h("span", { class: "small", text: lt("lab.code.needCompiler", { mb: build.compiler.download_mb }) }), h("button", { class: "lab-chip pink", text: lt("lab.code.install"), onclick: () => void installCompiler() }));
+  else status = h("span", { class: "lab-muted small", text: build.note || (build.compiler?.source === "arduino" ? lt("lab.code.usingArduino") : lt("lab.code.ready")) });
+
+  const canBuild = inTauri() && !!build.compiler?.found && !build.busy;
+  const errors = h("div", { class: "lab-ed-diags" });
+  for (const d of build.diags.slice(0, 8)) {
+    const why = explainDiag(d.message);
+    errors.append(h("button", { class: `lab-ed-diag ${d.kind}`, onclick: () => goTo(d.line) },
+      h("b", { text: d.line ? lt("lab.code.line", { n: d.line }) : "" }), h("span", { text: d.message }), why ? h("em", { text: why }) : null));
+  }
+  if (inTauri() && !build.compiler) void checkCompiler();
+  return h("div", { class: "lab-code-left" },
+    h("div", { class: "lab-pane-head" }, programSelect(),
+      h("button", { class: "lab-chip pink", disabled: !canBuild, title: "Ctrl+Enter", text: build.busy ? lt("lab.code.building") : `▶ ${lt("lab.code.upload")}`, onclick: () => void checkAndUpload() }),
+      status, h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-chip", text: lt("lab.code.hide"), onclick: () => { ui.codeOpen = false; renderCode(); } })),
+    h("div", { class: "lab-ed" }, gutter, h("div", { class: "lab-ed-wrap" }, view, ta)),
+    build.diags.length ? errors : null);
 }
 
 /** Scope: add any pin to the timeline, or take one off (click its chip). */
@@ -2468,7 +2664,7 @@ function importProject() {
       const data = JSON.parse(await f.text()) as { circuit?: Circuit; name?: string };
       const c = data.circuit;
       if (!c || !Array.isArray(c.parts) || !Array.isArray(c.links)) throw new Error("not a circuit");
-      if (!PROGRAMS[c.program]) c.program = "blink";
+      if (!PROGRAMS[c.program] && !(c.program === "custom" && c.code)) c.program = "blink";
       if (running) setRunning(false);
       history.push(clone(circuit));
       project = { kind: "free", name: typeof data.name === "string" ? data.name.slice(0, 60) : null };
@@ -2767,7 +2963,7 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
       body.append(h("p", { class: "lab-muted", text: lt("lab.real.wireIntro") }), ol,
         h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: lt("lab.sch.title"), onclick: () => { closeModal(); schematicDialog(); } }), h("button", { class: "lab-chip", text: lt("lab.tool.pcb"), onclick: () => { closeModal(); pcbDialog(); } })));
     } else if (tab === "code") {
-      const prog = PROGRAMS[circuit.program];
+      const prog = programOf(circuit);
       const pre = h("pre", { class: "lab-real-code", text: prog?.ino ?? "" });
       const copy = h("button", { class: "lab-chip pink", text: lt("lab.real.copy"), onclick: async () => {
         try {

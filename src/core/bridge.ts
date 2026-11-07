@@ -179,6 +179,10 @@ export const Bridge = {
   labSaveImage: (name: string, png: number[]) => callOrThrow<string>("lab_save_image", { name, png }),
   labExport: (name: string, data: string) => callOrThrow<string>("lab_export", { name, data }),
   labSaveText: (name: string, ext: "svg" | "csv", data: string) => callOrThrow<string>("lab_save_text", { name, ext, data }),
+  labCompilerStatus: () => callOrThrow<{ found: boolean; source: "emery" | "arduino" | "path" | null; download_mb: number }>("lab_compiler_status"),
+  labCompilerInstall: () => callOrThrow<void>("lab_compiler_install"),
+  labCompile: (source: string, prototypes: string) =>
+    callOrThrow<{ ok: boolean; hex: string; size: number; diagnostics: { line: number; col: number; kind: "error" | "warning"; message: string }[]; log: string }>("lab_compile", { source, prototypes }),
   activeWindow: () => call<{ title: string; exe: string }>("active_window"),
   /** "letter" or "scam" about a file (photos from the phone). */
   assistFile: (path: string, task: string, note: string, reader: string) =>

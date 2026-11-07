@@ -340,6 +340,12 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
   - **Motor fan**: the fan spins 3 s, stops 2 s (~334 mA from the 9 V battery through the transistor). Wiring a motor straight to a pin shows a warning.
   - **Distance alarm**: Serial shows the distance (set it in This part, or move the Hand in front of the sensor); under 20 cm the buzzer beeps.
   - **Hello screen**: the 16×2 screen lights up and shows "Hello, Emery!" and a seconds counter. Move SDA off A4: the screen goes blank and the check says SDA/SCL must be on A4/A5.
+- [ ] **Your own code**: open the code panel (Open ▴), pick a program, click **✎ Edit a copy** (or choose "✎ my_code.ino" in the list).
+  - First time, if no Arduino IDE is installed: "Install the compiler" downloads Arduino's compiler (≈ 52 MB, once) with a progress bar, then works offline. With the Arduino IDE installed it says it uses that one.
+  - Edit (Tab indents, Enter keeps the indent), then **▶ Check & upload** (or Ctrl+Enter): it builds on this PC, shows "Uploaded: x KB of 32 KB" and runs the new code on the bench.
+  - Make a mistake (e.g. `digitalWrit`): the error shows with its line number (the line turns red in the margin), plus a plain-words hint; click it to jump there.
+  - Functions can be used before they are written (like in Arduino). `#include <Servo.h>`, `<Wire.h>`, `<LiquidCrystal_I2C.h>` work.
+  - Save the project: the code is saved with it and comes back on Open; Export/Import keeps it too.
 - [ ] **PWM (analogWrite)**: open **Fade**, Run: the blue LED smoothly brightens and dims; the meter on D9 shows the average voltage rising and falling. In Motor fan, analogWrite on pin 3 would change the fan speed (average current).
 - [ ] **Schematic** (Project tab, File / ⋯ menu, Build it for real → Wiring steps, or E): the Arduino on the left with the pins in use, each part as a symbol (LED, resistor, button, sensor box) on the right, one coloured line per net (5V red, GND black with ⏚, others coloured, dots where lines join, "nc" on unconnected pins). Traffic light shows the Green LED − straight on GND (the built-in mistake). Wiring list tab lists each net. Save schematic (.svg) and Wiring list (.csv) go to Documents\Emery Lab; Save as picture (.png) to Pictures\Emery Lab; Print prints only the drawing.
 - [ ] **Wireframe** (View tab, ⋯ menu, or I): every part turns into its skeleton of edges; works together with X-ray and Shadows; press again to go back.
