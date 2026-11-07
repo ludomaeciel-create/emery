@@ -16,6 +16,8 @@ import { insertion } from "./model";
 export interface PinSide {
   /** Arduino pin number (0–19) → is it an output, and is it HIGH? */
   mode(pin: number): "out-high" | "out-low" | "in" | "in-pullup";
+  /** Share of time the pin is HIGH while the code sends PWM (analogWrite), or null. */
+  duty?(pin: number): number | null;
 }
 
 /** What the sensors feel right now (the Hand tool changes it). */
@@ -224,6 +226,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (a && k) ledParts.push({ id: d.id, a: net(a), k: net(k), vf: d.vf ?? forwardVolts(d.color) });
   }
   const drivers: Driver[] = [];
+  const pwm: { n: string; d: number; driver: number }[] = [];
   if (uno) {
     drivers.push({ n: net(`${uno.id}:5V`), v: 5, r: 0.05 }, { n: net(`${uno.id}:3V3`), v: 3.3, r: 0.05 });
     if (chip)
@@ -231,7 +234,12 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         const name = pin < 14 ? `D${pin}` : `A${pin - 14}`;
         const mode = chip.mode(pin);
         const n = net(`${uno.id}:${name}`);
-        if (mode === "out-high") drivers.push({ n, v: 5, r: 25 });
+        const d = chip.duty?.(pin) ?? null;
+        if (d !== null && d > 0 && d < 1 && mode !== "in" && mode !== "in-pullup") {
+          // PWM: solved once LOW here, once more with only this pin HIGH (below).
+          pwm.push({ n, d, driver: drivers.length });
+          drivers.push({ n, v: 0, r: 25 });
+        } else if (mode === "out-high") drivers.push({ n, v: 5, r: 25 });
         else if (mode === "out-low") drivers.push({ n, v: 0, r: 25 });
         else if (mode === "in-pullup") drivers.push({ n, v: 5, r: 35_000 });
       }
@@ -317,7 +325,11 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       }
   }
   const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: 1 }));
-  const live = gnd && (uno || sources.length) ? analyse(gnd, drivers, res, ledParts, undefined, 1e-9, sources, bjts) : null;
+  const run = (ds: Driver[]) => analyse(gnd!, ds, res, ledParts, undefined, 1e-9, sources, bjts);
+  const base = gnd && (uno || sources.length) ? run(drivers) : null;
+  // With PWM pins, what you see and measure is the average over time: the
+  // all-LOW solution plus, for each PWM pin, its share of the time HIGH.
+  const live = base && pwm.length ? averaged(base, pwm.map((p) => ({ d: p.d, s: run(drivers.map((dr, i) => (i === p.driver ? { ...dr, v: 5 } : dr))) }))) : base;
   const motors = new Map<string, number>();
   if (live) for (const m of motorParts) motors.set(m.id, Math.abs(live.v(m.p) - live.v(m.n)) / 25 * 1000);
   if (live)
@@ -485,6 +497,16 @@ const LED_R = 8; // the LED's own resistance when it conducts
  * resistors are resistors, and an LED is a voltage drop plus a small resistance
  * while forward-biased, an open circuit otherwise (found by iterating).
  */
+type Analysis = ReturnType<typeof analyse>;
+
+/** Time-average of solutions: base + Σ duty × (solution with that pin HIGH − base). */
+function averaged(base: Analysis, highs: { d: number; s: Analysis }[]): Analysis {
+  const mix = (get: (a: Analysis) => number) => get(base) + highs.reduce((acc, h) => acc + h.d * (get(h.s) - get(base)), 0);
+  const ids = (m: (a: Analysis) => Map<string, number>) => new Set([base, ...highs.map((h) => h.s)].flatMap((a) => [...m(a).keys()]));
+  const mapMix = (m: (a: Analysis) => Map<string, number>) => new Map([...ids(m)].map((id) => [id, mix((a) => m(a).get(id) ?? 0)]));
+  return { v: (n: string) => mix((a) => a.v(n)), ledAmps: mapMix((a) => a.ledAmps), bjtAmps: mapMix((a) => a.bjtAmps), bjtState: base.bjtState };
+}
+
 // NPN transistor (2N2222-like): base–emitter is a diode (0.65 V, ~20 Ω); the
 // collector current is β × the base current until the transistor saturates,
 // where collector–emitter is a small 0.15 V drop. Found by iterating, like LEDs.

@@ -374,6 +374,28 @@ function buzzSound(on: boolean) {
   }
 }
 
+// PWM pins don't report every switch (hundreds a second); re-solve when the
+// duty changes noticeably, or when the pin stops pulsing (back to plain HIGH/LOW).
+const lastDuty = new Map<number, number>();
+let pwmSolvedAt = -1;
+function pwmWatch(pin: number) {
+  const d = chip.duty(pin);
+  if (d === null) return;
+  if (Math.abs((lastDuty.get(pin) ?? -1) - d) < 0.02) return;
+  lastDuty.set(pin, d);
+  // At most every 20 ms of chip time: smooth to the eye, light on the CPU.
+  if (chip.time - pwmSolvedAt < 0.02) return;
+  pwmSolvedAt = chip.time;
+  resolve();
+}
+function pwmEnded() {
+  for (const pin of [...lastDuty.keys()])
+    if (!chip.isPulsing(pin)) {
+      lastDuty.delete(pin);
+      resolve();
+    }
+}
+
 // The screen controller each wired screen shows (one per I2C address 0x27).
 let screenCtl = new Hd44780();
 let screenShown = -1;
@@ -2815,6 +2837,7 @@ async function start() {
     renderSerial();
   };
   chip.onPulse = (pin, us) => {
+    pwmWatch(pin);
     // An ultrasonic sensor hears its trigger (≥ 10 µs) and answers with an echo
     // as long as the sound's trip: 58 µs per cm, after a short 0.45 ms delay.
     if (us < 8 || !solved) return;
@@ -2822,6 +2845,7 @@ async function start() {
   };
   chip.onI2c = (_addr, byte) => screenCtl.pins(byte);
   chip.onTick = () => {
+    pwmEnded();
     drawTimeline();
     updateScreens();
     updateServos();
@@ -2863,5 +2887,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
     mode: (pin: number) => chip.mode(pin),
     meter: () => ({ ...ui.meter, nextProbe }),
+    chipInfo: (pin: number) => ({ t: chip.time, duty: chip.duty(pin), mode: chip.mode(pin), pulsing: chip.isPulsing(pin), us: chip.pulseUs(pin) }),
+    runFor: (sec: number) => chip.runUntil(chip.time + sec),
   };
 }

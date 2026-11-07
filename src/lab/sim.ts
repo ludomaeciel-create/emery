@@ -46,6 +46,13 @@ export class Uno {
   private rise = new Float64Array(20);
   private pulse = new Float64Array(20);
   private pulseAt = new Float64Array(20).fill(-1);
+  private period = new Float64Array(20);
+
+  /** Share of the time `pin` is HIGH while the code sends PWM (0–1), or null. */
+  duty(pin: number): number | null {
+    if (!this.isPulsing(pin) || !this.period[pin]) return null;
+    return Math.max(0, Math.min(1, this.pulse[pin] / 1e6 / this.period[pin]));
+  }
 
   /** Is the code sending short pulses on this pin (a servo signal)? */
   isPulsing(pin: number) {
@@ -119,6 +126,7 @@ export class Uno {
     this.rise.fill(0);
     this.pulse.fill(0);
     this.pulseAt.fill(-1);
+    this.period.fill(0);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.analog.forEach((v, i) => (this.adc.channelValues[i] = v));
     const twi = new AVRTWI(this.cpu, twiConfig, CLOCK);
@@ -158,7 +166,10 @@ export class Uno {
             const wasPulsing = this.isPulsing(pin);
             // Short HIGH pulses (servo signals, ultrasonic triggers) are measured
             // here instead of being reported one by one.
-            if (high) this.rise[pin] = t;
+            if (high) {
+              if (t - this.rise[pin] < 0.05) this.period[pin] = t - this.rise[pin];
+              this.rise[pin] = t;
+            }
             else if (t - this.rise[pin] < 0.003) {
               this.pulse[pin] = (t - this.rise[pin]) * 1e6;
               this.pulseAt[pin] = t;

@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import fadeHex from "./projects/fade.hex?raw";
+import fadeIno from "./projects/fade.ino?raw";
 import lcdHex from "./projects/lcd_hello.hex?raw";
 import lcdIno from "./projects/lcd_hello.ino?raw";
 import sonarHex from "./projects/distance_alarm.hex?raw";
@@ -43,6 +45,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  fade: { id: "fade", file: "fade.ino", hex: fadeHex, ino: fadeIno, pins: [9] },
   lcd_hello: { id: "lcd_hello", file: "lcd_hello.ino", hex: lcdHex, ino: lcdIno, pins: [] },
   distance_alarm: { id: "distance_alarm", file: "distance_alarm.ino", hex: sonarHex, ino: sonarIno, pins: [9, 8] },
   motor_fan: { id: "motor_fan", file: "motor_fan.ino", hex: fanHex, ino: fanIno, pins: [3] },
@@ -377,6 +380,24 @@ READY.push({
       wire("wd", ["lcd", "SDA"], ["uno", "A4"], "#3A8DDE"),
       wire("wc", ["lcd", "SCL"], ["uno", "A5"], "#F2C230"),
     ],
+  },
+});
+
+// Fade: the Blink circuit, but the LED on pin 9 (a PWM pin).
+READY.push({
+  id: "fade",
+  level: "beginner",
+  program: "fade",
+  steps: [
+    { add: ["uno", "bb"], focus: "uno" },
+    { add: ["led1"], focus: "led1" },
+    { add: ["w9"], focus: "w9" },
+    { add: ["r1", "gnd"], focus: "r1" },
+  ],
+  circuit: {
+    program: "fade",
+    parts: [UNO, BB, led("led1", "e10", "#3A8DDE")],
+    links: [wire("w9", ["uno", "D9"], ["bb", "c10"], "#3A8DDE"), res("r1", "a11", "tn11"), wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35")],
   },
 });
 

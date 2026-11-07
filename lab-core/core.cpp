@@ -66,8 +66,21 @@ void pinMode(uint8_t pin, uint8_t mode) {
   else { *ddr(pin) &= ~bit(pin); if (mode == INPUT_PULLUP) *port(pin) |= bit(pin); else *port(pin) &= ~bit(pin); }
 }
 
+// Disconnect a pin from its PWM timer (digitalWrite after analogWrite).
+static void pwmOff(uint8_t pin) {
+  switch (pin) {
+    case 6: TCCR0A &= ~(1 << COM0A1); break;
+    case 5: TCCR0A &= ~(1 << COM0B1); break;
+    case 9: TCCR1A &= ~(1 << COM1A1); break;
+    case 10: TCCR1A &= ~(1 << COM1B1); break;
+    case 11: TCCR2A &= ~(1 << COM2A1); break;
+    case 3: TCCR2A &= ~(1 << COM2B1); break;
+  }
+}
+
 void digitalWrite(uint8_t pin, uint8_t value) {
   if (pin > 19) return;
+  pwmOff(pin);
   if (value) *port(pin) |= bit(pin); else *port(pin) &= ~bit(pin);
 }
 
@@ -76,8 +89,27 @@ int digitalRead(uint8_t pin) {
   return (*inp(pin) & bit(pin)) ? HIGH : LOW;
 }
 
-// Simple on/off version for now: the lab shows the pin as on above half.
-void analogWrite(uint8_t pin, int value) { pinMode(pin, OUTPUT); digitalWrite(pin, value >= 128 ? HIGH : LOW); }
+// PWM like the Arduino Uno: pins 5 and 6 on timer 0 (fast, ~980 Hz), 9 and 10
+// on timer 1 and 3 and 11 on timer 2 (phase-correct, ~490 Hz). The pin is
+// HIGH for value/255 of the time. Other pins: on above half.
+void analogWrite(uint8_t pin, int value) {
+  pinMode(pin, OUTPUT);
+  if (value <= 0) { digitalWrite(pin, LOW); return; }
+  if (value >= 255) { digitalWrite(pin, HIGH); return; }
+  switch (pin) {
+    case 6: TCCR0A |= (1 << COM0A1); OCR0A = value; break;
+    case 5: TCCR0A |= (1 << COM0B1); OCR0B = value; break;
+    case 9: case 10:
+      if (!(TCCR1B & 7)) { TCCR1A = (1 << WGM10); TCCR1B = (1 << CS11) | (1 << CS10); }
+      if (pin == 9) { TCCR1A |= (1 << COM1A1); OCR1A = value; } else { TCCR1A |= (1 << COM1B1); OCR1B = value; }
+      break;
+    case 3: case 11:
+      if (!(TCCR2B & 7)) { TCCR2A = (1 << WGM20); TCCR2B = (1 << CS22); }
+      if (pin == 11) { TCCR2A |= (1 << COM2A1); OCR2A = value; } else { TCCR2A |= (1 << COM2B1); OCR2B = value; }
+      break;
+    default: digitalWrite(pin, value >= 128 ? HIGH : LOW);
+  }
+}
 
 // 10-bit reading (0–1023) of A0–A5 against the 5 V supply.
 int analogRead(uint8_t pin) {
@@ -129,8 +161,8 @@ void SerialPort::print(double x, int digits) {
 void SerialPort::println() { write('\r'); write('\n'); }
 
 int main() {
-  TCCR0A = 0;
-  TCCR0B = (1 << CS01) | (1 << CS00); // prescaler 64
+  TCCR0A = (1 << WGM01) | (1 << WGM00); // fast PWM (overflows every 256 ticks, as before)
+  TCCR0B = (1 << CS01) | (1 << CS00);   // prescaler 64
   TIMSK0 = 1 << TOIE0;
   sei();
   setup();
