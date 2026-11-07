@@ -557,6 +557,29 @@ export function makeBattery(volts: number): THREE.Group {
   return shadowed(g);
 }
 
+// ─── TMP36 temperature sensor (TO-92: a little black half-cylinder) ───────────
+
+export function makeTmp(): THREE.Group {
+  const g = new THREE.Group();
+  const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
+  for (const x of [-2.54, 0, 2.54]) {
+    const pts = [new THREE.Vector3(x, 0, 0), new THREE.Vector3(x, 2.5, 0), new THREE.Vector3(x * 0.5, 4.2, 0), new THREE.Vector3(x * 0.5, 5.2, 0)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.22, 6), leg));
+  }
+  // Half a cylinder: round back, flat printed front (facing +z).
+  const print = canvasTex(128, 128, (c) => {
+    c.fillStyle = "#1A1B1E"; c.fillRect(0, 0, 128, 128);
+    c.fillStyle = "#D8DCE0"; c.font = `bold 26px ${FONT}`; c.fillText("TMP", 34, 56); c.fillText("36", 46, 86);
+  });
+  const shell = std("#1A1B1E", { roughness: 0.5 });
+  const half = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 5, 24, 1, false, Math.PI / 2, Math.PI), shell);
+  half.position.set(0, 7.7, 0);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 5), std("#ffffff", { map: print, roughness: 0.5 }));
+  face.position.set(0, 7.7, 0.01);
+  g.add(half, face);
+  return shadowed(g);
+}
+
 // ─── Active buzzer (12 mm, + and − legs three holes apart) ─────────────────────
 
 export interface Buzzer {

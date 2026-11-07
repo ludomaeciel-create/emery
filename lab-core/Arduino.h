@@ -44,6 +44,8 @@ public:
   void print(int n) { print((long)n); }
   void print(unsigned long n);
   void print(char c) { write(c); }
+  void print(double x, int digits = 2);
+  void println(double x, int digits = 2) { print(x, digits); println(); }
   void println();
   void println(const char *s) { print(s); println(); }
   void println(long n) { print(n); println(); }

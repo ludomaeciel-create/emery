@@ -143,6 +143,12 @@ const world: SensorWorld = {
   loud() {
     return performance.now() - hand.clapAt < 250;
   },
+  // A hand held right over a temperature sensor warms it by about 8 °C.
+  heat(id) {
+    const p = partOf(id);
+    if (!p || mode.kind !== "hand" || hand.kind !== "hand" || !hand.over) return 0;
+    return Math.hypot(p.x - hand.x, p.z - hand.z) < 25 * Math.max(hand.size, 0.5) && hand.height < 70 ? 8 : 0;
+  },
 };
 
 function clap() {
@@ -654,7 +660,7 @@ function startFromCard(it: CatalogItem, e: PointerEvent) {
     return;
   }
   const t = it.type as PlacedType;
-  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined };
+  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined };
   setMode({ kind: "place", ghost });
   cardDrag = { x: e.clientX, y: e.clientY };
 }
@@ -1147,7 +1153,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.power", types: ["battery"] },
   { key: "lab.br.lights", types: ["led", "rgb"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
-  { key: "lab.br.sensors", types: ["ldr", "pir", "mic"] },
+  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp"] },
   { key: "lab.br.resistors", types: ["resistor"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
@@ -1911,6 +1917,19 @@ function partBox(): HTMLElement {
     if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
     if (stats.childElementCount) box.append(stats);
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
+    if (p.type === "tmp") {
+      const t = Math.round(p.value ?? 25);
+      const room = h("input", { type: "range", min: "-10", max: "60", value: String(t), class: "lab-range wide" }) as HTMLInputElement;
+      const out = h("b", { class: "lab-mono", text: `${t} °C` });
+      room.addEventListener("input", () => {
+        out.textContent = `${room.value} °C`;
+        const q = circuit.parts.find((x) => x.id === p.id);
+        if (q) q.value = Number(room.value);
+        resolve();
+      });
+      room.addEventListener("change", () => { dirty = true; renderTop(); });
+      box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.roomTemp") }), room, out), h("span", { class: "lab-muted small", text: lt("lab.tmp.hint") }));
+    }
     if (p.type === "pot") {
       const v = Math.round((p.value ?? 0.5) * 100);
       const knob = h("input", { type: "range", min: "0", max: "100", value: String(v), class: "lab-range wide" }) as HTMLInputElement;
@@ -2514,6 +2533,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   rgb: { search: "RGB LED 5mm common cathode", each: 0.15, pack: 10, packPrice: 1.5, note: "lab.real.note.rgb" },
   buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
   pot: { search: "10k potentiometer breadboard", each: 0.6 },
+  tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
 };
 
 function openLink(url: string) {

@@ -39,6 +39,7 @@ export const CATALOG: CatalogItem[] = [
   { id: "pot", cat: "inputs", type: "pot", price: 0.6, tags: "potentiometer potentiomètre knob bouton rotatif 10k variable resistor" },
   { id: "ldr", cat: "sensors", type: "ldr", price: 1, tags: "light sensor ldr photoresistor capteur lumière kihisi mwanga" },
   { id: "pir", cat: "sensors", type: "pir", price: 2, tags: "motion sensor pir hc-sr501 mouvement mwendo infrared" },
+  { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
   res(100),
   res(220, "led"),

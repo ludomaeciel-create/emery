@@ -26,6 +26,8 @@ export interface SensorWorld {
   motion(id: string): boolean;
   /** Is it loud at the sound sensor (a clap)? */
   loud(id: string): boolean;
+  /** Extra warmth on a temperature sensor, °C (a hand holding it). */
+  heat?(id: string): number;
 }
 
 export const QUIET_ROOM: SensorWorld = { light: () => 0.6, motion: () => false, loud: () => false };
@@ -232,7 +234,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   // a voltage that follows the world.
   const activeSensors = new Set<string>();
   for (const p of c.parts) {
-    if (p.type !== "ldr" && p.type !== "pir" && p.type !== "mic") continue;
+    if (p.type !== "ldr" && p.type !== "pir" && p.type !== "mic" && p.type !== "tmp") continue;
     const vcc = legNode(p.id, "VCC"), g = legNode(p.id, "GND"), out = legNode(p.id, "OUT");
     if (!vcc || !g || !out) {
       problems.push({ kind: "unplugged", part: p.id });
@@ -243,7 +245,12 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       problems.push({ kind: "unpowered", part: p.id });
       continue;
     }
-    if (p.type === "ldr") {
+    if (p.type === "tmp") {
+      // TMP36: 0.5 V at 0 °C, +10 mV per °C. The room is the part's own setting.
+      const t = (p.value ?? 25) + (world.heat?.(p.id) ?? 0);
+      activeSensors.add(p.id);
+      drivers.push({ n: net(out), v: Math.max(0, Math.min(supply, 0.5 + 0.01 * t)), r: 100 });
+    } else if (p.type === "ldr") {
       // A light-dependent resistor divider: brighter light, lower voltage.
       activeSensors.add(p.id);
       drivers.push({ n: net(out), v: supply * (1 - 0.8 * Math.min(1, Math.max(0, world.light(p.id)))), r: 10_000 });

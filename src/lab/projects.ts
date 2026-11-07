@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import thermoHex from "./projects/thermometer.hex?raw";
+import thermoIno from "./projects/thermometer.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
 import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
@@ -33,6 +35,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  thermometer: { id: "thermometer", file: "thermometer.ino", hex: thermoHex, ino: thermoIno, pins: [13] },
   rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
 };
 
@@ -229,6 +232,31 @@ READY.push({
   },
 });
 READY[READY.length - 1].circuit.links[0].ohms = 1000;
+
+// TMP36 in c4–c6 (+, out, GND): 5V → a4, A0 → a5, a6 → − rail; red LED on 13.
+READY.push({
+  id: "thermometer",
+  level: "beginner",
+  program: "thermometer",
+  steps: [
+    { add: ["uno", "bb"], focus: "uno" },
+    { add: ["tmp", "w5v", "wsg"], focus: "tmp" },
+    { add: ["wout"], focus: "wout" },
+    { add: ["led1", "w13", "r1", "gnd"], focus: "led1" },
+  ],
+  circuit: {
+    program: "thermometer",
+    parts: [UNO, BB, { id: "tmp", type: "tmp", x: hole("c5").x, z: hole("c5").z, rot: 0, value: 25 }, led("led1", "e14", "#FF3B4E")],
+    links: [
+      wire("w5v", ["uno", "5V"], ["bb", "a4"], "#E2464F"),
+      wire("wsg", ["bb", "a6"], ["bb", "tn6"], "#2B2F35"),
+      wire("wout", ["uno", "A0"], ["bb", "a5"], "#F08A24"),
+      wire("w13", ["uno", "D13"], ["bb", "c14"], "#E2464F"),
+      res("r1", "a15", "tn15"),
+      wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+    ],
+  },
+});
 
 /** The circuit as it stands after `step` steps (0 = empty mat). */
 export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circuit {

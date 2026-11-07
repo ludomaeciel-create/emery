@@ -100,6 +100,18 @@ void SerialPort::print(unsigned long n) {
   while (i) write(buf[--i]);
 }
 void SerialPort::print(long n) { if (n < 0) { write('-'); n = -n; } print((unsigned long)n); }
+void SerialPort::print(double x, int digits) {
+  if (x < 0) { write('-'); x = -x; }
+  double r = 0.5;
+  for (int i = 0; i < digits; i++) r /= 10;
+  x += r;
+  unsigned long whole = (unsigned long)x;
+  print(whole);
+  if (digits <= 0) return;
+  write('.');
+  double frac = x - whole;
+  for (int i = 0; i < digits; i++) { frac *= 10; int d = (int)frac; write('0' + d); frac -= d; }
+}
 void SerialPort::println() { write('\r'); write('\n'); }
 
 int main() {

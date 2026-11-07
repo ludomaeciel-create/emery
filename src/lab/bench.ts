@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makePot, makeResistor, makeRgb, makeSensor, makeUno, makeWire, type Button, type Buzzer, type Led, type Pot, type Rgb, type Sensor, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makePot, makeResistor, makeRgb, makeSensor, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Pot, type Rgb, type Sensor, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -260,6 +260,7 @@ export class Bench {
       const sensor = makeSensor(p.type);
       return { sig: "", group: sensor.group, sensor };
     }
+    if (p.type === "tmp") return { sig: "", group: makeTmp() };
     if (p.type === "battery") return { sig: "", group: makeBattery(p.volts ?? 9) };
     if (p.type === "rgb") {
       const rgb = makeRgb();

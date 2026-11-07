@@ -12,9 +12,9 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
   return t !== "uno" && t !== "breadboard" && t !== "battery";
@@ -32,7 +32,7 @@ export interface Placed {
   /** Quarter turns, 0–3. */
   rot: number;
   color?: string;
-  /** A knob's position, 0 to 1 (potentiometer). */
+  /** A knob's position, 0 to 1 (potentiometer); the room's °C (temperature sensor). */
   value?: number;
   /** A battery's voltage (9 or 12). */
   volts?: number;
@@ -98,6 +98,8 @@ const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
   led: { A: [-1.27, 0], K: [1.27, 0] },
   // RGB LED, common cathode: red, the long common leg (−), green, blue.
   rgb: { R: [-3.81, 0], K: [-1.27, 0], G: [1.27, 0], B: [3.81, 0] },
+  // TMP36 temperature sensor, flat side toward you: +Vs, Vout, GND.
+  tmp: { VCC: [-2.54, 0], OUT: [0, 0], GND: [2.54, 0] },
   // Active buzzer: + and − legs 7.6 mm apart (three holes).
   buzzer: { P: [-3.81, 0], N: [3.81, 0] },
   // Potentiometer: end 1, wiper W in the middle, end 2.
@@ -117,6 +119,7 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   buzzer: [12, 12],
   rgb: [10, 6],
   battery: [30, 52],
+  tmp: [6, 6],
   pot: [10, 12],
 };
 
