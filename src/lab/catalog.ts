@@ -4,8 +4,8 @@
 
 import type { LinkedType, PlacedType } from "./model";
 
-export type Category = "boards" | "power" | "lights" | "inputs" | "sensors" | "motors" | "passive" | "sound" | "wires";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "inputs", "sensors", "motors", "passive", "sound", "wires"];
+export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "sound" | "wires";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "passive", "sound", "wires"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -35,6 +35,7 @@ export const CATALOG: CatalogItem[] = [
   led("led-blue", "#3A8DDE", "blue bleu bluu"),
   led("led-white", "#F4F4F4", "white blanc nyeupe"),
   { id: "rgb", cat: "lights", type: "rgb", price: 0.15, tags: "rgb led colour color couleur rangi common cathode multicolor" },
+  { id: "lcd", cat: "screens", type: "lcd", price: 4, tags: "lcd screen écran skrini display 16x2 1602 i2c pcf8574 text texte" },
   { id: "button", cat: "inputs", type: "button", price: 0.1, tags: "push button bouton poussoir kitufe switch tactile" },
   { id: "pot", cat: "inputs", type: "pot", price: 0.6, tags: "potentiometer potentiomètre knob bouton rotatif 10k variable resistor" },
   { id: "ldr", cat: "sensors", type: "ldr", price: 1, tags: "light sensor ldr photoresistor capteur lumière kihisi mwanga" },

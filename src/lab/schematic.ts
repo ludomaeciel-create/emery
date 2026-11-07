@@ -75,6 +75,10 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
   };
   for (const p of parts) {
     if (p.type === "uno") continue;
+    if (p.type === "lcd") {
+      blocks.push({ id: p.id, kind: "lcd", top: 0, h: 0, pins: ["GND", "VCC", "SDA", "SCL"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
+      continue;
+    }
     if (p.type === "motor") {
       blocks.push({ id: p.id, kind: "motor", top: 0, h: 0, pins: [["+", "+"], ["-", "−"]].map(([pin, lbl]) => ({ label: lbl, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${lbl}` })) });
       continue;
@@ -190,6 +194,8 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<path d="M${cx} ${cy - 28}v8l8 4-16 6 16 6-16 6 16 6-8 4v8" stroke="#222" stroke-width="1.8" fill="none"/><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
     } else if (b.kind === "button") {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 10}" x2="${cx}" y2="${cy + 26}"/><circle cx="${cx}" cy="${cy - 10}" r="2.5" fill="#222"/><circle cx="${cx}" cy="${cy + 10}" r="2.5" fill="#222"/><line x1="${cx - 8}" y1="${cy - 12}" x2="${cx - 8}" y2="${cy + 12}"/><line x1="${cx - 8}" y1="${cy}" x2="${cx - 18}" y2="${cy}"/></g>`);
+    } else if (b.kind === "lcd") {
+      g.push(`<rect x="${cx - 40}" y="${cy - 16}" width="70" height="28" rx="3" fill="#2456D6" stroke="#222" stroke-width="1.6"/><text x="${cx - 5}" y="${cy + 3}" font-size="10" font-family="Consolas, monospace" fill="#EAF2FF" text-anchor="middle">16×2 · 0x27</text>`);
     } else if (b.kind === "motor") {
       g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#FFF" stroke="#222" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#222" text-anchor="middle">M</text>`);
     } else if (b.kind === "npn") {

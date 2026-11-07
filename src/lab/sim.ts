@@ -2,7 +2,7 @@
 // the project's compiled program. Nothing here is faked: the LEDs follow the
 // chip's real pin registers and the serial monitor shows what the code prints.
 
-import { AVRADC, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, usart0Config } from "avr8js";
+import { AVRADC, AVRIOPort, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, twiConfig, usart0Config } from "avr8js";
 
 const CLOCK = 16_000_000;
 
@@ -51,6 +51,10 @@ export class Uno {
   isPulsing(pin: number) {
     return this.pulseAt[pin] >= 0 && this.time - this.pulseAt[pin] < 0.05;
   }
+
+  /** I2C addresses that answer (devices wired to A4/A5), and what they receive. */
+  i2cDevices = new Set<number>();
+  onI2c: (addr: number, byte: number) => void = () => {};
 
   /** Drive `pin` HIGH for `widthUs`, starting `afterUs` from now (an ultrasonic echo). */
   echo(pin: number, afterUs: number, widthUs: number) {
@@ -117,6 +121,25 @@ export class Uno {
     this.pulseAt.fill(-1);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.analog.forEach((v, i) => (this.adc.channelValues[i] = v));
+    const twi = new AVRTWI(this.cpu, twiConfig, CLOCK);
+    let target = -1;
+    twi.eventHandler = {
+      start: () => twi.completeStart(),
+      stop: () => {
+        target = -1;
+        twi.completeStop();
+      },
+      connectToSlave: (addr, write) => {
+        const ok = write && this.i2cDevices.has(addr);
+        target = ok ? addr : -1;
+        twi.completeConnect(ok);
+      },
+      writeByte: (value) => {
+        if (target >= 0) this.onI2c(target, value);
+        twi.completeWrite(target >= 0);
+      },
+      readByte: () => twi.completeRead(0xff),
+    };
     const usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
     usart.onByteTransmit = (b) => {
       if (b === 10) {

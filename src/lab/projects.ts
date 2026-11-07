@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import lcdHex from "./projects/lcd_hello.hex?raw";
+import lcdIno from "./projects/lcd_hello.ino?raw";
 import sonarHex from "./projects/distance_alarm.hex?raw";
 import sonarIno from "./projects/distance_alarm.ino?raw";
 import fanHex from "./projects/motor_fan.hex?raw";
@@ -41,6 +43,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  lcd_hello: { id: "lcd_hello", file: "lcd_hello.ino", hex: lcdHex, ino: lcdIno, pins: [] },
   distance_alarm: { id: "distance_alarm", file: "distance_alarm.ino", hex: sonarHex, ino: sonarIno, pins: [9, 8] },
   motor_fan: { id: "motor_fan", file: "motor_fan.ino", hex: fanHex, ino: fanIno, pins: [3] },
   knob_servo: { id: "knob_servo", file: "knob_servo.ino", hex: servoHex, ino: servoIno, pins: [] },
@@ -349,6 +352,30 @@ READY.push({
       wire("we", ["uno", "D10"], ["bb", "a6"], "#3A8DDE"),
       wire("wb", ["uno", "D8"], ["bb", "a20"], "#F08A24"),
       wire("wbn", ["bb", "a23"], ["bb", "tn23"], "#2B2F35"),
+    ],
+  },
+});
+
+// The 16×2 screen on the mat in front of the Arduino, wired straight to the
+// Uno's 5V, GND, A4 (SDA) and A5 (SCL).
+READY.push({
+  id: "lcd_hello",
+  level: "beginner",
+  program: "lcd_hello",
+  steps: [
+    { add: ["uno"], focus: "uno" },
+    { add: ["lcd"], focus: "lcd" },
+    { add: ["wg", "wv"], focus: "lcd" },
+    { add: ["wd", "wc"], focus: "lcd" },
+  ],
+  circuit: {
+    program: "lcd_hello",
+    parts: [UNO, { id: "lcd", type: "lcd", x: 40, z: 74, rot: 0 }],
+    links: [
+      wire("wg", ["lcd", "GND"], ["uno", "GND2"], "#2B2F35"),
+      wire("wv", ["lcd", "VCC"], ["uno", "5V"], "#E2464F"),
+      wire("wd", ["lcd", "SDA"], ["uno", "A4"], "#3A8DDE"),
+      wire("wc", ["lcd", "SCL"], ["uno", "A5"], "#F2C230"),
     ],
   },
 });

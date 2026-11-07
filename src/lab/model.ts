@@ -12,12 +12,12 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd";
 /** Parts that plug into breadboard holes with their legs. */
 export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
@@ -26,9 +26,11 @@ export const BATTERY_PINS: Record<string, [number, number, number]> = { "+": [-4
 export const SERVO_PINS: Record<string, [number, number, number]> = { GND: [-2.54, 1.2, 40], "V+": [0, 1.2, 40], SIG: [2.54, 1.2, 40] };
 /** A DC motor's two leads (red +, black −). */
 export const MOTOR_PINS: Record<string, [number, number, number]> = { "+": [-3, 1.2, 26], "-": [3, 1.2, 26] };
+/** The 16×2 screen's I2C backpack header, on its left end. */
+export const LCD_PINS: Record<string, [number, number, number]> = { GND: [-44, 1.2, -3.81], VCC: [-44, 1.2, -1.27], SDA: [-44, 1.2, 1.27], SCL: [-44, 1.2, 3.81] };
 /** Terminal pins of parts that sit on the mat and are wired (not plugged in). */
 export function terminalPins(t: PlacedType): Record<string, [number, number, number]> | null {
-  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : null;
+  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : null;
 }
 export type LinkedType = "wire" | "resistor";
 
@@ -135,6 +137,7 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   servo: [24, 34],
   npn: [6, 6],
   sonar: [45, 12],
+  lcd: [92, 38],
   motor: [26, 34],
   pot: [10, 12],
 };

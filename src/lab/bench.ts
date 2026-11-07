@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeSensor, makeServo, makeSonar, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Sensor, type Servo, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -32,6 +32,7 @@ interface Drawn {
   rgb?: Rgb;
   servo?: Servo;
   motor?: Motor;
+  screen?: Screen;
 }
 
 export class Bench {
@@ -266,6 +267,10 @@ export class Bench {
       const servo = makeServo();
       return { sig: "", group: servo.group, servo };
     }
+    if (p.type === "lcd") {
+      const screen = makeScreen();
+      return { sig: "", group: screen.group, screen };
+    }
     if (p.type === "sonar") return { sig: "", group: makeSonar() };
     if (p.type === "npn") return { sig: "", group: makeNpn() };
     if (p.type === "motor") {
@@ -430,6 +435,10 @@ export class Bench {
   /** A clap: the hand jumps a little. */
   clap() {
     this.clapT0 = performance.now();
+  }
+
+  setScreen(id: string, lines: [string, string], backlight: boolean) {
+    this.drawn.get(id)?.screen?.show(lines, backlight);
   }
 
   setMotor(id: string, rps: number) {

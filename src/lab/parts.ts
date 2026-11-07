@@ -747,6 +747,61 @@ export function makeSonar(): THREE.Group {
   return shadowed(g);
 }
 
+// ─── 16×2 character screen with an I2C backpack ───────────────────────────────
+
+export interface Screen {
+  group: THREE.Group;
+  show(lines: [string, string], backlight: boolean): void;
+}
+
+export function makeScreen(): Screen {
+  const g = new THREE.Group();
+  // Green board 80 × 36 mm, black frame, the glass on top facing up.
+  box(g, 80, 1.6, 36, std("#1F6B3A", { roughness: 0.55 }), 0, 9, 0, 0.5);
+  for (const [x, z] of [[-37, -15.5], [37, -15.5], [-37, 15.5], [37, 15.5]]) cyl(g, 1.6, 1.8, std("#C8CDD2", { metalness: 0.8 }), x, 9, z, 14);
+  box(g, 71, 7, 26, std("#121316", { roughness: 0.5 }), 2, 13.3, 0, 0.6);
+  const W = 640, H = 160;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const glassMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.25, emissive: "#ffffff", emissiveMap: tex, emissiveIntensity: 0.9 });
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(64.5, 16.1), glassMat);
+  glass.rotation.x = -Math.PI / 2;
+  glass.position.set(2, 16.82, 0);
+  g.add(glass);
+  // The backpack under the board, its four-pin header pointing left.
+  box(g, 42, 1.6, 19, std("#1A1B1E"), -4, 5.5, 0, 0.3);
+  box(g, 6, 9, 9, std("#2E68C9"), 10, 3.8, 3, 0.3); // contrast trimmer
+  box(g, 2.5, 2.5, 10.2, std("#141619"), -42, 2.5, 0);
+  for (const z of [-3.81, -1.27, 1.27, 3.81]) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(6, 0.64, 0.64), std("#D9B84A", { metalness: 0.9, roughness: 0.3 }));
+    pin.position.set(-44, 1.2, z);
+    g.add(pin);
+  }
+  const draw = (lines: [string, string], light: boolean) => {
+    const c = canvas.getContext("2d")!;
+    c.fillStyle = light ? "#2456D6" : "#0D1A3D";
+    c.fillRect(0, 0, W, H);
+    // The 5×8-dot cells, faintly visible like on a real screen.
+    const cw = W / 16, ch = H / 2;
+    c.fillStyle = light ? "rgba(255,255,255,0.07)" : "rgba(255,255,255,0.03)";
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 16; i++) c.fillRect(i * cw + 3, r * ch + 8, cw - 6, ch - 16);
+    c.fillStyle = light ? "#EAF2FF" : "#5A6A8F";
+    c.font = `bold ${Math.round(ch * 0.62)}px Consolas, "Courier New", monospace`;
+    c.textBaseline = "middle";
+    c.textAlign = "center";
+    for (let r = 0; r < 2; r++) for (let i = 0; i < 16; i++) c.fillText(lines[r][i] ?? " ", i * cw + cw / 2, r * ch + ch / 2 + 2);
+    glassMat.emissiveIntensity = light ? 0.9 : 0.15;
+    tex.needsUpdate = true;
+  };
+  draw(["                ", "                "], false);
+  shadowed(g);
+  glass.castShadow = false;
+  return { group: g, show: draw };
+}
+
 // ─── Active buzzer (12 mm, + and − legs three holes apart) ─────────────────────
 
 export interface Buzzer {

@@ -25,6 +25,7 @@ import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
 import { thumbnail } from "./thumbs";
+import { Hd44780 } from "./lcd";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -339,6 +340,8 @@ function resolve() {
   for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
   buzzSound(solved.buzzers.size > 0);
   findServoPins();
+  screenShown = -1;
+  updateScreens();
   for (const p of circuit.parts) if (p.type === "motor") bench.setMotor(p.id, Math.max(0, ((solved.motors.get(p.id) ?? 0) - 40) / 12));
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
@@ -368,6 +371,21 @@ function buzzSound(on: boolean) {
     }
   } catch {
     buzzOsc = null;
+  }
+}
+
+// The screen controller each wired screen shows (one per I2C address 0x27).
+let screenCtl = new Hd44780();
+let screenShown = -1;
+
+function updateScreens() {
+  const ok = solved?.screens.filter((s) => s.ok) ?? [];
+  chip.i2cDevices = new Set(ok.length && running ? [0x27] : []);
+  if (screenCtl.version === screenShown) return;
+  screenShown = screenCtl.version;
+  for (const s of solved?.screens ?? []) {
+    if (s.ok && running) bench.setScreen(s.id, screenCtl.lines(), screenCtl.backlight);
+    else bench.setScreen(s.id, ["                ", "                "], false);
   }
 }
 
@@ -406,6 +424,8 @@ function updateServos() {
 
 function setRunning(on: boolean) {
   running = on;
+  screenCtl = new Hd44780();
+  screenShown = -1;
   if (on) {
     ensureProgram();
     chip.reset();
@@ -1202,6 +1222,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.boards", types: ["uno", "breadboard"] },
   { key: "lab.cat.power", types: ["battery"] },
   { key: "lab.br.lights", types: ["led", "rgb"] },
+  { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar"] },
   { key: "lab.cat.motors", types: ["servo", "motor"] },
@@ -2607,6 +2628,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   sonar: { search: "HC-SR04 ultrasonic sensor", each: 1.5 },
+  lcd: { search: "1602 LCD 16x2 I2C module blue", each: 4, note: "lab.real.note.lcd" },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
 };
 
@@ -2624,6 +2646,7 @@ function holeWords(pin: string): string {
 function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
+  if (p?.type === "lcd") return lt("lab.real.screenPin", { part: label(p.id), pin: ref.pin });
   if (p?.type === "motor") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "servo") return lt("lab.real.servoLead", { part: label(p.id), lead: lt(`lab.real.servo.${ref.pin === "V+" ? "vp" : ref.pin.toLowerCase()}` as LabKey) });
   if (p?.type === "battery") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
@@ -2637,6 +2660,7 @@ function wiringSteps(): string[] {
   if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.uno"));
   if (circuit.parts.some((p) => p.type === "breadboard")) steps.push(lt("lab.real.step.bb"));
   for (const p of circuit.parts) if (p.type === "battery") steps.push(lt("lab.real.step.battery", { part: label(p.id) }));
+  for (const p of circuit.parts) if (p.type === "lcd") steps.push(lt("lab.real.step.lcd", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "motor") steps.push(lt("lab.real.step.motor", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) {
@@ -2796,8 +2820,10 @@ async function start() {
     if (us < 8 || !solved) return;
     for (const s of solved.sonars) if (s.trig === pin && s.echo !== null) chip.echo(s.echo, 450, sonarCm(s.id) * 58);
   };
+  chip.onI2c = (_addr, byte) => screenCtl.pins(byte);
   chip.onTick = () => {
     drawTimeline();
+    updateScreens();
     updateServos();
   };
   bench.onFrame = placeNotes;

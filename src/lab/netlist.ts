@@ -41,7 +41,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -59,6 +59,8 @@ export interface Solved {
   buzzers: Set<string>;
   /** Current through each DC motor, mA. */
   motors: Map<string, number>;
+  /** Screens, and whether they are powered and on the I2C pins. */
+  screens: { id: string; ok: boolean }[];
   /** Powered ultrasonic sensors and the Arduino pins on their TRIG and ECHO. */
   sonars: { id: string; trig: number | null; echo: number | null }[];
   problems: Problem[];
@@ -377,6 +379,17 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (!uno || net(`${p.id}:V+`) !== net(`${uno.id}:5V`) || net(`${p.id}:GND`) !== gnd) problems.push({ kind: "unpowered", part: p.id });
   }
 
+  // Screens: 5 V, GND, and the I2C lines SDA → A4, SCL → A5.
+  const screens: { id: string; ok: boolean }[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "lcd") continue;
+    const powered = !!uno && net(`${p.id}:VCC`) === net(`${uno.id}:5V`) && net(`${p.id}:GND`) === gnd;
+    if (!powered) problems.push({ kind: "unpowered", part: p.id });
+    const bus = !!uno && net(`${p.id}:SDA`) === net(`${uno.id}:A4`) && net(`${p.id}:SCL`) === net(`${uno.id}:A5`);
+    if (powered && !bus) problems.push({ kind: "i2cWires", part: p.id });
+    screens.push({ id: p.id, ok: powered && bus });
+  }
+
   // Batteries: shorted, or more than 5 V pushed into the Arduino.
   for (const b of batteries) {
     if (b.p === b.n) problems.push({ kind: "batShort", part: b.id });
@@ -438,7 +451,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, sonars: sonarPins, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, sonars: sonarPins, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────
