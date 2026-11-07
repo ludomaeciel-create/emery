@@ -65,6 +65,7 @@ const ui = {
   tab: "build" as Tab,
   meter: { mode: "V" as MeterMode, red: null as PinRef | null, black: null as PinRef | null, part: null as string | null },
   xray: false,
+  wireframe: false,
   shadows: true,
   mat: "#1F2B3D" as string | null,
   scopePins: null as number[] | null,
@@ -855,6 +856,7 @@ function onKey(e: KeyboardEvent) {
     saveDialog();
   } else if (e.ctrlKey || e.metaKey || e.altKey) return;
   else if (e.key === "w" || e.key === "W") setMode({ kind: "link", type: "wire", start: null });
+  else if (e.key === "i" || e.key === "I") toggleWireframe();
   else if (e.key === "b" || e.key === "B") { browser.open = !browser.open; renderBrowser(); }
   else if (e.key === "j" || e.key === "J") setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" });
   else if (e.key === "g" || e.key === "G") setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" });
@@ -929,6 +931,7 @@ const ICONS = {
   hand: `<path d="M6 9V3.5a1.2 1.2 0 0 1 2.4 0V8M8.4 8V2.5a1.2 1.2 0 0 1 2.4 0V8M10.8 8V3.5a1.2 1.2 0 0 1 2.4 0V10c0 3.5-2 6-5 6-2.5 0-3.5-1.5-5-4L2 9.5a1.2 1.2 0 0 1 2-1.3L6 10.5" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/>`,
   scope: `<rect x="1.5" y="3" width="15" height="12" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M3 11h3V6h3v6h3V7h3" stroke="currentColor" stroke-width="1.4" fill="none"/>`,
   charts: `<path d="M3 15V3M3 15h12M6 12V8M9 12V5M12 12v-3" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/>`,
+  wireframe: `<path d="M9 2l6.5 3.7v6.6L9 16l-6.5-3.7V5.7z M9 2v14 M2.5 5.7L15.5 12.3 M15.5 5.7L2.5 12.3" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linejoin="round"/>`,
   xray: `<circle cx="9" cy="9" r="7" stroke="currentColor" stroke-width="1.4" fill="none" stroke-dasharray="2 2"/><circle cx="9" cy="9" r="3" fill="currentColor"/>`,
   shadow: `<circle cx="7" cy="7" r="4.5" stroke="currentColor" stroke-width="1.4" fill="none"/><ellipse cx="10" cy="14.5" rx="6" ry="2" fill="currentColor" opacity="0.5"/>`,
   mat: `<rect x="1.5" y="4" width="15" height="10" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M5 4v10M9 4v10M13 4v10M1.5 9h15" stroke="currentColor" stroke-width="0.8" opacity="0.6"/>`,
@@ -996,6 +999,7 @@ function renderRibbon() {
       mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), "aria-label": lt(m.key), onclick: () => { ui.mat = m.color; bench.setMat(m.color); renderRibbon(); } }));
     row.append(
       group("lab.g.display",
+        tool("lab.tool.wireframe", ICONS.wireframe, toggleWireframe, ui.wireframe, "I"),
         tool("lab.tool.xray", ICONS.xray, () => { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }, ui.xray, "X"),
         tool("lab.tool.shadows", ICONS.shadow, () => { ui.shadows = !ui.shadows; bench.setShadows(ui.shadows); renderRibbon(); }, ui.shadows),
         tool("lab.tool.full", ICONS.full, fullScreen, document.body.classList.contains("focus"), "F")),
@@ -1025,6 +1029,12 @@ function duplicateSelected() {
   const copy = { ...p, id, x: p.x + (p.type === "breadboard" ? 0 : 7.62), z: p.z + (p.type === "breadboard" ? 70 : 0) };
   change((c) => c.parts.push(snap(c, copy)), true);
   select(id);
+}
+
+function toggleWireframe() {
+  ui.wireframe = !ui.wireframe;
+  bench.setWireframe(ui.wireframe);
+  renderRibbon();
 }
 
 function fullScreen() {
@@ -1563,7 +1573,7 @@ function pcbDialog() {
 const SHORTCUTS: [string, LabKey][] = [
   ["Esc", "lab.tool.pick"], ["W", "lab.tool.wire"], ["R", "lab.tool.turn"], ["Ctrl+D", "lab.tool.copy"], ["Del", "lab.tool.delete"],
   ["Ctrl+Z", "lab.tool.undo"], ["Ctrl+Y", "lab.tool.redo"], ["N", "lab.tool.note"], ["J", "lab.tool.meter"], ["G", "lab.tool.hand"],
-  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"], ["B", "lab.br.title"],
+  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["I", "lab.tool.wireframe"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"], ["B", "lab.br.title"],
   ["Space", "lab.run"], ["Ctrl+S", "lab.save"], ["?", "lab.tool.keys"],
 ];
 
@@ -2080,6 +2090,7 @@ function toggleMoreMenu() {
       toggle("lab.more.infoPanel", !document.body.classList.contains("fold-right"), panel("fold-right")),
       toggle("lab.more.codePanel", ui.codeOpen, () => { ui.codeOpen = !ui.codeOpen; renderCode(); }),
       toggle("lab.tool.shadows", ui.shadows, () => { ui.shadows = !ui.shadows; bench.setShadows(ui.shadows); renderRibbon(); }),
+      toggle("lab.tool.wireframe", ui.wireframe, toggleWireframe),
       toggle("lab.tool.xray", ui.xray, () => { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }),
       item("lab.more.fullscreen", fullScreen),
       head("lab.lang"),

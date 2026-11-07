@@ -114,6 +114,27 @@ export class Bench {
     this.sun.castShadow = on;
   }
 
+  private wire = false;
+
+  /** Wireframe: every part drawn as its skeleton of edges. */
+  setWireframe(on: boolean) {
+    this.wire = on;
+    for (const d of this.drawn.values()) this.applyWire(d.group);
+  }
+
+  private applyWire(g: THREE.Object3D) {
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if ("wireframe" in m && (m as THREE.MeshStandardMaterial).wireframe !== this.wire) {
+          (m as THREE.MeshStandardMaterial).wireframe = this.wire;
+          m.needsUpdate = true;
+        }
+      }
+    });
+  }
+
   /** X-ray: the Arduino and breadboards turn see-through, so wires under them show. */
   setXray(on: boolean) {
     this.xray = on;
@@ -297,6 +318,7 @@ export class Bench {
       if (this.highlightId === id) this.select(null);
     }
     for (const [id, d] of this.drawn) d.group.visible = !this.hidden.has(id);
+    if (this.wire) for (const d of this.drawn.values()) this.applyWire(d.group);
     if (this.highlightId) this.select(this.highlightId);
   }
 
