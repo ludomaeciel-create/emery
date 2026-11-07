@@ -125,6 +125,30 @@ pub fn lab_export(name: String, data: String) -> Result<String, String> {
     Ok(p.to_string_lossy().to_string())
 }
 
+/// Save a drawing or table (schematic .svg, wiring list .csv) to
+/// Documents/Emery Lab; returns where it went.
+#[tauri::command]
+pub fn lab_save_text(name: String, ext: String, data: String) -> Result<String, String> {
+    if !matches!(ext.as_str(), "svg" | "csv") {
+        return Err("Only .svg and .csv can be saved here.".into());
+    }
+    if data.len() > 4_000_000 {
+        return Err("This file is too big.".into());
+    }
+    let home = std::env::var(crate::platform::HOME_VAR).map_err(|e| e.to_string())?;
+    let folder = PathBuf::from(home).join("Documents").join("Emery Lab");
+    fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let base = file_name(&name).unwrap_or_else(|| "Emery Lab".into());
+    let mut p = folder.join(format!("{base}.{ext}"));
+    let mut n = 2;
+    while p.exists() {
+        p = folder.join(format!("{base} ({n}).{ext}"));
+        n += 1;
+    }
+    fs::write(&p, data).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::file_name;

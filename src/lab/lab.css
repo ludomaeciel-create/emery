@@ -357,3 +357,4 @@ body.focus .lab-rail { display: none !important; }
 .lab-br-warn { font-style: normal; font-weight: 800; color: #2a220e; background: #ffb84d; border-radius: 50%; width: 15px; height: 15px; display: grid; place-items: center; font-size: 11px; flex: none; }
 .lab-br-where { color: var(--muted); font: 11.5px var(--mono); padding-right: 6px; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
 .lab-br-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.lab-sch { background: #fff; }

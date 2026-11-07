@@ -23,6 +23,7 @@ import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
+import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
 import { Uno, parseHex, type PinChange } from "./sim";
@@ -857,6 +858,7 @@ function onKey(e: KeyboardEvent) {
   } else if (e.ctrlKey || e.metaKey || e.altKey) return;
   else if (e.key === "w" || e.key === "W") setMode({ kind: "link", type: "wire", start: null });
   else if (e.key === "i" || e.key === "I") toggleWireframe();
+  else if (e.key === "e" || e.key === "E") schematicDialog();
   else if (e.key === "b" || e.key === "B") { browser.open = !browser.open; renderBrowser(); }
   else if (e.key === "j" || e.key === "J") setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" });
   else if (e.key === "g" || e.key === "G") setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" });
@@ -915,6 +917,7 @@ function deleteSelected() {
 // ─── The toolbar (tabs: Build, Lab tools, View, Project) ───────────────────────
 
 const ICONS = {
+  schematic: `<path d="M1.5 9h3l1.5-3 2 6 2-6 2 6 1.5-3h3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><circle cx="2" cy="9" r="1.2" fill="currentColor"/><circle cx="16" cy="9" r="1.2" fill="currentColor"/>`,
   pcb: `<rect x="2" y="2" width="14" height="14" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M5 5h4v4h4M5 13h3" stroke="currentColor" stroke-width="1.4" fill="none"/><circle cx="5" cy="5" r="1.2" fill="currentColor"/><circle cx="13" cy="9" r="1.2" fill="currentColor"/><circle cx="5" cy="13" r="1.2" fill="currentColor"/><circle cx="8" cy="13" r="1.2" fill="currentColor"/>`,
   pick: `<path d="M4 2l10 6-4.5 1.2L12 15l-2 1-2.5-5.6L4 13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`,
   wire: `<path d="M3 15c0-8 12-4 12-12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="3" cy="15" r="1.8" fill="currentColor"/><circle cx="15" cy="3" r="1.8" fill="currentColor"/>`,
@@ -991,7 +994,7 @@ function renderRibbon() {
         tool("lab.tool.meter", ICONS.meter, () => setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" }), mode.kind === "meter", "J"),
         tool("lab.tool.scope", ICONS.scope, openScope, false),
         tool("lab.tool.hand", ICONS.hand, () => setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" }), mode.kind === "hand", "G")),
-      group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K"), tool("lab.tool.pcb", ICONS.pcb, pcbDialog, false, "P")),
+      group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K"), tool("lab.tool.pcb", ICONS.pcb, pcbDialog, false, "P"), tool("lab.sch.title", ICONS.schematic, schematicDialog, false, "E")),
     );
   } else if (ui.tab === "view") {
     const mats = h("div", { class: "lab-swatches" });
@@ -1506,6 +1509,93 @@ async function savePng(name: string, url: string, done: LabKey) {
   }
 }
 
+// ─── Schematic: the circuit as electronics books draw it ────────────────────────
+
+/** A part's name, numbered when there are several the same ("Resistor 220 Ω #2"). */
+function numberedName(id: string): string {
+  const name = label(id);
+  const same = [...circuit.parts.map((p) => p.id), ...circuit.links.map((l) => l.id)].filter((x) => label(x) === name);
+  return same.length > 1 ? `${name} #${same.indexOf(id) + 1}` : name;
+}
+
+async function saveText(name: string, ext: "svg" | "csv", data: string, mime: string) {
+  if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: mime }));
+    a.download = `${name}.${ext}`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    return;
+  }
+  try {
+    toast(lt("lab.sch.saved", { where: await Bridge.labSaveText(name, ext, data) }));
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+function svgToPng(svg: string, w: number, h: number, done: (url: string) => void) {
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement("canvas");
+    cv.width = w * 2;
+    cv.height = h * 2;
+    const ctx = cv.getContext("2d")!;
+    ctx.scale(2, 2);
+    ctx.drawImage(img, 0, 0);
+    done(cv.toDataURL("image/png"));
+  };
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function schematicDialog() {
+  const sch = drawSchematic(circuit, { name: numberedName, arduino: "Arduino", nc: lt("lab.sch.nc") });
+  if (!sch) {
+    toast(lt("lab.sch.empty"));
+    return;
+  }
+  let tab: "draw" | "list" = "draw";
+  const tabs = h("div", { class: "lab-pcb-tabs" });
+  const body = h("div", { class: "lab-pcb-body" });
+  const base = `${projectTitle()} - ${lt("lab.sch.title")}`;
+  const draw = () => {
+    clear(tabs);
+    clear(body);
+    for (const [k, key] of [["draw", "lab.sch.tab"], ["list", "lab.pcb.list"]] as const)
+      tabs.append(h("button", { class: `lab-pcb-tab${tab === k ? " on" : ""}`, text: lt(key) + (k === "list" ? ` (${sch.nets.length})` : ""), onclick: () => { tab = k; draw(); } }));
+    if (tab === "draw") {
+      const pic = h("div", { class: "lab-pcb-plan lab-sch" });
+      pic.innerHTML = sch.svg;
+      body.append(pic, h("p", { class: "lab-muted small", text: lt("lab.sch.how") }));
+    } else {
+      const ol = h("ol", { class: "lab-pcb-list" });
+      for (const n of sch.nets) ol.append(h("li", {}, h("b", { style: `color:${n.color === "#1B1F24" ? "var(--text)" : n.color}`, text: n.name }), h("span", { text: n.members.join("  ·  ") })));
+      body.append(ol);
+    }
+  };
+  draw();
+  const print = () => {
+    tab = "draw";
+    draw();
+    document.body.classList.add("print-plan");
+    window.addEventListener("afterprint", () => document.body.classList.remove("print-plan"), { once: true });
+    window.print();
+  };
+  const box = modal(
+    h("div", { class: "lab-row" }, h("b", { class: "lab-modal-title", text: `${lt("lab.sch.title")} · ${projectTitle()}` }), h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-meter-x dark", text: "×", title: lt("lab.shop.close"), onclick: closeModal })),
+    h("p", { class: "lab-muted", text: lt("lab.sch.intro") }),
+    tabs, body,
+    h("div", { class: "lab-row" },
+      h("button", { class: "lab-chip pink", text: lt("lab.sch.svg"), onclick: () => void saveText(base, "svg", sch.svg, "image/svg+xml") }),
+      h("button", { class: "lab-chip", text: lt("lab.sch.png"), onclick: () => svgToPng(sch.svg, sch.width, sch.height, (url) => void savePng(base, url, "lab.photo.saved")) }),
+      h("button", { class: "lab-chip", text: lt("lab.sch.csv"), onclick: () => void saveText(`${projectTitle()} - ${lt("lab.pcb.list")}`, "csv", netsCsv(sch.nets), "text/csv") }),
+      h("button", { class: "lab-chip", text: lt("lab.pcb.print"), onclick: print })),
+  );
+  box.classList.add("wide");
+}
+
 // ─── Make it permanent: perfboard plan and wiring list ─────────────────────────
 
 const LEG_WORDS: Record<string, string> = { A: "+", K: "−", "1a": "1", "1b": "1", "2a": "2", "2b": "2" };
@@ -1573,7 +1663,7 @@ function pcbDialog() {
 const SHORTCUTS: [string, LabKey][] = [
   ["Esc", "lab.tool.pick"], ["W", "lab.tool.wire"], ["R", "lab.tool.turn"], ["Ctrl+D", "lab.tool.copy"], ["Del", "lab.tool.delete"],
   ["Ctrl+Z", "lab.tool.undo"], ["Ctrl+Y", "lab.tool.redo"], ["N", "lab.tool.note"], ["J", "lab.tool.meter"], ["G", "lab.tool.hand"],
-  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["I", "lab.tool.wireframe"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"], ["B", "lab.br.title"],
+  ["K", "lab.tool.charts"], ["X", "lab.tool.xray"], ["I", "lab.tool.wireframe"], ["F", "lab.tool.full"], ["H", "lab.fit"], ["T", "lab.tool.testbench"], ["P", "lab.tool.pcb"], ["B", "lab.br.title"], ["E", "lab.sch.title"],
   ["Space", "lab.run"], ["Ctrl+S", "lab.save"], ["?", "lab.tool.keys"],
 ];
 
@@ -2047,6 +2137,7 @@ function toggleFileMenu() {
       item("lab.fm.exportFile", () => void exportProject()),
       item("lab.tool.photo", () => void savePicture()),
       item("lab.tool.pcb", pcbDialog, "P"),
+      item("lab.sch.title", schematicDialog, "E"),
       item("lab.real.title", buildForReal),
       ...(recent.length ? [line(), head("lab.fm.recent"), ...recent] : []),
       line(),
@@ -2083,6 +2174,7 @@ function toggleMoreMenu() {
       item("lab.real.title", buildForReal),
       item("lab.fm.exportFile", () => void exportProject()),
       item("lab.tool.pcb", pcbDialog, "P"),
+      item("lab.sch.title", schematicDialog, "E"),
       item("lab.tool.charts", chartsDialog, "K"),
       head("lab.more.view"),
       toggle("lab.br.title", browser.open, () => { browser.open = !browser.open; renderBrowser(); }),
@@ -2414,7 +2506,7 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
         ol.append(li);
       }
       body.append(h("p", { class: "lab-muted", text: lt("lab.real.wireIntro") }), ol,
-        h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: lt("lab.tool.pcb"), onclick: () => { closeModal(); pcbDialog(); } })));
+        h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: lt("lab.sch.title"), onclick: () => { closeModal(); schematicDialog(); } }), h("button", { class: "lab-chip", text: lt("lab.tool.pcb"), onclick: () => { closeModal(); pcbDialog(); } })));
     } else if (tab === "code") {
       const prog = PROGRAMS[circuit.program];
       const pre = h("pre", { class: "lab-real-code", text: prog?.ino ?? "" });

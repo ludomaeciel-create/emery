@@ -178,6 +178,7 @@ export const Bridge = {
   labDelete: (name: string) => callOrThrow<void>("lab_delete", { name }),
   labSaveImage: (name: string, png: number[]) => callOrThrow<string>("lab_save_image", { name, png }),
   labExport: (name: string, data: string) => callOrThrow<string>("lab_export", { name, data }),
+  labSaveText: (name: string, ext: "svg" | "csv", data: string) => callOrThrow<string>("lab_save_text", { name, ext, data }),
   activeWindow: () => call<{ title: string; exe: string }>("active_window"),
   /** "letter" or "scam" about a file (photos from the phone). */
   assistFile: (path: string, task: string, note: string, reader: string) =>
