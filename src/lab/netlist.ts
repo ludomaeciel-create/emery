@@ -337,6 +337,12 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
 
   };
 
+  // Servos: need 5 V and GND on their connector; the signal goes to a pin.
+  for (const p of c.parts) {
+    if (p.type !== "servo") continue;
+    if (!uno || net(`${p.id}:V+`) !== net(`${uno.id}:5V`) || net(`${p.id}:GND`) !== gnd) problems.push({ kind: "unpowered", part: p.id });
+  }
+
   // Batteries: shorted, or more than 5 V pushed into the Arduino.
   for (const b of batteries) {
     if (b.p === b.n) problems.push({ kind: "batShort", part: b.id });

@@ -19,7 +19,8 @@ for (const f of readdirSync(join(root, "lab-projects")).filter((f) => f.endsWith
   const cpp = join(tmp, `${name}.cpp`);
   writeFileSync(cpp, `#include "Arduino.h"\n#line 1 "${f}"\n` + readFileSync(join(root, "lab-projects", f), "utf8"));
   const elf = join(tmp, `${name}.elf`);
-  execFileSync("avr-g++", [...flags, "-Wl,--gc-sections", cpp, join(core, "core.cpp"), "-o", elf], { stdio: "inherit" });
+  const sources = readdirSync(core).filter((f) => f.endsWith(".cpp")).map((f) => join(core, f));
+  execFileSync("avr-g++", [...flags, "-Wl,--gc-sections", cpp, ...sources, "-o", elf], { stdio: "inherit" });
   execFileSync("avr-objcopy", ["-O", "ihex", "-R", ".eeprom", elf, join(out, `${name}.hex`)]);
   copyFileSync(join(root, "lab-projects", f), join(out, f));
   const size = execFileSync("avr-size", [elf]).toString().trim().split("\n").pop();

@@ -73,6 +73,10 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
   };
   for (const p of parts) {
     if (p.type === "uno") continue;
+    if (p.type === "servo") {
+      blocks.push({ id: p.id, kind: "servo", top: 0, h: 0, pins: ["GND", "V+", "SIG"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
+      continue;
+    }
     if (p.type === "battery") {
       blocks.push({ id: p.id, kind: "battery", top: 0, h: 0, extra: `${p.volts ?? 9} V`, pins: [
         { label: "+", ref: { part: p.id, pin: "+" }, x: 0, y: 0, side: "left", member: `${t.name(p.id)} +` },
@@ -180,6 +184,8 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<path d="M${cx} ${cy - 28}v8l8 4-16 6 16 6-16 6 16 6-8 4v8" stroke="#222" stroke-width="1.8" fill="none"/><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
     } else if (b.kind === "button") {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 10}" x2="${cx}" y2="${cy + 26}"/><circle cx="${cx}" cy="${cy - 10}" r="2.5" fill="#222"/><circle cx="${cx}" cy="${cy + 10}" r="2.5" fill="#222"/><line x1="${cx - 8}" y1="${cy - 12}" x2="${cx - 8}" y2="${cy + 12}"/><line x1="${cx - 8}" y1="${cy}" x2="${cx - 18}" y2="${cy}"/></g>`);
+    } else if (b.kind === "servo") {
+      g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><text class="s" x="${cx}" y="${cy + 32}" text-anchor="middle">servo</text>`);
     } else if (b.kind === "battery") {
       g.push(`<g stroke="#222" stroke-width="2"><line x1="${cx - 12}" y1="${cy - 10}" x2="${cx + 12}" y2="${cy - 10}"/><line x1="${cx - 6}" y1="${cy - 3}" x2="${cx + 6}" y2="${cy - 3}" stroke-width="3.5"/><line x1="${cx - 12}" y1="${cy + 4}" x2="${cx + 12}" y2="${cy + 4}"/><line x1="${cx - 6}" y1="${cy + 11}" x2="${cx + 6}" y2="${cy + 11}" stroke-width="3.5"/><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 11}" x2="${cx}" y2="${cy + 26}"/></g><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
     } else if (b.kind === "rgb") {

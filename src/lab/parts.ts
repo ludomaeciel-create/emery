@@ -580,6 +580,68 @@ export function makeTmp(): THREE.Group {
   return shadowed(g);
 }
 
+// ─── SG90 micro servo: blue box, white arm, three-wire cable to a connector ───
+
+export interface Servo {
+  group: THREE.Group;
+  setAngle(deg: number): void;
+}
+
+export function makeServo(): Servo {
+  const g = new THREE.Group();
+  const blue = new THREE.MeshPhysicalMaterial({ color: "#2D63C8", roughness: 0.35, transparent: true, opacity: 0.9, clearcoat: 0.4 });
+  // Body (23 × 12 × 22 mm) lying on its side? No: standing, shaft up, like on a desk.
+  box(g, 12.4, 22.5, 23, blue, 0, 11.25, 0, 1);
+  box(g, 12.4, 2.4, 32.5, blue, 0, 16.5, 0, 0.6); // mounting tabs
+  for (const z of [-14, 14]) cyl(g, 1, 2.6, std("#1A1B1E"), 0, 16.5, z, 12);
+  box(g, 12.4, 4, 12, blue, 0, 24.5, -5.5, 1); // gear housing bump
+  const label = canvasTex(128, 128, (c) => {
+    c.fillStyle = "#2D63C8"; c.fillRect(0, 0, 128, 128);
+    c.fillStyle = "#F4F4F4"; c.font = `bold 30px ${FONT}`; c.fillText("SG90", 30, 72);
+  });
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshBasicMaterial({ map: label }));
+  tag.rotation.y = Math.PI / 2;
+  tag.position.set(6.25, 9, 2);
+  g.add(tag);
+  // Output shaft and the white arm.
+  cyl(g, 2.4, 3, std("#F2F2EE", { roughness: 0.5 }), 0, 28, -5.5, 20);
+  const arm = new THREE.Group();
+  arm.position.set(0, 29.6, -5.5);
+  const armMat = std("#F4F4F2", { roughness: 0.45 });
+  const blade = new THREE.Mesh(new RoundedBoxGeometry(5, 1.6, 20, 2, 0.7), armMat);
+  blade.position.z = -7;
+  arm.add(blade);
+  for (let i = 0; i < 5; i++) {
+    const hole = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.7, 8), std("#BFC4C9"));
+    hole.position.set(0, 0, -3 - i * 3);
+    arm.add(hole);
+  }
+  g.add(arm);
+  // Cable: brown, red, orange, out the front-bottom, to a black 3-pin connector.
+  for (const [x, col] of [[-2.54, "#5B3A21"], [0, "#D62F3A"], [2.54, "#F08A24"]] as const) {
+    const pts = [new THREE.Vector3(x * 0.4, 4, 11.4), new THREE.Vector3(x * 0.5, 2, 18), new THREE.Vector3(x, 1.4, 28), new THREE.Vector3(x, 1.4, 35)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.5, 6), std(col, { roughness: 0.5 })));
+  }
+  box(g, 8, 2.6, 5, std("#151618", { roughness: 0.6 }), 0, 1.3, 37.5, 0.4);
+  shadowed(g);
+  let now = 90, target = 90, raf = 0;
+  const step = () => {
+    // A real SG90 turns about 60° in 0.1 s.
+    const d = target - now;
+    now += Math.sign(d) * Math.min(Math.abs(d), 10);
+    arm.rotation.y = ((now - 90) * Math.PI) / 180;
+    raf = Math.abs(target - now) > 0.1 ? requestAnimationFrame(step) : 0;
+  };
+  arm.rotation.y = 0;
+  return {
+    group: g,
+    setAngle(deg) {
+      target = Math.max(0, Math.min(180, deg));
+      if (!raf) raf = requestAnimationFrame(step);
+    },
+  };
+}
+
 // ─── Active buzzer (12 mm, + and − legs three holes apart) ─────────────────────
 
 export interface Buzzer {

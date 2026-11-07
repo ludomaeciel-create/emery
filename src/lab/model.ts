@@ -12,16 +12,22 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo";
 /** Parts that plug into breadboard holes with their legs. */
 export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
 export const BATTERY_PINS: Record<string, [number, number, number]> = { "+": [-4, 1.2, 30], "-": [4, 1.2, 30] };
+/** A servo's connector at the end of its cable: brown GND, red V+, orange signal. */
+export const SERVO_PINS: Record<string, [number, number, number]> = { GND: [-2.54, 1.2, 40], "V+": [0, 1.2, 40], SIG: [2.54, 1.2, 40] };
+/** Terminal pins of parts that sit on the mat and are wired (not plugged in). */
+export function terminalPins(t: PlacedType): Record<string, [number, number, number]> | null {
+  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : null;
+}
 export type LinkedType = "wire" | "resistor";
 
 export interface Placed {
@@ -120,6 +126,7 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   rgb: [10, 6],
   battery: [30, 52],
   tmp: [6, 6],
+  servo: [24, 34],
   pot: [10, 12],
 };
 
@@ -146,11 +153,11 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
   let local: THREE.Vector3 | undefined;
   if (p.type === "uno") local = unoPinMap().get(ref.pin);
   else if (p.type === "breadboard") local = breadboardHoles().get(ref.pin);
-  else if (p.type === "battery") {
-    const b = BATTERY_PINS[ref.pin];
+  else if (terminalPins(p.type)) {
+    const b = terminalPins(p.type)![ref.pin];
     if (b) local = new THREE.Vector3(...b);
   }
-  else {
+  else if (pluggable(p.type)) {
     const l = LEGS[p.type][ref.pin];
     if (l) local = new THREE.Vector3(l[0], 0, l[1]);
   }
@@ -164,7 +171,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
 export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
   const out: { ref: PinRef; pos: THREE.Vector3 }[] = [];
   for (const p of c.parts) {
-    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : p.type === "battery" ? Object.keys(BATTERY_PINS) : [];
+    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : [];
     for (const n of names) {
       const pos = pinWorld(c, { part: p.id, pin: n });
       if (pos) out.push({ ref: { part: p.id, pin: n }, pos });

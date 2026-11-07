@@ -323,6 +323,7 @@ function resolve() {
   for (const p of circuit.parts) if (p.type === "buzzer") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
   for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
   buzzSound(solved.buzzers.size > 0);
+  findServoPins();
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
@@ -351,6 +352,39 @@ function buzzSound(on: boolean) {
     }
   } catch {
     buzzOsc = null;
+  }
+}
+
+// Which Arduino pin drives each servo's signal wire (worked out on each resolve).
+const servoPin = new Map<string, number | null>();
+const servoAngle = new Map<string, number>();
+
+function findServoPins() {
+  servoPin.clear();
+  const uno = circuit.parts.find((p) => p.type === "uno");
+  for (const p of circuit.parts) {
+    if (p.type !== "servo") continue;
+    let pin: number | null = null;
+    if (uno && solved && !solved.problems.some((q) => q.part === p.id)) {
+      const sig = solved.netOf({ part: p.id, pin: "SIG" });
+      for (let i = 0; i < 20 && pin === null; i++) if (solved.netOf({ part: uno.id, pin: i < 14 ? `D${i}` : `A${i - 14}` }) === sig) pin = i;
+    }
+    servoPin.set(p.id, pin);
+  }
+}
+
+/** Servo arms follow the pulse length the code sends: 544 µs = 0°, 2400 µs = 180°. */
+function updateServos() {
+  for (const [id, pin] of servoPin) {
+    if (pin === null || !running) continue;
+    const us = chip.pulseUs(pin);
+    if (!us) continue;
+    const deg = Math.round(((us - 544) / (2400 - 544)) * 180);
+    if (servoAngle.get(id) !== deg) {
+      servoAngle.set(id, deg);
+      bench.setServo(id, deg);
+      if (selected === id) renderRight();
+    }
   }
 }
 
@@ -1154,6 +1188,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.lights", types: ["led", "rgb"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp"] },
+  { key: "lab.cat.motors", types: ["servo", "motor"] },
   { key: "lab.br.resistors", types: ["resistor"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
@@ -1915,8 +1950,13 @@ function partBox(): HTMLElement {
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
-    if (stats.childElementCount) box.append(stats);
+    if (p.type === "servo") {
+      stat(lt("lab.angle"), `${servoAngle.get(p.id) ?? 90}°`);
+      const pin = servoPin.get(p.id);
+      stat(lt("lab.signal"), pin === null || pin === undefined ? "—" : pin < 14 ? `D${pin}` : `A${pin - 14}`);
+    }
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
+    if (stats.childElementCount) box.append(stats);
     if (p.type === "tmp") {
       const t = Math.round(p.value ?? 25);
       const room = h("input", { type: "range", min: "-10", max: "60", value: String(t), class: "lab-range wide" }) as HTMLInputElement;
@@ -2533,6 +2573,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   rgb: { search: "RGB LED 5mm common cathode", each: 0.15, pack: 10, packPrice: 1.5, note: "lab.real.note.rgb" },
   buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
   pot: { search: "10k potentiometer breadboard", each: 0.6 },
+  servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
 };
 
@@ -2550,6 +2591,7 @@ function holeWords(pin: string): string {
 function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
+  if (p?.type === "servo") return lt("lab.real.servoLead", { part: label(p.id), lead: lt(`lab.real.servo.${ref.pin === "V+" ? "vp" : ref.pin.toLowerCase()}` as LabKey) });
   if (p?.type === "battery") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "breadboard") return /^(tp|tn|bp|bn)/.test(ref.pin) ? holeWords(ref.pin) : lt("lab.real.hole", { hole: ref.pin });
   return `${label(ref.part)} ${ref.pin}`;
@@ -2561,6 +2603,7 @@ function wiringSteps(): string[] {
   if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.uno"));
   if (circuit.parts.some((p) => p.type === "breadboard")) steps.push(lt("lab.real.step.bb"));
   for (const p of circuit.parts) if (p.type === "battery") steps.push(lt("lab.real.step.battery", { part: label(p.id) }));
+  for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) {
     if (!pluggable(p.type)) continue;
     const ins = insertion(circuit, p);
@@ -2710,7 +2753,10 @@ async function start() {
     if (ui.serial.length > 200) ui.serial.shift();
     renderSerial();
   };
-  chip.onTick = () => drawTimeline();
+  chip.onTick = () => {
+    drawTimeline();
+    updateServos();
+  };
   bench.onFrame = placeNotes;
 
   bench.canvas.addEventListener("pointerdown", onPointerDown, true);

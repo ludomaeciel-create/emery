@@ -13,6 +13,8 @@ import motionHex from "./projects/motion_alarm.hex?raw";
 import motionIno from "./projects/motion_alarm.ino?raw";
 import clapHex from "./projects/clap_light.hex?raw";
 import clapIno from "./projects/clap_light.ino?raw";
+import servoHex from "./projects/knob_servo.hex?raw";
+import servoIno from "./projects/knob_servo.ino?raw";
 import thermoHex from "./projects/thermometer.hex?raw";
 import thermoIno from "./projects/thermometer.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
@@ -35,6 +37,7 @@ export const PROGRAMS: Record<string, Program> = {
   night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
+  knob_servo: { id: "knob_servo", file: "knob_servo.ino", hex: servoHex, ino: servoIno, pins: [] },
   thermometer: { id: "thermometer", file: "thermometer.ino", hex: thermoHex, ino: thermoIno, pins: [13] },
   rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
 };
@@ -254,6 +257,34 @@ READY.push({
       wire("w13", ["uno", "D13"], ["bb", "c14"], "#E2464F"),
       res("r1", "a15", "tn15"),
       wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+    ],
+  },
+});
+
+// Knob → servo: the pot in f9–f11 between the bottom rails (5 V and GND), its
+// middle to A0; the servo in front of the breadboard, wired to the rails and D9.
+READY.push({
+  id: "knob_servo",
+  level: "intermediate",
+  program: "knob_servo",
+  steps: [
+    { add: ["uno", "bb", "w5", "wg"], focus: "uno" },
+    { add: ["pot", "wp1", "wp2", "wa0"], focus: "pot" },
+    { add: ["servo"], focus: "servo" },
+    { add: ["sv", "sg", "ss"], focus: "servo" },
+  ],
+  circuit: {
+    program: "knob_servo",
+    parts: [UNO, BB, { id: "pot", type: "pot", x: hole("f10").x, z: hole("f10").z, rot: 0, value: 0.5 }, { id: "servo", type: "servo", x: 70, z: 92, rot: 2 }],
+    links: [
+      wire("w5", ["uno", "5V"], ["bb", "bp2"], "#E2464F"),
+      wire("wg", ["uno", "GND"], ["bb", "bn2"], "#2B2F35"),
+      wire("wp1", ["bb", "j9"], ["bb", "bn9"], "#2B2F35"),
+      wire("wp2", ["bb", "j11"], ["bb", "bp11"], "#E2464F"),
+      wire("wa0", ["uno", "A0"], ["bb", "h10"], "#3A8DDE"),
+      wire("sv", ["servo", "V+"], ["bb", "bp20"], "#E2464F"),
+      wire("sg", ["servo", "GND"], ["bb", "bn21"], "#5B3A21"),
+      wire("ss", ["servo", "SIG"], ["uno", "D9"], "#F08A24"),
     ],
   },
 });

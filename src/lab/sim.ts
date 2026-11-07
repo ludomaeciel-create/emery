@@ -2,7 +2,7 @@
 // the project's compiled program. Nothing here is faked: the LEDs follow the
 // chip's real pin registers and the serial monitor shows what the code prints.
 
-import { AVRADC, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, usart0Config } from "avr8js";
+import { AVRADC, AVRIOPort, AVRTimer, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, usart0Config } from "avr8js";
 
 const CLOCK = 16_000_000;
 
@@ -41,6 +41,21 @@ export class Uno {
   onPin: (c: PinChange) => void = () => {};
   onSerial: (line: string) => void = () => {};
   onTick: () => void = () => {};
+  /** A short HIGH pulse just ended on `pin` (µs long). */
+  onPulse: (pin: number, us: number) => void = () => {};
+  private rise = new Float64Array(20);
+  private pulse = new Float64Array(20);
+  private pulseAt = new Float64Array(20).fill(-1);
+
+  /** Is the code sending short pulses on this pin (a servo signal)? */
+  isPulsing(pin: number) {
+    return this.pulseAt[pin] >= 0 && this.time - this.pulseAt[pin] < 0.05;
+  }
+
+  /** Length of the last short HIGH pulse on `pin`, in µs (0 if none lately). */
+  pulseUs(pin: number) {
+    return this.isPulsing(pin) ? this.pulse[pin] : 0;
+  }
 
   constructor(private program: Uint16Array) {
     this.reset();
@@ -87,6 +102,10 @@ export class Uno {
   reset() {
     this.cpu = new CPU(this.program);
     new AVRTimer(this.cpu, timer0Config);
+    new AVRTimer(this.cpu, timer1Config);
+    this.rise.fill(0);
+    this.pulse.fill(0);
+    this.pulseAt.fill(-1);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.analog.forEach((v, i) => (this.adc.channelValues[i] = v));
     const usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
@@ -103,7 +122,16 @@ export class Uno {
           const high = (value >> i) & 1;
           if (high !== this.levels[pin]) {
             this.levels[pin] = high;
-            this.onPin({ pin, high: !!high, t: this.time });
+            const t = this.time;
+            // Short HIGH pulses (servo signals, ultrasonic triggers) are measured
+            // here instead of being reported one by one.
+            if (high) this.rise[pin] = t;
+            else if (t - this.rise[pin] < 0.003) {
+              this.pulse[pin] = (t - this.rise[pin]) * 1e6;
+              this.pulseAt[pin] = t;
+              this.onPulse(pin, this.pulse[pin]);
+            }
+            if (!this.isPulsing(pin)) this.onPin({ pin, high: !!high, t });
           }
         }
       });

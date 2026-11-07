@@ -4,8 +4,8 @@
 
 import type { LinkedType, PlacedType } from "./model";
 
-export type Category = "boards" | "power" | "lights" | "inputs" | "sensors" | "passive" | "sound" | "wires";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "inputs", "sensors", "passive", "sound", "wires"];
+export type Category = "boards" | "power" | "lights" | "inputs" | "sensors" | "motors" | "passive" | "sound" | "wires";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "inputs", "sensors", "motors", "passive", "sound", "wires"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -41,6 +41,7 @@ export const CATALOG: CatalogItem[] = [
   { id: "pir", cat: "sensors", type: "pir", price: 2, tags: "motion sensor pir hc-sr501 mouvement mwendo infrared" },
   { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
+  { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
   res(100),
   res(220, "led"),
   res(330),
