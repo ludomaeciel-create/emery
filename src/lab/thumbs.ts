@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { CatalogItem } from "./catalog";
-import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, makeTmp, makeUno, makeWire } from "./parts";
+import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, makeF450, makeFc, makeRx, makeTmp, makeUno, makeWire } from "./parts";
 
 const W = 240, H = 168;
 const cache = new Map<string, string>();
@@ -66,6 +66,9 @@ function model(it: CatalogItem): THREE.Object3D {
     case "dht": return makeDht();
     case "driver": return makeDriver();
     case "esc": return makeEsc();
+    case "f450": return makeF450().group;
+    case "fc": return makeFc();
+    case "rx": return makeRx();
     case "bldc": return makeStand().group;
     case "gear": return makeGear().group;
     case "bmp": return makeBmp();

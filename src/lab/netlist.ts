@@ -43,10 +43,23 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
+}
+
+export type Arm = "FR" | "FL" | "RL" | "RR";
+export interface Quad {
+  frame: string;
+  /** The battery reaches the frame's power board. */
+  powered: boolean;
+  /** The flight controller has 5 V and GND from the board. */
+  fcOk: boolean;
+  /** The receiver is powered and its signal reaches the flight controller. */
+  rcOk: boolean;
+  /** Output M1–M4 of the flight controller → the arm whose ESC it reaches. */
+  map: Record<"M1" | "M2" | "M3" | "M4", Arm | null>;
 }
 
 export interface Solved {
@@ -71,6 +84,8 @@ export interface Solved {
   dhts: { id: string; pin: number | null }[];
   /** Drone ESCs: their battery volts, the motor on their three wires, and whether it turns the other way. */
   escs: { id: string; volts: number; motor: string | null; reverse: boolean }[];
+  /** A quadcopter build: is each piece powered, and which arm each flight-controller output drives. */
+  quad: Quad | null;
   /** BMP280s, and whether they are powered and on the I2C pins. */
   bmps: { id: string; ok: boolean }[];
   problems: Problem[];
@@ -319,6 +334,30 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       reverse = (order[0] === 0 && order[1] === 2) || (order[0] === 1 && order[1] === 0) || (order[0] === 2 && order[1] === 1);
     }
     escs.push({ id: p.id, volts: bat.v, motor, reverse });
+  }
+  // Quadcopter: the frame's power board, the flight controller on its 5 V
+  // (BEC), the receiver on the controller, and which output goes to which arm.
+  let quad: Quad | null = null;
+  const frame = c.parts.find((p) => p.type === "f450");
+  if (frame) {
+    const fc = c.parts.find((p) => p.type === "fc"), rx = c.parts.find((p) => p.type === "rx");
+    const powered = batteries.some((b) => b.p === net(`${frame.id}:BAT+`) && b.n === net(`${frame.id}:BAT-`));
+    if (!powered) problems.push({ kind: "unpowered", part: frame.id });
+    const bec = net(`${frame.id}:5V`), bg = net(`${frame.id}:GND`);
+    const fcOk = !!fc && powered && net(`${fc.id}:5V`) === bec && net(`${fc.id}:GND`) === bg;
+    if (fc && !fcOk && powered) problems.push({ kind: "unpowered", part: fc.id });
+    const rxPowered = !!rx && !!fc && net(`${rx.id}:5V`) === net(`${fc.id}:5V`) && net(`${rx.id}:GND`) === net(`${fc.id}:GND`);
+    if (rx && fcOk && !rxPowered) problems.push({ kind: "unpowered", part: rx.id });
+    const rcOk = rxPowered && fcOk && net(`${rx!.id}:SIG`) === net(`${fc!.id}:RC`);
+    if (rx && rxPowered && fcOk && !rcOk) problems.push({ kind: "rcWire", part: rx.id });
+    const map = { M1: null, M2: null, M3: null, M4: null } as Quad["map"];
+    if (fc)
+      for (const m of ["M1", "M2", "M3", "M4"] as const) {
+        const n = net(`${fc.id}:${m}`);
+        map[m] = (["FR", "FL", "RL", "RR"] as const).find((a) => net(`${frame.id}:${a}`) === n) ?? null;
+        if (!map[m]) problems.push({ kind: "motorUnwired", part: fc.id, pin: m });
+      }
+    quad = { frame: frame.id, powered, fcOk, rcOk, map };
   }
   // Sensor modules: powered from 5 V (or 3.3 V) and GND, their OUT pin drives
   // a voltage that follows the world.
@@ -576,7 +615,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, motorVolts, escs, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

@@ -347,6 +347,11 @@ body.focus .lab-rail { display: none !important; }
 .lab-room-bar .lab-chip.on { background: var(--accent, #FF5D7A); color: #fff; }
 .lab-room-bump { background: #E8A321; color: #1A1206; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
 .lab-room-bump[hidden] { display: none; }
+.lab-room-status { font-weight: 700; padding: 2px 10px; border-radius: 999px; background: #2B3A4D; }
+.lab-room-status.ok { background: #1F7A4C; color: #fff; }
+.lab-room-status.warn { background: #E8A321; color: #1A1206; }
+.lab-room-status.bad { background: #C8312F; color: #fff; }
+.lab-room-status[hidden], .lab-room-bar .lab-chip[hidden] { display: none; }
 .lab-room-view { flex: 1; min-height: 0; position: relative; }
 .lab-room-view canvas { display: block; width: 100% !important; height: 100% !important; }
 .lab-radar-cv { width: 270px; height: 156px; margin: 0 8px; border-radius: 10px; display: block; }

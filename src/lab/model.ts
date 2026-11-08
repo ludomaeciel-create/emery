@@ -12,12 +12,12 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx";
 /** Parts that plug into breadboard holes with their legs. */
 export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "driver" && t !== "gear" && t !== "esc" && t !== "bldc";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "driver" && t !== "gear" && t !== "esc" && t !== "bldc" && t !== "f450" && t !== "fc" && t !== "rx";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
@@ -62,9 +62,27 @@ export const ESC_PINS: Record<string, [number, number, number]> = {
 };
 /** The brushless motor on its thrust stand: three wires in front. */
 export const BLDC_PINS: Record<string, [number, number, number]> = { A: [-5, 1.2, 46], B: [0, 1.2, 46], C: [5, 1.2, 46] };
+/**
+ * F450 quad frame kit: 4 motors with their ESCs already on the arms and the
+ * power board between the plates. Front is +x: arms FR (+x,+z), FL (+x,−z),
+ * RL (−x,−z), RR (−x,+z). The battery leads come out at the back of the lower
+ * plate; on the top plate: each arm's ESC signal lead, and the board's 5 V (BEC).
+ */
+export const F450_PINS: Record<string, [number, number, number]> = {
+  "BAT+": [-72, 61, -5], "BAT-": [-72, 61, 5],
+  FR: [40, 96, 40], FL: [40, 96, -40], RL: [-40, 96, -40], RR: [-40, 96, 40],
+  "5V": [-46, 96, -3], GND: [-46, 96, 3],
+};
+/** Flight controller: motor outputs M1–M4, the receiver input RC, and power (5V, GND) on its back edge. */
+export const FC_PINS: Record<string, [number, number, number]> = {
+  M1: [-26, 9, -12.7], M2: [-26, 9, -10.16], M3: [-26, 9, -7.62], M4: [-26, 9, -5.08],
+  RC: [-26, 9, 2.54], "5V": [-26, 9, 7.62], GND: [-26, 9, 10.16],
+};
+/** Radio receiver: GND, 5V, SIG (its channels on one wire, PPM/SBUS). */
+export const RX_PINS: Record<string, [number, number, number]> = { GND: [-15, 5, -2.54], "5V": [-15, 5, 0], SIG: [-15, 5, 2.54] };
 /** Terminal pins of parts that sit on the mat and are wired (not plugged in). */
 export function terminalPins(t: PlacedType): Record<string, [number, number, number]> | null {
-  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : t === "turret" ? TURRET_PINS : t === "driver" ? DRIVER_PINS : t === "gear" ? GEAR_PINS : t === "esc" ? ESC_PINS : t === "bldc" ? BLDC_PINS : null;
+  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : t === "turret" ? TURRET_PINS : t === "driver" ? DRIVER_PINS : t === "gear" ? GEAR_PINS : t === "esc" ? ESC_PINS : t === "bldc" ? BLDC_PINS : t === "f450" ? F450_PINS : t === "fc" ? FC_PINS : t === "rx" ? RX_PINS : null;
 }
 /** The servo connector's pin names on a plain servo and on the sonar turret. */
 export const servoLeads = (t: PlacedType) => (t === "turret" || t === "esc" ? { gnd: "SGND", vp: "S5V", sig: "SIG" } : { gnd: "GND", vp: "V+", sig: "SIG" });
@@ -84,6 +102,8 @@ export interface Placed {
   volts?: number;
   /** Relative humidity around a DHT22, %. */
   humid?: number;
+  /** Height above the mat, mm, for a part that sits on top of another (a flight controller on a frame). */
+  y?: number;
 }
 
 export interface PinRef {
@@ -185,6 +205,9 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   dht: [16, 14],
   driver: [44, 44],
   esc: [50, 26],
+  f450: [120, 120],
+  fc: [52, 40],
+  rx: [30, 20],
   bldc: [96, 76],
   gear: [40, 70],
   bmp: [12, 12],
@@ -207,7 +230,7 @@ export function turn(v: THREE.Vector3, rot: number): THREE.Vector3 {
 
 /** Height a placed part stands at: on a breadboard if its legs are in holes. */
 export function standHeight(c: Circuit, p: Placed): number {
-  return pluggable(p.type) && insertion(c, p) ? BB_HEIGHT : 0;
+  return pluggable(p.type) && insertion(c, p) ? BB_HEIGHT : p.y ?? 0;
 }
 
 /** World position of a pin of a placed part (legs: where they touch down). */
@@ -227,7 +250,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
   }
   if (!local) return null;
   const w = turn(local, p.rot);
-  const y = pluggable(p.type) ? standHeight(c, p) : local.y;
+  const y = pluggable(p.type) ? standHeight(c, p) : local.y + (p.y ?? 0);
   return new THREE.Vector3(p.x + w.x, y, p.z + w.z);
 }
 

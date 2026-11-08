@@ -410,6 +410,7 @@ function resolve() {
   // A TT gear motor: about 3.3 turns a second at 6 V, either way round.
   for (const p of circuit.parts) if (p.type === "gear") { const v = solved.motorVolts.get(p.id) ?? 0; bench.setMotor(p.id, Math.abs(v) < 1 ? 0 : (v / 6) * 3.3); }
   updateRoomWheels();
+  updateRoomQuad();
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
@@ -1345,7 +1346,8 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar", "dht", "bmp"] },
-  { key: "lab.cat.motors", types: ["servo", "turret", "motor", "gear", "driver", "esc", "bldc"] },
+  { key: "lab.cat.motors", types: ["servo", "turret", "motor", "gear", "driver", "esc", "bldc", "f450"] },
+  { key: "lab.br.flight", types: ["fc", "rx"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
@@ -1474,6 +1476,12 @@ function updateRoomWheels() {
   room.setWheels(v(l), v(r));
 }
 
+function updateRoomQuad() {
+  const q = solved?.quad;
+  if (!room || !q) return;
+  room.setQuad(q.map, q.powered && q.fcOk, q.rcOk);
+}
+
 function toggleRoom() {
   const el = $("#room");
   if (room?.isOpen) {
@@ -1487,25 +1495,47 @@ function toggleRoom() {
     clear(el);
     const view = h("div", { class: "lab-room-view" });
     const bump = h("span", { class: "lab-room-bump", text: lt("lab.room.bump"), hidden: "" });
-    const follow = h("button", { class: "lab-chip", text: lt("lab.room.follow") }) as HTMLButtonElement;
+    const status = h("span", { class: "lab-room-status", id: "room-status", hidden: "" });
+    const follow = h("button", { class: "lab-chip", id: "room-follow", text: lt("lab.room.follow") }) as HTMLButtonElement;
+    const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), hidden: "", onclick: () => room?.toggleArm() });
     el.append(
       h("div", { class: "lab-room-bar" },
         h("b", { text: lt("lab.tool.room") }),
-        h("span", { class: "lab-muted small", text: lt("lab.room.hint") }),
+        h("span", { class: "lab-muted small", id: "room-hint", text: lt("lab.room.hint") }),
         bump,
+        status,
+        arm,
         follow,
-        h("button", { class: "lab-chip", text: lt("lab.room.reset"), onclick: () => room?.reset() }),
+        h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), onclick: () => room?.reset() }),
         h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
     room.onBump = (b) => { bump.hidden = !b; };
+    room.words = { crashed: lt("lab.room.crashed"), noPower: lt("lab.room.noPower"), noRc: lt("lab.room.noRc"), disarmed: lt("lab.room.disarmed"), armed: lt("lab.room.armed"), flying: lt("lab.room.flying") };
+    let shown = "";
+    room.onStatus = (text, tone) => {
+      if (text === shown) return;
+      shown = text;
+      status.hidden = false;
+      status.textContent = text;
+      status.className = `lab-room-status ${tone}`;
+    };
     follow.addEventListener("click", () => {
       room!.follow = !room!.follow;
       follow.classList.toggle("on", room!.follow);
     });
   }
   roomClock = chip.time;
+  const drone = circuit.parts.some((p) => p.type === "f450");
+  room.setMode(drone ? "drone" : "car");
+  $("#room-hint").textContent = lt(drone ? "lab.room.droneHint" : "lab.room.hint");
+  $("#room-arm").hidden = !drone;
+  $("#room-status").hidden = !drone;
+  $("#room-follow").classList.toggle("on", room.follow);
+  $("#room-follow").textContent = lt(drone ? "lab.room.followDrone" : "lab.room.follow");
+  $("#room-reset").textContent = lt(drone ? "lab.room.resetDrone" : "lab.room.reset");
   updateRoomWheels();
+  updateRoomQuad();
   room.open();
   renderRibbon();
 }
@@ -2290,8 +2320,8 @@ function renderMission() {
   const key = (k: "s" | "h", n: number) => lt(`lab.p.${r.id}.${k}${n}` as LabKey);
   const hasButton = circuit.parts.some((p) => p.type === "button");
   // While a sensor project runs, say what to do with it (its last tip), not just "watch".
-  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot"].includes(p.type));
-  const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : hasSensor ? key("h", total) : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
+  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot", "f450"].includes(p.type));
+  const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : hasSensor ? key("h", total) : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "f450") ? key("h", total) : circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
   const bars = h("div", { class: "lab-bars" });
   for (let i = 1; i <= total; i++) bars.append(h("i", { class: i <= step ? "on" : "" }));
   m.append(
@@ -2382,6 +2412,15 @@ function partBox(): HTMLElement {
       stat(lt("lab.sees"), cm >= 400 ? lt("lab.seesNothing") : `${Math.round(cm)} cm`);
     }
     if (p.type === "motor") stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
+    if (p.type === "fc") {
+      const q = solved?.quad;
+      for (const m of ["M1", "M2", "M3", "M4"] as const) {
+        const want = ({ M1: "FR", M2: "RL", M3: "FL", M4: "RR" } as const)[m], got = q?.map[m] ?? null;
+        stat(m, `${got ? lt(`lab.arm.${got}` as LabKey) : "—"}${got === want ? " ✓" : got ? ` ✗ (${lt(`lab.arm.${want}` as LabKey)})` : ""}`);
+      }
+      stat(lt("lab.fc.radio"), q?.rcOk ? "✓" : "—");
+    }
+    if (p.type === "rx") box.append(h("span", { class: "lab-muted small", text: lt("lab.rx.keys") }));
     if (p.type === "esc") {
       const st = escState.get(p.id);
       stat(lt("lab.esc.state"), !st || !running ? lt("lab.esc.off") : st.armed ? lt("lab.esc.armed") : st.refused ? lt("lab.esc.refused") : lt("lab.esc.arming"));
@@ -3269,6 +3308,9 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   battery6: { search: "4 x AA battery holder with switch", each: 1.5, note: "lab.real.note.battery6" },
   "battery11.1": { search: "3S LiPo 11.1V 1300mAh XT60", each: 12, note: "lab.real.note.lipo" },
   esc: { search: "30A BLHeli ESC 2-4S", each: 9, note: "lab.real.note.esc" },
+  f450: { search: "F450 frame kit 920KV motors 30A ESC 1045 props", each: 70, note: "lab.real.note.f450" },
+  fc: { search: "drone flight controller ArduPilot Pixhawk", each: 35, note: "lab.real.note.fc" },
+  rx: { search: "2.4GHz radio transmitter receiver SBUS", each: 12, note: "lab.real.note.rx" },
   bldc: { search: "2207 1750KV brushless motor 5 inch props thrust stand", each: 25, note: "lab.real.note.bldc" },
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
@@ -3295,7 +3337,7 @@ function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
   if (p?.type === "lcd") return lt("lab.real.screenPin", { part: label(p.id), pin: ref.pin });
-  if (p?.type === "driver" || p?.type === "esc" || p?.type === "bldc") return lt("lab.real.driverPin", { part: label(p.id), pin: ref.pin });
+  if (p?.type === "driver" || p?.type === "esc" || p?.type === "bldc" || p?.type === "f450" || p?.type === "fc" || p?.type === "rx") return lt("lab.real.driverPin", { part: label(p.id), pin: ref.pin });
   if (p?.type === "gear") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "motor") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "turret") return ["SGND", "S5V", "SIG"].includes(ref.pin)
@@ -3317,6 +3359,7 @@ function wiringSteps(): string[] {
   for (const p of circuit.parts) if (p.type === "motor") steps.push(lt("lab.real.step.motor", { part: label(p.id) }));
   if (circuit.parts.some((p) => p.type === "gear")) steps.push(lt("lab.real.step.car"));
   if (circuit.parts.some((p) => p.type === "bldc")) steps.push(lt("lab.real.step.bldc"));
+  if (circuit.parts.some((p) => p.type === "f450")) steps.push(lt("lab.real.step.f450"));
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "turret") steps.push(lt("lab.real.step.turret", { part: label(p.id) }));
   for (const p of circuit.parts) {
@@ -3551,6 +3594,21 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     serial: () => [...ui.serial],
     room: () => { if (!room?.isOpen) toggleRoom(); return room!.state(); },
     tick: () => chip.onTick(),
+    fly: (plan: [number, number, number, number, number][]) => {
+      // plan: [seconds, climb, forward, right, turn]; returns the track.
+      if (!room?.isOpen) toggleRoom();
+      const f = room!.flight;
+      room!.close();
+      f.reset(0, 0);
+      f.arm(true);
+      const out: unknown[] = [];
+      for (const [sec, climb, forward, right, turn] of plan) {
+        for (let t = 0; t < sec; t += 0.005) f.step(0.005, { climb, forward, right, turn }, () => false);
+        const a = f.attitude();
+        out.push({ x: +f.pos.x.toFixed(2), y: +f.pos.y.toFixed(2), z: +f.pos.z.toFixed(2), roll: Math.round((a.roll * 180) / Math.PI), pitch: Math.round((a.pitch * 180) / Math.PI), hdg: Math.round((a.heading * 180) / Math.PI), state: f.state });
+      }
+      return out;
+    },
     esc: () => [...escState].map(([id, st]) => ({ id, ...st, rpm: Math.round(st.rpm) })),
     roomStep: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { chip.runUntil(chip.time + 0.05); chip.onTick(); } return room!.state(); },
   };

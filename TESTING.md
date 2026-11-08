@@ -399,3 +399,11 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Turn the knob up *before* pressing Run: the serial monitor says "Turn the knob back to zero to start" and the motor stays still.
 - [ ] Swap two motor wires (e.g. A and B): it turns the other way. Remove one: the check says not all three wires go to the ESC.
 - [ ] Pull the ESC's brown SGND wire: the check says its GND is not joined to the Arduino's.
+
+### Quadcopter: build it and fly it (new)
+- [ ] Parts: **Quadcopter frame (F450 kit)** (Motors), **Flight controller** (Boards), **Radio receiver** (Inputs).
+- [ ] Projects → **Quadcopter** → Open: frame with the LiPo under it, controller and receiver on the top plate, 11 wires. No problems.
+- [ ] Click the flight controller: M1 front-right ✓, M2 rear-left ✓, M3 front-left ✓, M4 rear-right ✓, Radio ✓.
+- [ ] Lab tools → **Test room**: a grass field with a landing pad. Space arms, hold ↑ to take off, W A S D lean, Q E turn, ↓ to land. The badge shows Armed / Flying · height / Crashed.
+- [ ] Swap two motor wires (e.g. M1 and M3): the controller box shows ✗; on take-off it flips and crashes within ~2 s. R resets.
+- [ ] Remove the receiver's SIG wire: the check flags it; the drone won't arm ("No radio signal").

@@ -81,6 +81,11 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       blocks.push({ id: p.id, kind: "lcd", top: 0, h: 0, pins: ["GND", "VCC", "SDA", "SCL"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
       continue;
     }
+    if (p.type === "f450" || p.type === "fc" || p.type === "rx") {
+      const pins = p.type === "f450" ? ["BAT+", "BAT-", "5V", "GND", "FR", "FL", "RL", "RR"] : p.type === "fc" ? ["5V", "GND", "RC", "M1", "M2", "M3", "M4"] : ["5V", "GND", "SIG"];
+      blocks.push({ id: p.id, kind: p.type, top: 0, h: 0, pins: pins.map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
+      continue;
+    }
     if (p.type === "esc" || p.type === "bldc") {
       const pins = p.type === "esc" ? ["BAT+", "BAT-", "SGND", "S5V", "SIG", "A", "B", "C"] : ["A", "B", "C"];
       blocks.push({ id: p.id, kind: p.type, top: 0, h: 0, pins: pins.map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
@@ -217,6 +222,9 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><circle cx="${cx}" cy="${cy}" r="17"/><line x1="${cx - 16}" y1="${cy}" x2="${cx - 6}" y2="${cy}"/><line x1="${cx - 6}" y1="${cy - 10}" x2="${cx - 6}" y2="${cy + 10}" stroke-width="3"/><line x1="${cx - 6}" y1="${cy - 4}" x2="${cx + 8}" y2="${cy - 14}"/><line x1="${cx - 6}" y1="${cy + 4}" x2="${cx + 8}" y2="${cy + 14}"/><path d="M${cx + 2} ${cy + 13}l6 1-2-6" fill="#222"/></g><text class="s" x="${cx + 20}" y="${cy - 10}">C</text><text class="s" x="${cx + 20}" y="${cy + 18}">E</text>`);
     } else if (b.kind === "servo") {
       g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><text class="s" x="${cx}" y="${cy + 32}" text-anchor="middle">servo</text>`);
+    } else if (b.kind === "f450" || b.kind === "fc" || b.kind === "rx") {
+      const tag = b.kind === "f450" ? "QUAD" : b.kind === "fc" ? "FC" : "RX";
+      g.push(`<rect x="${cx - 26}" y="${cy - 14}" width="52" height="28" rx="4" fill="#EEF2F6" stroke="#4A5868" stroke-width="1.6"/><text x="${cx}" y="${cy + 5}" font-size="13" font-weight="700" fill="#2B3540" text-anchor="middle">${tag}</text>`);
     } else if (b.kind === "esc") {
       g.push(`<rect x="${cx - 26}" y="${cy - 14}" width="52" height="28" rx="4" fill="#E8F0FC" stroke="#2E6FD1" stroke-width="1.6"/><text x="${cx}" y="${cy + 5}" font-size="13" font-weight="700" fill="#1D4F99" text-anchor="middle">ESC</text>`);
     } else if (b.kind === "bldc") {

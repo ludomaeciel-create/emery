@@ -954,6 +954,160 @@ export function makeStand(): Stand {
   };
 }
 
+// ─── Quadcopter: F450 frame kit, flight controller, receiver ─────────────────
+
+export interface Quadframe {
+  group: THREE.Group;
+  /** Prop turns per second for the arms FR, FL, RL, RR (shown slowed down, with a blur). */
+  setSpins(rps: [number, number, number, number]): void;
+}
+
+/** Where each arm's motor sits, front = +x: FR, FL, RL, RR. */
+export const ARM_XZ: Record<"FR" | "FL" | "RL" | "RR", [number, number]> = { FR: [159, 159], FL: [159, -159], RL: [-159, -159], RR: [-159, 159] };
+/** Which way each prop turns, seen from above (quad X): FR and RL anticlockwise, FL and RR clockwise. */
+export const ARM_CW: Record<"FR" | "FL" | "RL" | "RR", boolean> = { FR: false, RL: false, FL: true, RR: true };
+
+/** The F450: two plates, four arms (red at the front), legs, motors, ESCs and 10-inch props. */
+export function makeF450(): Quadframe {
+  const g = new THREE.Group();
+  const plate = std("#E9E6DF", { roughness: 0.55 }), pcb = std("#2E7D4F", { roughness: 0.5 });
+  box(g, 100, 2, 100, pcb, 0, 61, 0, 6); // lower plate: the power board
+  box(g, 92, 2, 92, plate, 0, 95, 0, 6); // top plate
+  // Gold battery pads at the back of the power board.
+  for (const z of [-5, 5]) box(g, 8, 0.6, 5, std("#D9B84A", { metalness: 0.9, roughness: 0.3 }), -42, 62.3, z, 0.2);
+  // Landing legs.
+  for (const [x, z] of [[40, 40], [40, -40], [-40, -40], [-40, 40]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 60, 10), std("#1E1F22"));
+    leg.position.set(x * 1.1, 30, z * 1.1);
+    g.add(shadowed(leg));
+    cyl(g, 5, 3, std("#1E1F22"), x * 1.1, 1.5, z * 1.1, 14);
+  }
+  const props: THREE.Group[] = [], blurs: THREE.Mesh[] = [];
+  for (const arm of ["FR", "FL", "RL", "RR"] as const) {
+    const [x, z] = ARM_XZ[arm];
+    const front = x > 0;
+    const len = Math.hypot(x, z);
+    const a = new THREE.Mesh(new THREE.BoxGeometry(len - 30, 28, 22), std(front ? "#C8312F" : "#EEECE6", { roughness: 0.5 }));
+    a.position.set(x / 2 + Math.sign(x) * 8, 78, z / 2 + Math.sign(z) * 8);
+    a.rotation.y = -Math.atan2(z, x);
+    g.add(shadowed(a));
+    // The ESC taped under the arm.
+    const esc = new THREE.Mesh(new THREE.BoxGeometry(38, 7, 18), std("#2E6FD1", { roughness: 0.35 }));
+    esc.position.set(x * 0.55, 60, z * 0.55);
+    esc.rotation.y = -Math.atan2(z, x);
+    g.add(shadowed(esc));
+    // Motor and prop.
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 22, 26), std("#2A2C31", { metalness: 0.6, roughness: 0.35 }));
+    motor.position.set(x, 103, z);
+    g.add(shadowed(motor));
+    const prop = new THREE.Group();
+    prop.position.set(x, 118, z);
+    const propMat = std(front ? "#E8792A" : "#1E1F22", { roughness: 0.4, transparent: true, opacity: 0.95 });
+    for (let i = 0; i < 2; i++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(124, 2, 16), propMat);
+      blade.position.x = 62;
+      blade.rotation.x = ARM_CW[arm] ? 0.22 : -0.22;
+      const holder = new THREE.Group();
+      holder.rotation.y = i * Math.PI;
+      holder.add(blade);
+      prop.add(holder);
+    }
+    const blur = new THREE.Mesh(new THREE.CircleGeometry(127, 48), new THREE.MeshBasicMaterial({ color: front ? "#E8792A" : "#2A2C31", transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+    blur.rotation.x = -Math.PI / 2;
+    blur.position.set(x, 118, z);
+    g.add(prop, blur);
+    props.push(prop);
+    blurs.push(blur);
+  }
+  // Signal leads up to the top plate, and the BEC lead.
+  for (const arm of ["FR", "FL", "RL", "RR"] as const) {
+    const [x, z] = ARM_XZ[arm];
+    const pts = [new THREE.Vector3(x * 0.55, 63, z * 0.55), new THREE.Vector3(x * 0.4, 90, z * 0.4), new THREE.Vector3(Math.sign(x) * 40, 97, Math.sign(z) * 40)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.6, 6), std("#F08A24", { roughness: 0.45 })));
+  }
+  for (const [z, col] of [[-5, "#D62F3A"], [5, "#1B1C1F"]] as const) {
+    const pts = [new THREE.Vector3(-42, 62.5, z), new THREE.Vector3(-58, 62, z), new THREE.Vector3(-72, 61, z)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 1.4, 8), std(col, { roughness: 0.45 })));
+  }
+  shadowed(g);
+  let spins: number[] = [0, 0, 0, 0], raf = 0, last = 0;
+  const loop = (now: number) => {
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
+    props.forEach((p, i) => {
+      const r = spins[i];
+      const shown = Math.sign(r) * Math.min(Math.abs(r), 5);
+      p.rotation.y += shown * Math.PI * 2 * dt;
+      const fast = Math.min(1, Math.abs(r) / 40);
+      (blurs[i].material as THREE.MeshBasicMaterial).opacity = 0.3 * fast;
+      p.visible = fast < 0.95;
+    });
+    if (spins.some((r) => Math.abs(r) > 0.01)) raf = requestAnimationFrame(loop);
+    else {
+      raf = 0;
+      last = 0;
+      props.forEach((p, i) => ((p.visible = true), ((blurs[i].material as THREE.MeshBasicMaterial).opacity = 0)));
+    }
+  };
+  return {
+    group: g,
+    setSpins(r) {
+      spins = r;
+      if (r.some((x) => Math.abs(x) > 0.01) && !raf) raf = requestAnimationFrame(loop);
+    },
+  };
+}
+
+/** A flight controller in its grey case, the arrow showing the front, pins along the back. */
+export function makeFc(): THREE.Group {
+  const g = new THREE.Group();
+  box(g, 50, 13, 40, std("#D7DADF", { roughness: 0.5 }), 0, 6.5, 0, 3);
+  const face = canvasTex(256, 200, (c) => {
+    c.fillStyle = "#D7DADF"; c.fillRect(0, 0, 256, 200);
+    c.fillStyle = "#2B2F35"; c.font = `bold 34px ${FONT}`; c.fillText("FLIGHT", 70, 70); c.fillText("CTRL", 86, 110);
+    c.beginPath(); c.moveTo(220, 100); c.lineTo(180, 70); c.lineTo(180, 130); c.closePath(); c.fill(); // front arrow
+    c.fillStyle = "#1F9D55"; c.beginPath(); c.arc(40, 160, 12, 0, Math.PI * 2); c.fill();
+  });
+  const top = new THREE.Mesh(new THREE.PlaneGeometry(48, 38), new THREE.MeshBasicMaterial({ map: face }));
+  top.rotation.x = -Math.PI / 2;
+  top.position.y = 13.05;
+  g.add(top);
+  const gold = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+  for (const z of [-12.7, -10.16, -7.62, -5.08, 2.54, 7.62, 10.16]) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(6, 0.64, 0.64), gold);
+    pin.position.set(-26, 9, z);
+    g.add(pin);
+  }
+  // Four soft dampers under it.
+  for (const [x, z] of [[18, 14], [18, -14], [-18, 14], [-18, -14]]) cyl(g, 3, 3, std("#F2C230", { roughness: 0.8 }), x, -1, z, 12);
+  return shadowed(g);
+}
+
+/** A small radio receiver with its two antenna wires. */
+export function makeRx(): THREE.Group {
+  const g = new THREE.Group();
+  box(g, 30, 9, 20, std("#202226", { roughness: 0.5 }), 0, 4.5, 0, 1.5);
+  const label = canvasTex(256, 128, (c) => {
+    c.fillStyle = "#202226"; c.fillRect(0, 0, 256, 128);
+    c.fillStyle = "#F4F4F4"; c.font = `bold 44px ${FONT}`; c.fillText("RX 2.4G", 30, 78);
+  });
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(26, 13), new THREE.MeshBasicMaterial({ map: label }));
+  tag.rotation.x = -Math.PI / 2;
+  tag.position.y = 9.05;
+  g.add(tag);
+  for (const z of [-6, 6]) {
+    const pts = [new THREE.Vector3(14, 6, z), new THREE.Vector3(30, 14, z * 3), new THREE.Vector3(45, 18, z * 6)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.5, 6), std("#111")));
+  }
+  const gold = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+  for (const z of [-2.54, 0, 2.54]) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(5, 0.64, 0.64), gold);
+    pin.position.set(-15, 5, z);
+    g.add(pin);
+  }
+  return shadowed(g);
+}
+
 // ─── Sonar turret: an HC-SR04 on a bracket screwed to an SG90's arm ──────────
 
 export function makeTurret(): Servo {

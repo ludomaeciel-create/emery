@@ -579,6 +579,44 @@ READY.push({
   },
 });
 
+// Quadcopter: an F450 kit (motors, ESCs and power board already on the frame),
+// the flight controller and the receiver on the top plate, the LiPo under it.
+// No Arduino: the flight controller has its own program; you fly it with the
+// keyboard in the test room. The motor order is the standard quad X one.
+READY.push({
+  id: "quad_f450",
+  level: "intermediate",
+  program: "blink",
+  steps: [
+    { add: ["frame", "lipo", "b1", "b2"], focus: "frame" },
+    { add: ["fc", "p5", "pg"], focus: "fc" },
+    { add: ["rx", "r5", "rg", "rs"], focus: "rx" },
+    { add: ["m1", "m2", "m3", "m4"], focus: "fc" },
+  ],
+  circuit: {
+    program: "blink",
+    parts: [
+      { id: "frame", type: "f450", x: 0, z: 0, rot: 0 },
+      { id: "lipo", type: "battery", x: 0, z: 0, rot: 3, volts: 11.1 },
+      { id: "fc", type: "fc", x: 10, z: -10, rot: 0, y: 96 },
+      { id: "rx", type: "rx", x: -10, z: 32, rot: 0, y: 96 },
+    ],
+    links: [
+      wire("b1", ["lipo", "+"], ["frame", "BAT+"], "#E2464F"),
+      wire("b2", ["lipo", "-"], ["frame", "BAT-"], "#2B2F35"),
+      wire("p5", ["frame", "5V"], ["fc", "5V"], "#E2464F"),
+      wire("pg", ["frame", "GND"], ["fc", "GND"], "#2B2F35"),
+      wire("r5", ["rx", "5V"], ["fc", "5V"], "#E2464F"),
+      wire("rg", ["rx", "GND"], ["fc", "GND"], "#2B2F35"),
+      wire("rs", ["rx", "SIG"], ["fc", "RC"], "#F2C230"),
+      wire("m1", ["frame", "FR"], ["fc", "M1"], "#F08A24"),
+      wire("m2", ["frame", "RL"], ["fc", "M2"], "#F08A24"),
+      wire("m3", ["frame", "FL"], ["fc", "M3"], "#F08A24"),
+      wire("m4", ["frame", "RR"], ["fc", "M4"], "#F08A24"),
+    ],
+  },
+});
+
 /** The program a circuit runs: a ready one, or the student's own build. */
 export function programOf(c: Circuit): Program {
   if (c.program === "custom" && c.code) return customProgram(c.code.ino, c.code.hex ?? "");

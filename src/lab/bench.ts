@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeF450, makeFc, makeRx, type Quadframe, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -33,6 +33,7 @@ interface Drawn {
   servo?: Servo;
   motor?: Motor;
   stand?: Stand;
+  quad?: Quadframe;
   screen?: Screen;
 }
 
@@ -281,6 +282,12 @@ export class Bench {
     if (p.type === "dht") return { sig: "", group: makeDht() };
     if (p.type === "driver") return { sig: "", group: makeDriver() };
     if (p.type === "esc") return { sig: "", group: makeEsc() };
+    if (p.type === "fc") return { sig: "", group: makeFc() };
+    if (p.type === "rx") return { sig: "", group: makeRx() };
+    if (p.type === "f450") {
+      const quad = makeF450();
+      return { sig: "", group: quad.group, quad };
+    }
     if (p.type === "bldc") {
       const stand = makeStand();
       return { sig: "", group: stand.group, stand };
@@ -461,6 +468,10 @@ export class Bench {
 
   setMotor(id: string, rps: number) {
     this.drawn.get(id)?.motor?.setSpeed(rps);
+  }
+
+  setQuad(id: string, rps: [number, number, number, number]) {
+    this.drawn.get(id)?.quad?.setSpins(rps);
   }
 
   setStand(id: string, rpm: number, grams: number) {
