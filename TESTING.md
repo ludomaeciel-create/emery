@@ -319,7 +319,7 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Lab tools → **Multimeter** (J): V⎓ click two points (Blink running: D13 to GND ≈ 4.7 V, across the resistor ≈ 2.7 V); mA click the resistor or LED (≈ 12 mA when lit); Ω across a resistor = 220 Ω; •))) beeps when two points are connected.
 - [ ] **Hand** (G): a 3D hand follows the mouse; the hand bar (top right) has Hand, Light, Clap, a **Size** slider (25–120 %, remembered) and a Height slider. A blue ring on the bench shows where the hand is; a yellow circle shows where the light falls. In Light, **click** to put the lamp down: it keeps shining there (Night light LED stays off) until **Pick up lamp**. Hold the mouse on a button to press it.
 - [ ] **Sensors** (Parts: Light sensor, Motion sensor, Sound sensor; ready projects Night light, Motion alarm, Clap light). Run each project:
-  - Night light: Hand over the light sensor → the LED turns on; Light (flashlight) over it → off.
+  - Night light: the LED is on pin 9 and **dims gradually**: Hand over the light sensor → the lower the hand, the brighter the LED; Light (flashlight) over it → off. The light sensor's box has a **Room light** slider (0–100 %): 60 % = LED off, 0 % = full brightness. The serial monitor prints "light: … LED: …".
   - Motion alarm: wave the hand near the motion sensor → LED on, stop moving → off within a second.
   - Clap light: Clap → LED on, Clap again → off.
   - Test Bench (T) passes 4 of 4 on each.
@@ -365,3 +365,12 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Voice auto-stop
 - [ ] Reddit (after your answers on how clients use it)
 - [ ] Emery Plus (a paid tier through our own server, which never ships our API keys)
+
+### Sonar radar (new)
+- [ ] Parts shelf: search "sonar" shows **Sonar turret** (~$4.50); the new **Objects** category has a **Box**.
+- [ ] Projects → **Sonar radar** → Open: the turret stands behind the boards, two boxes on the desk. Safety check: no problems.
+- [ ] Run: the turret sweeps 15°–165° and back; the **Radar screen** (bottom left of the bench) draws a green sweep and red marks where the boxes are (one around 30–75°, ~8 cm; one around 105–145°, ~11 cm).
+- [ ] Drag a box while it runs: the red mark moves. Hold the Hand low in front of the sensor: it shows up too.
+- [ ] Radar range select (20–200 cm) rescales the rings. The screen only draws what the code prints ("angle,distance" lines): change the code's Serial.print and it stops drawing.
+- [ ] Click the turret: angle, signal pin and "Sees" distance update. Build it for real lists it as SG90 + HC-SR04 + bracket; the schematic shows its 7 wires.
+- [ ] Own code: `constrain`, `min`, `max`, `abs`, `sq`, `PI`, `radians`, `sin`/`cos` now compile.

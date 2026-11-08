@@ -11,7 +11,7 @@
 //   • Input pins read HIGH or LOW from what they are connected to.
 
 import type { Circuit, Linked, PinRef } from "./model";
-import { insertion } from "./model";
+import { insertion, servoLeads } from "./model";
 
 export interface PinSide {
   /** Arduino pin number (0–19) → is it an output, and is it HIGH? */
@@ -387,8 +387,9 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
 
   // Servos: need 5 V and GND on their connector; the signal goes to a pin.
   for (const p of c.parts) {
-    if (p.type !== "servo") continue;
-    if (!uno || net(`${p.id}:V+`) !== net(`${uno.id}:5V`) || net(`${p.id}:GND`) !== gnd) problems.push({ kind: "unpowered", part: p.id });
+    if (p.type !== "servo" && p.type !== "turret") continue;
+    const lead = servoLeads(p.type);
+    if (!uno || net(`${p.id}:${lead.vp}`) !== net(`${uno.id}:5V`) || net(`${p.id}:${lead.gnd}`) !== gnd) problems.push({ kind: "unpowered", part: p.id });
   }
 
   // Screens: 5 V, GND, and the I2C lines SDA → A4, SCL → A5.
@@ -428,14 +429,16 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const sonars: { id: string; trig: string; echo: string }[] = [];
   const echoNets = new Set<string>();
   for (const p of c.parts) {
-    if (p.type !== "sonar") continue;
-    const vcc = legNode(p.id, "VCC"), g = legNode(p.id, "GND"), tr = legNode(p.id, "TRIG"), ec = legNode(p.id, "ECHO");
+    if (p.type !== "sonar" && p.type !== "turret") continue;
+    // On the turret the sensor's four wires are terminals, not legs in holes.
+    const end = (pin: string) => (p.type === "turret" ? `${p.id}:${pin}` : legNode(p.id, pin));
+    const vcc = end("VCC"), g = end("GND"), tr = end("TRIG"), ec = end("ECHO");
     if (!vcc || !g || !tr || !ec) {
       problems.push({ kind: "unplugged", part: p.id });
       continue;
     }
     if (!uno || net(vcc) !== net(`${uno.id}:5V`) || net(g) !== gnd) {
-      problems.push({ kind: "unpowered", part: p.id });
+      if (!problems.some((q) => q.part === p.id && q.kind === "unpowered")) problems.push({ kind: "unpowered", part: p.id });
       continue;
     }
     sonars.push({ id: p.id, trig: net(tr), echo: net(ec) });

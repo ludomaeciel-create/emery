@@ -5,6 +5,8 @@
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
+#include <stdlib.h>
+#include <math.h>
 
 #define HIGH 1
 #define LOW 0
@@ -18,6 +20,22 @@
 #define A3 17
 #define A4 18
 #define A5 19
+
+// The small helpers every Arduino sketch expects (same as the real core).
+#define PI 3.1415926535897932384626433832795
+#define HALF_PI 1.5707963267948966192313216916398
+#define TWO_PI 6.283185307179586476925286766559
+#undef abs
+#define abs(x) ((x) > 0 ? (x) : -(x))
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#define max(a, b) ((a) > (b) ? (a) : (b))
+#define constrain(x, lo, hi) ((x) < (lo) ? (lo) : ((x) > (hi) ? (hi) : (x)))
+#define sq(x) ((x) * (x))
+#define radians(deg) ((deg) * 0.017453292519943295)
+#define degrees(rad) ((rad) * 57.295779513082320876)
+#define bitRead(value, bit) (((value) >> (bit)) & 0x01)
+#define bitSet(value, bit) ((value) |= (1UL << (bit)))
+#define bitClear(value, bit) ((value) &= ~(1UL << (bit)))
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -35,6 +53,7 @@ void delayMicroseconds(unsigned int us);
 long map(long x, long inMin, long inMax, long outMin, long outMax);
 long random(long max);
 long random(long min, long max);
+void randomSeed(unsigned long newSeed);
 
 class SerialPort {
 public:

@@ -20,7 +20,7 @@ import { setLanguage } from "../core/i18n";
 import { h, clear } from "../views/dom";
 import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
-import { BB_HEIGHT, allPins, pluggable, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
+import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -116,11 +116,62 @@ function sensorSpot(p: Placed): THREE.Vector3 {
   return new THREE.Vector3(p.x + Math.sin(a) * local, 0, p.z + Math.cos(a) * local);
 }
 
-/** How far the ultrasonic sensor sees: the hand if it is in front, else the part's setting. */
+/** Distance in mm along a ray to the nearest box on the bench (or the hand), or Infinity. */
+function rayHit(ox: number, oz: number, dx: number, dz: number): number {
+  let best = Infinity;
+  for (const b of circuit.parts) {
+    if (b.type !== "block") continue;
+    // Quarter turns keep the box square to the axes: a slab test, 20 mm each way.
+    let t0 = 0, t1 = Infinity;
+    for (const [o, d, c] of [[ox, dx, b.x], [oz, dz, b.z]] as const) {
+      if (Math.abs(d) < 1e-9) {
+        if (Math.abs(o - c) > 20) t0 = Infinity;
+        continue;
+      }
+      const a = (c - 20 - o) / d, z = (c + 20 - o) / d;
+      t0 = Math.max(t0, Math.min(a, z));
+      t1 = Math.min(t1, Math.max(a, z));
+    }
+    if (t0 <= t1 && t0 < best) best = t0;
+  }
+  // A hand held low in front works like a wall too.
+  if (mode.kind === "hand" && hand.over && hand.kind === "hand" && hand.height < 120) {
+    const r = 30 * hand.size, fx = hand.x - ox, fz = hand.z - oz;
+    const along = fx * dx + fz * dz, side = Math.abs(fx * dz - fz * dx);
+    if (along > 0 && side < r) best = Math.min(best, along - Math.sqrt(r * r - side * side));
+  }
+  return best;
+}
+
+/** What an HC-SR04 at (ox, oz) looking along (dx, dz) hears back, in mm: its beam is about 30° wide. */
+function beamHit(ox: number, oz: number, dx: number, dz: number): number {
+  let best = Infinity;
+  for (const a of [-0.24, -0.12, 0, 0.12, 0.24]) {
+    const c = Math.cos(a), s = Math.sin(a);
+    best = Math.min(best, rayHit(ox, oz, dx * c - dz * s, dx * s + dz * c));
+  }
+  return best;
+}
+
+/** Where a sonar turret's sensor is and where it looks, from the servo's angle. */
+function turretBeam(p: Placed) {
+  const th = (((servoAngle.get(p.id) ?? 90) - 90) * Math.PI) / 180;
+  const dir = turn(new THREE.Vector3(-Math.sin(th), 0, -Math.cos(th)), p.rot);
+  const shaft = turn(new THREE.Vector3(0, 0, -5.5), p.rot);
+  return { x: p.x + shaft.x + dir.x * 12, z: p.z + shaft.z + dir.z * 12, dx: dir.x, dz: dir.z };
+}
+
+/** How far the ultrasonic sensor sees: a box or the hand in front, else the part's setting. */
 function sonarCm(id: string): number {
   const p = partOf(id);
   if (!p) return 100;
-  const base = Math.max(2, Math.min(400, p.value ?? 100));
+  if (p.type === "turret") {
+    const b = turretBeam(p);
+    const mm = beamHit(b.x, b.z, b.dx, b.dz);
+    return Math.max(2, Math.min(400, mm / 10)); // nothing in range: the longest echo
+  }
+  const front = turn(new THREE.Vector3(0, 0, 1), p.rot), eye = turn(new THREE.Vector3(0, 0, 12), p.rot);
+  const base = Math.max(2, Math.min(400, p.value ?? 100, beamHit(p.x + eye.x, p.z + eye.z, front.x, front.z) / 10));
   if (mode.kind !== "hand" || !hand.over) return base;
   const a = (p.rot * Math.PI) / 2;
   const fx = Math.sin(a), fz = Math.cos(a);
@@ -145,10 +196,14 @@ const world: SensorWorld = {
     const at = sensorSpot(p);
     const lamp = hand.lamp;
     if (lamp && Math.hypot(at.x - lamp.x, at.z - lamp.z) < spotRadius(lamp.height, lamp.size)) return 1;
-    if (mode.kind !== "hand" || !hand.over) return 0.6; // an ordinary room
+    const room = Math.max(0, Math.min(1, p.type === "ldr" ? p.value ?? 0.6 : 0.6)); // the room's light, set in the part box
+    if (mode.kind !== "hand" || !hand.over) return room;
     const d = Math.hypot(at.x - hand.x, at.z - hand.z);
-    if (hand.kind === "light") return d < spotRadius(hand.height, hand.size) ? 1 : 0.6;
-    return d < 50 * hand.size && hand.height < 110 ? 0.08 : 0.6; // the hand's shadow
+    if (hand.kind === "light") return d < spotRadius(hand.height, hand.size) ? 1 : room;
+    if (d >= 50 * hand.size) return room;
+    // The hand's shadow: the closer the hand, the darker (none above 130 mm).
+    const shade = Math.max(0, Math.min(1, (130 - hand.height) / 100));
+    return room * (1 - 0.92 * shade);
   },
   motion(id) {
     const p = partOf(id);
@@ -305,6 +360,7 @@ function refresh(animate: boolean) {
   bench.select(selected);
   resolve();
   renderBrowser();
+  renderRadar();
   renderTop();
   renderMission();
   renderStatus();
@@ -422,10 +478,10 @@ function findServoPins() {
   servoPin.clear();
   const uno = circuit.parts.find((p) => p.type === "uno");
   for (const p of circuit.parts) {
-    if (p.type !== "servo") continue;
+    if (p.type !== "servo" && p.type !== "turret") continue;
     let pin: number | null = null;
     if (uno && solved && !solved.problems.some((q) => q.part === p.id)) {
-      const sig = solved.netOf({ part: p.id, pin: "SIG" });
+      const sig = solved.netOf({ part: p.id, pin: servoLeads(p.type).sig });
       for (let i = 0; i < 20 && pin === null; i++) if (solved.netOf({ part: uno.id, pin: i < 14 ? `D${i}` : `A${i - 14}` }) === sig) pin = i;
     }
     servoPin.set(p.id, pin);
@@ -456,6 +512,9 @@ function setRunning(on: boolean) {
     chip.reset();
     ui.history = [];
     ui.serial = [];
+    radar.pts.clear();
+    radar.angle = -1;
+    drawRadar();
     renderSerial();
     chip.start();
   } else {
@@ -537,6 +596,7 @@ function skeleton() {
           h("div", { class: "lab-meter", id: "meter" }),
           h("div", { class: "lab-handbar", id: "handbar" }),
           h("div", { class: "lab-browser", id: "browser" }),
+          h("div", { class: "lab-radar", id: "radar", hidden: "" }),
           h("div", { class: "lab-compass", id: "compass" }),
           h("div", { class: "lab-help", id: "help" }),
           h("div", { class: "lab-toast", id: "toast" }),
@@ -579,6 +639,7 @@ function renderAll() {
   renderMeter();
   renderHandBar();
   renderBrowser();
+  renderRadar();
 }
 
 // ─── Top bar ────────────────────────────────────────────────────────────────────
@@ -1250,10 +1311,11 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar"] },
-  { key: "lab.cat.motors", types: ["servo", "motor"] },
+  { key: "lab.cat.motors", types: ["servo", "turret", "motor"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
+  { key: "lab.cat.objects", types: ["block"] },
 ];
 
 /** Where an item is plugged, in a few characters: "e13 → e14", "D13 → c13". */
@@ -1274,6 +1336,122 @@ function placeBrowser() {
   const hb = document.getElementById("handbar");
   if (!el) return;
   el.style.top = hb && hb.style.display !== "none" && hb.offsetHeight ? `${hb.offsetHeight + 24}px` : "14px";
+}
+
+// ─── Radar screen: draws the "angle,distance" lines the Arduino prints ───────────
+// Like the computer screen of a real sonar radar: the Arduino only measures and
+// prints; this screen listens to the serial lines and draws them.
+
+const radar = { open: true, angle: -1, range: 30, pts: new Map<number, { cm: number; t: number }>(), raf: 0 };
+const RADAR_W = 300, RADAR_H = 180, RADAR_FADE = 4000;
+
+/** "45,23" or "45 23.5" or "angle: 45, cm: 23": the first two numbers are angle and cm. */
+function radarFeed(line: string) {
+  const nums = line.match(/-?\d+(?:\.\d+)?/g);
+  if (!nums || nums.length < 2) return;
+  const a = Math.round(Number(nums[0])), cm = Number(nums[1]);
+  if (a < 0 || a > 180 || !(cm >= 0)) return;
+  radar.angle = a;
+  radar.pts.set(a, { cm, t: performance.now() });
+  drawRadar();
+}
+
+function renderRadar() {
+  const el = $("#radar");
+  const has = circuit.parts.some((p) => p.type === "turret");
+  el.hidden = !has;
+  clear(el);
+  if (!has) return;
+  el.append(h("button", { class: "lab-br-head", "aria-expanded": String(radar.open), onclick: () => { radar.open = !radar.open; renderRadar(); } },
+    h("b", { text: lt("lab.radar.title") }),
+    h("span", { class: "lab-br-count", text: `0–${radar.range} cm` })));
+  if (!radar.open) return;
+  const cv = h("canvas", { id: "radar-canvas", class: "lab-radar-cv" }) as HTMLCanvasElement;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = RADAR_W * dpr;
+  cv.height = RADAR_H * dpr;
+  const range = h("select", { class: "lab-select", title: lt("lab.radar.range") }) as HTMLSelectElement;
+  for (const r of [20, 30, 50, 100, 200]) range.append(h("option", { value: String(r), text: `${r} cm`, selected: r === radar.range ? "" : undefined }));
+  range.addEventListener("change", () => { radar.range = Number(range.value); renderRadar(); });
+  el.append(cv, h("div", { class: "lab-radar-foot" }, h("span", { class: "lab-muted small", text: lt("lab.radar.hint") }), range));
+  drawRadar();
+}
+
+function drawRadar() {
+  if (radar.raf) return;
+  radar.raf = requestAnimationFrame(() => {
+    radar.raf = 0;
+    const cv = document.getElementById("radar-canvas") as HTMLCanvasElement | null;
+    const g = cv?.getContext("2d");
+    if (!cv || !g) return;
+    const dpr = cv.width / RADAR_W;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, RADAR_W, RADAR_H);
+    const cx = RADAR_W / 2, cy = RADAR_H - 16, R = Math.min(RADAR_H - 54, RADAR_W / 2 - 26);
+    const at = (deg: number, r: number) => [cx + r * Math.cos((deg * Math.PI) / 180), cy - r * Math.sin((deg * Math.PI) / 180)] as const;
+    g.fillStyle = "#07140E";
+    g.fillRect(0, 0, RADAR_W, RADAR_H);
+    // Rings every quarter of the range, spokes every 30°.
+    g.strokeStyle = "rgba(80, 220, 140, 0.35)";
+    g.fillStyle = "rgba(120, 230, 160, 0.75)";
+    g.lineWidth = 1;
+    g.font = "10px Consolas, monospace";
+    for (let i = 1; i <= 4; i++) {
+      g.beginPath();
+      g.arc(cx, cy, (R * i) / 4, Math.PI, 0);
+      g.stroke();
+      g.fillText(`${Math.round((radar.range * i) / 4)}`, cx + (R * i) / 4 - 14, cy + 12);
+    }
+    for (let d = 0; d <= 180; d += 30) {
+      const [x, y] = at(d, R);
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(x, y);
+      g.stroke();
+      const [lx, ly] = at(d, R + 9);
+      g.textAlign = "center";
+      g.fillText(`${d}°`, lx, ly + 3);
+    }
+    g.textAlign = "start";
+    // What the sensor saw: red where something is, fading out.
+    const now = performance.now();
+    let alive = false;
+    for (const [a, pt] of radar.pts) {
+      const age = now - pt.t;
+      if (age > RADAR_FADE) continue;
+      alive = true;
+      if (pt.cm > radar.range) continue;
+      const k = 1 - age / RADAR_FADE;
+      const [x1, y1] = at(a, (pt.cm / radar.range) * R), [x2, y2] = at(a, R);
+      g.strokeStyle = `rgba(255, 70, 80, ${0.8 * k})`;
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+      g.stroke();
+      g.fillStyle = `rgba(255, 120, 120, ${k})`;
+      g.beginPath();
+      g.arc(x1, y1, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    // The sweep line where the sensor looks now.
+    if (radar.angle >= 0) {
+      const [x, y] = at(radar.angle, R);
+      g.strokeStyle = "rgba(90, 255, 150, 0.95)";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(x, y);
+      g.stroke();
+      const last = radar.pts.get(radar.angle);
+      g.fillStyle = "#BDF5D2";
+      g.fillText(`${radar.angle}°  ${last ? (last.cm > radar.range ? lt("lab.radar.clear") : `${Math.round(last.cm)} cm`) : ""}`, 8, 14);
+    } else {
+      g.fillStyle = "#BDF5D2";
+      g.fillText(lt("lab.radar.wait"), 8, 14);
+    }
+    if (alive && running) drawRadar();
+  });
 }
 
 function renderBrowser() {
@@ -2012,10 +2190,14 @@ function partBox(): HTMLElement {
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
-    if (p.type === "servo") {
+    if (p.type === "servo" || p.type === "turret") {
       stat(lt("lab.angle"), `${servoAngle.get(p.id) ?? 90}°`);
       const pin = servoPin.get(p.id);
       stat(lt("lab.signal"), pin === null || pin === undefined ? "—" : pin < 14 ? `D${pin}` : `A${pin - 14}`);
+    }
+    if (p.type === "turret") {
+      const cm = sonarCm(p.id);
+      stat(lt("lab.sees"), cm >= 400 ? lt("lab.seesNothing") : `${Math.round(cm)} cm`);
     }
     if (p.type === "motor") stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
     if (p.type === "npn") stat(lt("lab.collector"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
@@ -2032,6 +2214,19 @@ function partBox(): HTMLElement {
       });
       dist.addEventListener("change", () => { dirty = true; renderTop(); });
       box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.objectDist") }), dist, out), h("span", { class: "lab-muted small", text: lt("lab.sonar.hint") }));
+    }
+    if (p.type === "ldr") {
+      const v = Math.round((p.value ?? 0.6) * 100);
+      const room = h("input", { type: "range", min: "0", max: "100", value: String(v), class: "lab-range wide" }) as HTMLInputElement;
+      const out = h("b", { class: "lab-mono", text: `${v} %` });
+      room.addEventListener("input", () => {
+        out.textContent = `${room.value} %`;
+        const q = circuit.parts.find((x) => x.id === p.id);
+        if (q) q.value = Number(room.value) / 100;
+        resolve();
+      });
+      room.addEventListener("change", () => { dirty = true; renderTop(); });
+      box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.roomLight") }), room, out), h("span", { class: "lab-muted small", text: lt("lab.ldr.hint") }));
     }
     if (p.type === "tmp") {
       const t = Math.round(p.value ?? 25);
@@ -2847,6 +3042,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   sonar: { search: "HC-SR04 ultrasonic sensor", each: 1.5 },
+  turret: { search: "SG90 servo HC-SR04 ultrasonic sensor mount bracket", each: 4.5, note: "lab.real.note.turret" },
   lcd: { search: "1602 LCD 16x2 I2C module blue", each: 4, note: "lab.real.note.lcd" },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
 };
@@ -2867,6 +3063,9 @@ function endWords(ref: PinRef): string {
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
   if (p?.type === "lcd") return lt("lab.real.screenPin", { part: label(p.id), pin: ref.pin });
   if (p?.type === "motor") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
+  if (p?.type === "turret") return ["SGND", "S5V", "SIG"].includes(ref.pin)
+    ? lt("lab.real.servoLead", { part: label(p.id), lead: lt(`lab.real.servo.${ref.pin === "S5V" ? "vp" : ref.pin === "SGND" ? "gnd" : "sig"}` as LabKey) })
+    : lt("lab.real.turretLead", { part: label(p.id), pin: ref.pin });
   if (p?.type === "servo") return lt("lab.real.servoLead", { part: label(p.id), lead: lt(`lab.real.servo.${ref.pin === "V+" ? "vp" : ref.pin.toLowerCase()}` as LabKey) });
   if (p?.type === "battery") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "breadboard") return /^(tp|tn|bp|bn)/.test(ref.pin) ? holeWords(ref.pin) : lt("lab.real.hole", { hole: ref.pin });
@@ -2882,6 +3081,7 @@ function wiringSteps(): string[] {
   for (const p of circuit.parts) if (p.type === "lcd") steps.push(lt("lab.real.step.lcd", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "motor") steps.push(lt("lab.real.step.motor", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
+  for (const p of circuit.parts) if (p.type === "turret") steps.push(lt("lab.real.step.turret", { part: label(p.id) }));
   for (const p of circuit.parts) {
     if (!pluggable(p.type)) continue;
     const ins = insertion(circuit, p);
@@ -3029,6 +3229,7 @@ async function start() {
     resolve();
   };
   chip.onSerial = (line) => {
+    radarFeed(line);
     ui.serial.push(line);
     if (ui.serial.length > 200) ui.serial.shift();
     renderSerial();
@@ -3038,6 +3239,7 @@ async function start() {
     // An ultrasonic sensor hears its trigger (≥ 10 µs) and answers with an echo
     // as long as the sound's trip: 58 µs per cm, after a short 0.45 ms delay.
     if (us < 8 || !solved) return;
+    if (servoPin.size) updateServos(); // a turret measures where its servo points right now
     for (const s of solved.sonars) if (s.trig === pin && s.echo !== null) chip.echo(s.echo, 450, sonarCm(s.id) * 58);
   };
   chip.onI2c = (_addr, byte) => screenCtl.pins(byte);
@@ -3086,5 +3288,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     meter: () => ({ ...ui.meter, nextProbe }),
     chipInfo: (pin: number) => ({ t: chip.time, duty: chip.duty(pin), mode: chip.mode(pin), pulsing: chip.isPulsing(pin), us: chip.pulseUs(pin) }),
     runFor: (sec: number) => chip.runUntil(chip.time + sec),
+    radar: () => [...radar.pts].map(([a, p]) => [a, p.cm]),
+    serial: () => [...ui.serial],
   };
 }

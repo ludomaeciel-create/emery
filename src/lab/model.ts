@@ -12,12 +12,12 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block";
 /** Parts that plug into breadboard holes with their legs. */
 export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
@@ -28,10 +28,21 @@ export const SERVO_PINS: Record<string, [number, number, number]> = { GND: [-2.5
 export const MOTOR_PINS: Record<string, [number, number, number]> = { "+": [-3, 1.2, 26], "-": [3, 1.2, 26] };
 /** The 16×2 screen's I2C backpack header, on its left end. */
 export const LCD_PINS: Record<string, [number, number, number]> = { GND: [-44, 1.2, -3.81], VCC: [-44, 1.2, -1.27], SDA: [-44, 1.2, 1.27], SCL: [-44, 1.2, 3.81] };
+/**
+ * The sonar turret (an SG90 with an HC-SR04 on a bracket on its arm): the
+ * servo's 3-pin connector (brown SGND, red S5V, orange SIG) and, beside it, the
+ * sensor's 4-wire lead (VCC, TRIG, ECHO, GND).
+ */
+export const TURRET_PINS: Record<string, [number, number, number]> = {
+  SGND: [-2.54, 1.2, 40], S5V: [0, 1.2, 40], SIG: [2.54, 1.2, 40],
+  VCC: [10.19, 1.2, 40], TRIG: [12.73, 1.2, 40], ECHO: [15.27, 1.2, 40], GND: [17.81, 1.2, 40],
+};
 /** Terminal pins of parts that sit on the mat and are wired (not plugged in). */
 export function terminalPins(t: PlacedType): Record<string, [number, number, number]> | null {
-  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : null;
+  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : t === "turret" ? TURRET_PINS : null;
 }
+/** The servo connector's pin names on a plain servo and on the sonar turret. */
+export const servoLeads = (t: PlacedType) => (t === "turret" ? { gnd: "SGND", vp: "S5V", sig: "SIG" } : { gnd: "GND", vp: "V+", sig: "SIG" });
 export type LinkedType = "wire" | "resistor";
 
 export interface Placed {
@@ -139,6 +150,8 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   servo: [24, 34],
   npn: [6, 6],
   sonar: [45, 12],
+  turret: [46, 40],
+  block: [40, 40],
   lcd: [92, 38],
   motor: [26, 34],
   pot: [10, 12],
@@ -149,7 +162,7 @@ export function legNames(type: PlacedType): string[] {
   return [];
 }
 
-function turn(v: THREE.Vector3, rot: number): THREE.Vector3 {
+export function turn(v: THREE.Vector3, rot: number): THREE.Vector3 {
   const a = (-rot * Math.PI) / 2;
   const c = Math.cos(a), s = Math.sin(a);
   return new THREE.Vector3(v.x * c - v.z * s, v.y, v.x * s + v.z * c);

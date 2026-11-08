@@ -128,7 +128,8 @@ long map(long x, long inMin, long inMax, long outMin, long outMax) {
 
 static unsigned long seed = 12345;
 long random(long max) { seed = seed * 1103515245UL + 12345UL; return max > 0 ? (long)((seed >> 8) % (unsigned long)max) : 0; }
-long random(long min, long max) { return min + random(max - min); }
+long random(long lo, long hi) { return lo + random(hi - lo); }
+void randomSeed(unsigned long newSeed) { if (newSeed) seed = newSeed; }
 
 SerialPort Serial;
 void SerialPort::begin(unsigned long baud) {

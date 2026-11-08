@@ -4,8 +4,8 @@
 
 import type { LinkedType, PlacedType } from "./model";
 
-export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "sound" | "wires";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "passive", "sound", "wires"];
+export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "sound" | "wires" | "objects";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "passive", "sound", "wires", "objects"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -44,6 +44,7 @@ export const CATALOG: CatalogItem[] = [
   { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
   { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
+  { id: "turret", cat: "motors", type: "turret", price: 4.5, tags: "sonar radar turret servo sg90 hc-sr04 ultrasonic bracket pan tourelle rada" },
   { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni" },
   { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur" },
   res(100),
@@ -53,6 +54,7 @@ export const CATALOG: CatalogItem[] = [
   res(4700),
   res(10000, "pull-up pullup"),
   { id: "buzzer", cat: "sound", type: "buzzer", price: 0.5, tags: "active buzzer beeper buzzer sonnerie kengele sound son alarm" },
+  { id: "block", cat: "objects", type: "block", price: 0, tags: "box obstacle object cardboard target boîte carton objet sanduku kitu" },
   { id: "wire", cat: "wires", type: "wire", price: 0.05, tags: "jumper wire fil câble waya dupont male" },
 ];
 

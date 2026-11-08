@@ -25,6 +25,8 @@ import servoHex from "./projects/knob_servo.hex?raw";
 import servoIno from "./projects/knob_servo.ino?raw";
 import thermoHex from "./projects/thermometer.hex?raw";
 import thermoIno from "./projects/thermometer.ino?raw";
+import radarHex from "./projects/sonar_radar.hex?raw";
+import radarIno from "./projects/sonar_radar.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
 import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
@@ -42,7 +44,7 @@ export const PROGRAMS: Record<string, Program> = {
   blink: { id: "blink", file: "blink.ino", hex: blinkHex, ino: blinkIno, pins: [13] },
   traffic_light: { id: "traffic_light", file: "traffic_light.ino", hex: trafficHex, ino: trafficIno, pins: [13, 12, 11] },
   button_led: { id: "button_led", file: "button_led.ino", hex: buttonHex, ino: buttonIno, pins: [2, 13] },
-  night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [13] },
+  night_light: { id: "night_light", file: "night_light.ino", hex: nightHex, ino: nightIno, pins: [9] },
   motion_alarm: { id: "motion_alarm", file: "motion_alarm.ino", hex: motionHex, ino: motionIno, pins: [2, 13] },
   clap_light: { id: "clap_light", file: "clap_light.ino", hex: clapHex, ino: clapIno, pins: [3, 13] },
   fade: { id: "fade", file: "fade.ino", hex: fadeHex, ino: fadeIno, pins: [9] },
@@ -52,6 +54,7 @@ export const PROGRAMS: Record<string, Program> = {
   knob_servo: { id: "knob_servo", file: "knob_servo.ino", hex: servoHex, ino: servoIno, pins: [] },
   thermometer: { id: "thermometer", file: "thermometer.ino", hex: thermoHex, ino: thermoIno, pins: [13] },
   rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
+  sonar_radar: { id: "sonar_radar", file: "sonar_radar.ino", hex: radarHex, ino: radarIno, pins: [7, 8] },
 };
 
 export interface ReadyProject {
@@ -164,7 +167,7 @@ export const READY: ReadyProject[] = [
 ];
 
 /** A sensor project: sensor on c4–c6 powered from 5 V and GND, OUT to `pin`, LED on 13. */
-function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, color: string): ReadyProject {
+function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, color: string, ledPin = "D13"): ReadyProject {
   return {
     id,
     level: "beginner",
@@ -182,7 +185,7 @@ function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, col
         wire("w5v", ["uno", "5V"], ["bb", "a4"], "#E2464F"),
         wire("wsg", ["bb", "a5"], ["bb", "tn5"], "#2B2F35"),
         wire("wout", ["uno", pin], ["bb", "a6"], color),
-        wire("w13", ["uno", "D13"], ["bb", "c14"], "#E2464F"),
+        wire("w13", ["uno", ledPin], ["bb", "c14"], "#E2464F"),
         res("r1", "a15", "tn15"),
         wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
       ],
@@ -190,7 +193,7 @@ function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, col
   };
 }
 
-READY.push(sensorProject("night_light", "ldr", "A0", "#3A8DDE"), sensorProject("motion_alarm", "pir", "D2", "#33C27A"), sensorProject("clap_light", "mic", "D3", "#F08A24"));
+READY.push(sensorProject("night_light", "ldr", "A0", "#3A8DDE", "D9"), sensorProject("motion_alarm", "pir", "D2", "#33C27A"), sensorProject("clap_light", "mic", "D3", "#F08A24"));
 
 // RGB LED in g14–g17 (R, −, G, B); a 220 Ω resistor across the gap on each colour.
 const rgbPart = (id: string, first: string): Placed => {
@@ -398,6 +401,38 @@ READY.push({
     program: "fade",
     parts: [UNO, BB, led("led1", "e10", "#3A8DDE")],
     links: [wire("w9", ["uno", "D9"], ["bb", "c10"], "#3A8DDE"), res("r1", "a11", "tn11"), wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35")],
+  },
+});
+
+// Sonar radar: the turret stands behind the boards looking away from you, so
+// 0° is on your right and 180° on your left, like on the radar screen. Its
+// power comes from the breadboard's top rails; TRIG D7, ECHO D8, servo D9.
+// Two boxes on the desk give it something to find.
+READY.push({
+  id: "sonar_radar",
+  level: "intermediate",
+  program: "sonar_radar",
+  steps: [
+    { add: ["uno", "bb", "w5", "wg"], focus: "uno" },
+    { add: ["turret"], focus: "turret" },
+    { add: ["sv", "sg", "pv", "pg"], focus: "turret" },
+    { add: ["ss", "st", "se"], focus: "turret" },
+    { add: ["box1", "box2"], focus: "box1" },
+  ],
+  circuit: {
+    program: "sonar_radar",
+    parts: [UNO, BB, { id: "turret", type: "turret", x: -6, z: -66, rot: 0 }, { id: "box1", type: "block", x: 62, z: -168, rot: 0 }, { id: "box2", type: "block", x: -92, z: -196, rot: 0 }],
+    links: [
+      wire("w5", ["uno", "5V"], ["bb", "tp2"], "#E2464F"),
+      wire("wg", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("sv", ["turret", "S5V"], ["bb", "tp4"], "#E2464F"),
+      wire("sg", ["turret", "SGND"], ["bb", "tn4"], "#5B3A21"),
+      wire("pv", ["turret", "VCC"], ["bb", "tp7"], "#E2464F"),
+      wire("pg", ["turret", "GND"], ["bb", "tn8"], "#2B2F35"),
+      wire("ss", ["turret", "SIG"], ["uno", "D9"], "#F08A24"),
+      wire("st", ["turret", "TRIG"], ["uno", "D7"], "#F2C230"),
+      wire("se", ["turret", "ECHO"], ["uno", "D8"], "#2FA35C"),
+    ],
   },
 });
 

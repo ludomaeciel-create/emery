@@ -596,7 +596,7 @@ export interface Servo {
   setAngle(deg: number): void;
 }
 
-export function makeServo(): Servo {
+export function makeServo(head?: THREE.Object3D): Servo {
   const g = new THREE.Group();
   const blue = new THREE.MeshPhysicalMaterial({ color: "#2D63C8", roughness: 0.35, transparent: true, opacity: 0.9, clearcoat: 0.4 });
   // Body (23 × 12 × 22 mm) lying on its side? No: standing, shaft up, like on a desk.
@@ -625,6 +625,7 @@ export function makeServo(): Servo {
     hole.position.set(0, 0, -3 - i * 3);
     arm.add(hole);
   }
+  if (head) arm.add(head);
   g.add(arm);
   // Cable: brown, red, orange, out the front-bottom, to a black 3-pin connector.
   for (const [x, col] of [[-2.54, "#5B3A21"], [0, "#D62F3A"], [2.54, "#F08A24"]] as const) {
@@ -649,6 +650,44 @@ export function makeServo(): Servo {
       if (!raf) raf = requestAnimationFrame(step);
     },
   };
+}
+
+// ─── Sonar turret: an HC-SR04 on a bracket screwed to an SG90's arm ──────────
+
+export function makeTurret(): Servo {
+  const head = new THREE.Group();
+  const acrylic = std("#1C1F24", { roughness: 0.35 });
+  // L-bracket: a plate on the arm and a short back wall behind the sensor.
+  box(head, 26, 1.6, 16, acrylic, 0, 1.6, -2, 0.4);
+  box(head, 30, 10, 1.6, acrylic, 0, 7, 5.2, 0.4);
+  for (const x of [-9, 9]) cyl(head, 0.9, 2.4, std("#BFC4C9", { metalness: 0.8 }), x, 2.8, 1, 10);
+  // The sensor faces forward (−z) at 90°, standing on the plate.
+  const sonar = makeSonar();
+  sonar.rotation.y = Math.PI;
+  sonar.position.set(0, 4.4, -2);
+  head.add(sonar);
+  const t = makeServo(head);
+  // The sensor's lead runs down the servo's side to a 4-pin connector.
+  for (const [x, col] of [[10.19, "#D62F3A"], [12.73, "#F2C230"], [15.27, "#2FA35C"], [17.81, "#1B1C1F"]] as const) {
+    const pts = [new THREE.Vector3(5 + (x - 10) * 0.25, 30, 2), new THREE.Vector3(7 + (x - 10) * 0.3, 18, 6), new THREE.Vector3(x - 1, 4, 18), new THREE.Vector3(x, 1.4, 28), new THREE.Vector3(x, 1.4, 35)];
+    t.group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.45, 6), std(col, { roughness: 0.5 })));
+  }
+  box(t.group, 11, 2.6, 5, std("#151618", { roughness: 0.6 }), 14, 1.3, 37.5, 0.4);
+  shadowed(t.group);
+  return t;
+}
+
+// ─── A cardboard box: something for the sensors to see ───────────────────────
+
+export function makeBlock(): THREE.Group {
+  const g = new THREE.Group();
+  const card = std("#C49A6C", { roughness: 0.9 });
+  box(g, 40, 40, 40, card, 0, 20, 0, 0.8);
+  const tape = std("#D8C7A4", { roughness: 0.55 });
+  box(g, 8, 0.4, 40.6, tape, 0, 40.1, 0, 0.1);
+  box(g, 8, 6, 0.4, tape, 0, 37, 20.3, 0.1);
+  box(g, 8, 6, 0.4, tape, 0, 37, -20.3, 0.1);
+  return shadowed(g);
 }
 
 // ─── Small DC motor (130 size) with a fan, two leads ──────────────────────────

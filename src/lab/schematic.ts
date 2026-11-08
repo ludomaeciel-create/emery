@@ -42,7 +42,7 @@ const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const ARDUINO_ORDER = (p: string) => (p === "5V" ? 0 : p === "3V3" ? 1 : p.startsWith("D") ? 10 + Number(p.slice(1)) : p.startsWith("A") ? 40 + Number(p.slice(1)) : 90);
 
 export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
-  const parts = c.parts.filter((p) => p.type !== "breadboard");
+  const parts = c.parts.filter((p) => p.type !== "breadboard" && p.type !== "block");
   const resistors = c.links.filter((l) => l.type === "resistor");
   if (!parts.length && !resistors.length) return null;
   const s = solve(c, null, new Set());
@@ -85,6 +85,10 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
     }
     if (p.type === "servo") {
       blocks.push({ id: p.id, kind: "servo", top: 0, h: 0, pins: ["GND", "V+", "SIG"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
+      continue;
+    }
+    if (p.type === "turret") {
+      blocks.push({ id: p.id, kind: "turret", top: 0, h: 0, pins: [["S5V", "SERVO +"], ["SGND", "SERVO −"], ["SIG", "SIG"], ["VCC", "VCC"], ["TRIG", "TRIG"], ["ECHO", "ECHO"], ["GND", "GND"]].map(([pin, lbl]) => ({ label: lbl, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${lbl}` })) });
       continue;
     }
     if (p.type === "battery") {
@@ -202,6 +206,8 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><circle cx="${cx}" cy="${cy}" r="17"/><line x1="${cx - 16}" y1="${cy}" x2="${cx - 6}" y2="${cy}"/><line x1="${cx - 6}" y1="${cy - 10}" x2="${cx - 6}" y2="${cy + 10}" stroke-width="3"/><line x1="${cx - 6}" y1="${cy - 4}" x2="${cx + 8}" y2="${cy - 14}"/><line x1="${cx - 6}" y1="${cy + 4}" x2="${cx + 8}" y2="${cy + 14}"/><path d="M${cx + 2} ${cy + 13}l6 1-2-6" fill="#222"/></g><text class="s" x="${cx + 20}" y="${cy - 10}">C</text><text class="s" x="${cx + 20}" y="${cy + 18}">E</text>`);
     } else if (b.kind === "servo") {
       g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><text class="s" x="${cx}" y="${cy + 32}" text-anchor="middle">servo</text>`);
+    } else if (b.kind === "turret") {
+      g.push(`<circle cx="${cx}" cy="${cy - 22}" r="16" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy - 16}" font-size="15" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><rect x="${cx - 26}" y="${cy + 6}" width="52" height="26" rx="4" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.6"/><text x="${cx}" y="${cy + 24}" font-size="12" font-weight="700" fill="#1F3D66" text-anchor="middle">SR04</text>`);
     } else if (b.kind === "battery") {
       g.push(`<g stroke="#222" stroke-width="2"><line x1="${cx - 12}" y1="${cy - 10}" x2="${cx + 12}" y2="${cy - 10}"/><line x1="${cx - 6}" y1="${cy - 3}" x2="${cx + 6}" y2="${cy - 3}" stroke-width="3.5"/><line x1="${cx - 12}" y1="${cy + 4}" x2="${cx + 12}" y2="${cy + 4}"/><line x1="${cx - 6}" y1="${cy + 11}" x2="${cx + 6}" y2="${cy + 11}" stroke-width="3.5"/><line x1="${cx}" y1="${cy - 26}" x2="${cx}" y2="${cy - 10}"/><line x1="${cx}" y1="${cy + 11}" x2="${cx}" y2="${cy + 26}"/></g><text class="t" x="${cx + 16}" y="${cy + 4}">${esc(b.extra ?? "")}</text>`);
     } else if (b.kind === "rgb") {
