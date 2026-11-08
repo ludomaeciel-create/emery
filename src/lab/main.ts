@@ -2405,8 +2405,8 @@ function codeEditor(): HTMLElement {
       h("button", { class: "lab-chip pink", disabled: !canBuild, title: "Ctrl+Enter", text: build.busy ? lt("lab.code.building") : `▶ ${lt("lab.code.upload")}`, onclick: () => void checkAndUpload() }),
       status, h("span", { class: "lab-grow" }),
       h("button", { class: "lab-chip", text: lt("lab.code.hide"), onclick: () => { ui.codeOpen = false; renderCode(); } })),
-    h("div", { class: "lab-ed" }, gutter, h("div", { class: "lab-ed-wrap" }, view, ta)),
-    build.diags.length ? errors : null);
+    build.diags.length ? errors : null,
+    h("div", { class: "lab-ed" }, gutter, h("div", { class: "lab-ed-wrap" }, view, ta)));
 }
 
 /** Scope: add any pin to the timeline, or take one off (click its chip). */

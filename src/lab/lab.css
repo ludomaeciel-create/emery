@@ -391,7 +391,12 @@ body.focus .lab-rail { display: none !important; }
 .lab-ed-text { background: transparent; color: transparent; caret-color: #fff; border: 0; outline: none; resize: none; }
 .lab-ed-text::selection { background: rgba(127, 211, 230, 0.3); color: transparent; }
 .lab-ed-view::-webkit-scrollbar { display: none; }
-.lab-ed-diags { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; max-height: 120px; overflow: auto; border-top: 1px solid var(--line); }
+.lab-ed-diags { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; max-height: 96px; overflow: auto; border-bottom: 1px solid var(--line); }
+/* Writing code needs room: the drawer grows while the editor is open. */
+.lab-code.open:has(.lab-ed) { height: 46vh; min-height: 260px; }
+.lab-code-left .lab-pane-head { flex-wrap: wrap; row-gap: 6px; }
+.lab-code-left .lab-pane-head > .lab-chip { flex: none; white-space: nowrap; }
+.lab-ed-install .small { white-space: nowrap; }
 .lab-ed-diag { display: flex; flex-wrap: wrap; gap: 4px 10px; text-align: left; border: 0; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; background: rgba(184, 50, 63, 0.18); color: #ffd7dc; }
 .lab-ed-diag.warning { background: rgba(242, 194, 48, 0.13); color: #ffe7a6; }
 .lab-ed-diag b { font: 600 12px var(--mono); }
