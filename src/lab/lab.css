@@ -337,9 +337,9 @@ body.focus .lab-rail { display: none !important; }
 
 /* Browser: every part on the bench */
 .lab-browser { position: absolute; top: 14px; right: 14px; width: 300px; max-height: max(260px, calc(100% - 330px)); display: flex; flex-direction: column; border-radius: 14px; background: rgba(24, 33, 46, 0.95); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); z-index: 2; overflow: hidden; }
-.lab-radar { position: absolute; left: 14px; bottom: 52px; width: 316px; display: flex; flex-direction: column; border-radius: 14px; background: rgba(24, 33, 46, 0.95); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); z-index: 2; overflow: hidden; }
+.lab-radar { position: absolute; right: 14px; top: 70px; width: 286px; display: flex; flex-direction: column; border-radius: 14px; background: rgba(24, 33, 46, 0.95); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); z-index: 2; overflow: hidden; }
 .lab-radar[hidden] { display: none; }
-.lab-radar-cv { width: 300px; height: 180px; margin: 0 8px; border-radius: 10px; display: block; }
+.lab-radar-cv { width: 270px; height: 156px; margin: 0 8px; border-radius: 10px; display: block; }
 .lab-radar-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px 10px; }
 .lab-radar-foot .lab-muted { flex: 1; line-height: 1.3; }
 .lab-br-head { display: flex; align-items: center; gap: 9px; padding: 10px 12px; border: 0; background: transparent; color: var(--text); cursor: pointer; font-size: 13.5px; text-align: left; }

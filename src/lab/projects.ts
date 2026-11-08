@@ -197,6 +197,9 @@ function sensorProject(id: string, type: "ldr" | "pir" | "mic", pin: string, col
 }
 
 READY.push(sensorProject("night_light", "ldr", "A0", "#3A8DDE", "D9"), sensorProject("motion_alarm", "pir", "D2", "#33C27A"), sensorProject("clap_light", "mic", "D3", "#F08A24"));
+// The night light opens at dusk (35 % room light), so the LED already glows a
+// little when you press Run; darker or lighter changes it right away.
+for (const p of READY[READY.length - 3].circuit.parts) if (p.type === "ldr") p.value = 0.35;
 
 // RGB LED in g14–g17 (R, −, G, B); a 220 Ω resistor across the gap on each colour.
 const rgbPart = (id: string, first: string): Placed => {

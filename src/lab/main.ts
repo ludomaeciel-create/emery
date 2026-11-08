@@ -1367,7 +1367,7 @@ function placeBrowser() {
 // prints; this screen listens to the serial lines and draws them.
 
 const radar = { open: true, angle: -1, range: 30, pts: new Map<number, { cm: number; t: number }>(), raf: 0 };
-const RADAR_W = 300, RADAR_H = 180, RADAR_FADE = 4000;
+const RADAR_W = 270, RADAR_H = 156, RADAR_FADE = 4000;
 
 /** "45,23" or "45 23.5" or "angle: 45, cm: 23": the first two numbers are angle and cm. */
 function radarFeed(line: string) {
@@ -1380,8 +1380,15 @@ function radarFeed(line: string) {
   drawRadar();
 }
 
+/** The radar screen sits under the Browser panel, on the right, clear of the mission card. */
+function placeRadar() {
+  const b = document.getElementById("browser"), r = document.getElementById("radar");
+  if (b && r) r.style.top = `${b.offsetTop + b.offsetHeight + 10}px`;
+}
+
 function renderRadar() {
   const el = $("#radar");
+  requestAnimationFrame(placeRadar);
   const has = circuit.parts.some((p) => p.type === "turret");
   el.hidden = !has;
   clear(el);
@@ -1479,6 +1486,7 @@ function drawRadar() {
 }
 
 function renderBrowser() {
+  requestAnimationFrame(placeRadar);
   const el = $("#browser");
   if (!el) return;
   clear(el);
@@ -2133,7 +2141,9 @@ function renderMission() {
   const done = step >= total;
   const key = (k: "s" | "h", n: number) => lt(`lab.p.${r.id}.${k}${n}` as LabKey);
   const hasButton = circuit.parts.some((p) => p.type === "button");
-  const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
+  // While a sensor project runs, say what to do with it (its last tip), not just "watch".
+  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot"].includes(p.type));
+  const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : hasSensor ? key("h", total) : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
   const bars = h("div", { class: "lab-bars" });
   for (let i = 1; i <= total; i++) bars.append(h("i", { class: i <= step ? "on" : "" }));
   m.append(
