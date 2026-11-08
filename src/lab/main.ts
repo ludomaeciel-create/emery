@@ -2327,6 +2327,7 @@ function explainDiag(m: string): string {
   if (/expected ';'/.test(m)) return lt("lab.code.why.semicolon");
   if (/expected '\}'|expected declaration/.test(m)) return lt("lab.code.why.brace");
   if (/No such file or directory/.test(m)) return lt("lab.code.why.library");
+  if (/expected constructor, destructor, or type conversion|expected unqualified-id/.test(m)) return lt("lab.code.why.outside");
   return "";
 }
 

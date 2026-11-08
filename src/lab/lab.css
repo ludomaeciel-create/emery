@@ -394,7 +394,8 @@ body.focus .lab-rail { display: none !important; }
 .lab-ed-diags { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; max-height: 96px; overflow: auto; border-bottom: 1px solid var(--line); }
 /* Writing code needs room: the drawer grows while the editor is open. */
 .lab-code.open:has(.lab-ed) { height: 46vh; min-height: 260px; }
-.lab-code-left .lab-pane-head { flex-wrap: wrap; row-gap: 6px; }
+.lab-code-left:has(.lab-ed) .lab-pane-head { flex-wrap: wrap; row-gap: 6px; }
+.lab-code-left .lab-pane-head > .lab-muted { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lab-code-left .lab-pane-head > .lab-chip { flex: none; white-space: nowrap; }
 .lab-ed-install .small { white-space: nowrap; }
 .lab-ed-diag { display: flex; flex-wrap: wrap; gap: 4px 10px; text-align: left; border: 0; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; cursor: pointer; background: rgba(184, 50, 63, 0.18); color: #ffd7dc; }
