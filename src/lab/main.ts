@@ -12,6 +12,7 @@
 import "./lab.css";
 import * as THREE from "three";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { markReady } from "../errlog";
 import { Bridge } from "../core/bridge";
 import { forReader } from "../core/level";
@@ -3337,6 +3338,13 @@ async function start() {
 if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
   void listen("lab-open", () => void start());
   window.addEventListener("focus", () => void start());
+  // After a reload (F5, or the dev server updating the page) the window is
+  // already open, so neither event comes again: ask the window itself, and start
+  // as soon as someone moves the mouse over it.
+  if (document.hasFocus()) void start();
+  void getCurrentWindow().isVisible().then((v) => { if (v) void start(); }).catch(() => {});
+  window.addEventListener("pointermove", () => void start(), { once: true });
+  window.addEventListener("keydown", () => void start(), { once: true });
 } else {
   void start();
   // Test hook for the automated browser checks (never present inside Emery).
