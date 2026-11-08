@@ -32,6 +32,10 @@ const CORE: &[(&str, &str)] = &[
     ("wire.cpp", include_str!("../../lab-core/wire.cpp")),
     ("LiquidCrystal_I2C.h", include_str!("../../lab-core/LiquidCrystal_I2C.h")),
     ("lcd.cpp", include_str!("../../lab-core/lcd.cpp")),
+    ("DHT.h", include_str!("../../lab-core/DHT.h")),
+    ("dht.cpp", include_str!("../../lab-core/dht.cpp")),
+    ("Adafruit_BMP280.h", include_str!("../../lab-core/Adafruit_BMP280.h")),
+    ("bmp280.cpp", include_str!("../../lab-core/bmp280.cpp")),
 ];
 
 fn exe(name: &str) -> String {
@@ -257,7 +261,7 @@ fn compile(source: &str, prototypes: &str) -> Result<CompileResult, String> {
     gpp.current_dir(&dir).args([
         "-Os", "-mmcu=atmega328p", "-DF_CPU=16000000UL", "-DARDUINO=10819", "-std=gnu++11", "-fno-exceptions",
         "-fno-threadsafe-statics", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wl,--gc-sections", "-I.",
-        "sketch.cpp", "core.cpp", "servo.cpp", "wire.cpp", "lcd.cpp", "-o", "sketch.elf",
+        "sketch.cpp", "core.cpp", "servo.cpp", "wire.cpp", "lcd.cpp", "dht.cpp", "bmp280.cpp", "-o", "sketch.elf",
     ]);
     let (ok, log) = run(&mut gpp, Duration::from_secs(90))?;
     let mut diagnostics = parse_diagnostics(&log);

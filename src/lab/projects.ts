@@ -27,6 +27,8 @@ import thermoHex from "./projects/thermometer.hex?raw";
 import thermoIno from "./projects/thermometer.ino?raw";
 import radarHex from "./projects/sonar_radar.hex?raw";
 import radarIno from "./projects/sonar_radar.ino?raw";
+import weatherHex from "./projects/weather_station.hex?raw";
+import weatherIno from "./projects/weather_station.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
 import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
@@ -55,6 +57,7 @@ export const PROGRAMS: Record<string, Program> = {
   thermometer: { id: "thermometer", file: "thermometer.ino", hex: thermoHex, ino: thermoIno, pins: [13] },
   rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
   sonar_radar: { id: "sonar_radar", file: "sonar_radar.ino", hex: radarHex, ino: radarIno, pins: [7, 8] },
+  weather_station: { id: "weather_station", file: "weather_station.ino", hex: weatherHex, ino: weatherIno, pins: [2] },
 };
 
 export interface ReadyProject {
@@ -432,6 +435,48 @@ READY.push({
       wire("ss", ["turret", "SIG"], ["uno", "D9"], "#F08A24"),
       wire("st", ["turret", "TRIG"], ["uno", "D7"], "#F2C230"),
       wire("se", ["turret", "ECHO"], ["uno", "D8"], "#2FA35C"),
+    ],
+  },
+});
+
+// Weather station: DHT22 in c4–c6 (+, DATA, −) with DATA to D2; BMP280 in
+// c12–c15 (VCC, GND, SCL, SDA) on the I2C pins; the 16×2 screen shares SDA and
+// SCL through the same breadboard columns. Top rails from the Arduino, bottom
+// rails joined to them for the screen.
+READY.push({
+  id: "weather_station",
+  level: "intermediate",
+  program: "weather_station",
+  steps: [
+    { add: ["uno", "bb", "w5", "wg"], focus: "uno" },
+    { add: ["dht", "d5v", "dg", "dd"], focus: "dht" },
+    { add: ["bmp", "b5v", "bg", "bscl", "bsda"], focus: "bmp" },
+    { add: ["lcd", "jp", "jn", "lv", "lg", "lsda", "lscl"], focus: "lcd" },
+  ],
+  circuit: {
+    program: "weather_station",
+    parts: [
+      UNO, BB,
+      { id: "dht", type: "dht", x: hole("c5").x, z: hole("c5").z, rot: 0, value: 24, humid: 60 },
+      { id: "bmp", type: "bmp", x: hole("c13").x + 1.27, z: hole("c13").z, rot: 0, value: 1013 },
+      { id: "lcd", type: "lcd", x: -12, z: 88, rot: 0 },
+    ],
+    links: [
+      wire("w5", ["uno", "5V"], ["bb", "tp2"], "#E2464F"),
+      wire("wg", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("d5v", ["bb", "a4"], ["bb", "tp4"], "#E2464F"),
+      wire("dg", ["bb", "a6"], ["bb", "tn7"], "#2B2F35"),
+      wire("dd", ["uno", "D2"], ["bb", "a5"], "#33C27A"),
+      wire("b5v", ["bb", "a12"], ["bb", "tp11"], "#E2464F"),
+      wire("bg", ["bb", "a13"], ["bb", "tn13"], "#2B2F35"),
+      wire("bscl", ["uno", "A5"], ["bb", "a14"], "#F2C230"),
+      wire("bsda", ["uno", "A4"], ["bb", "a15"], "#3A8DDE"),
+      wire("jp", ["bb", "tp26"], ["bb", "bp26"], "#E2464F"),
+      wire("jn", ["bb", "tn27"], ["bb", "bn27"], "#2B2F35"),
+      wire("lv", ["lcd", "VCC"], ["bb", "bp20"], "#E2464F"),
+      wire("lg", ["lcd", "GND"], ["bb", "bn21"], "#2B2F35"),
+      wire("lsda", ["lcd", "SDA"], ["bb", "e15"], "#3A8DDE"),
+      wire("lscl", ["lcd", "SCL"], ["bb", "e14"], "#F2C230"),
     ],
   },
 });

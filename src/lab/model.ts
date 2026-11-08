@@ -12,9 +12,9 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
   return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block";
@@ -57,6 +57,8 @@ export interface Placed {
   value?: number;
   /** A battery's voltage (9 or 12). */
   volts?: number;
+  /** Relative humidity around a DHT22, %. */
+  humid?: number;
 }
 
 export interface PinRef {
@@ -123,6 +125,10 @@ const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
   rgb: { R: [-3.81, 0], K: [-1.27, 0], G: [1.27, 0], B: [3.81, 0] },
   // HC-SR04 ultrasonic sensor: VCC, Trig, Echo, GND in a row.
   sonar: { VCC: [-3.81, 0], TRIG: [-1.27, 0], ECHO: [1.27, 0], GND: [3.81, 0] },
+  // DHT22 module: + , DATA (with its pull-up on board), −.
+  dht: { VCC: [-2.54, 0], DATA: [0, 0], GND: [2.54, 0] },
+  // BMP280 module (4-pin, 5 V version): VCC, GND, SCL, SDA.
+  bmp: { VCC: [-3.81, 0], GND: [-1.27, 0], SCL: [1.27, 0], SDA: [3.81, 0] },
   // NPN transistor (2N2222, TO-92), flat side toward you: E, B, C.
   npn: { E: [-2.54, 0], B: [0, 0], C: [2.54, 0] },
   // TMP36 temperature sensor, flat side toward you: +Vs, Vout, GND.
@@ -151,6 +157,8 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   npn: [6, 6],
   sonar: [45, 12],
   turret: [46, 40],
+  dht: [16, 14],
+  bmp: [12, 12],
   block: [40, 40],
   lcd: [92, 38],
   motor: [26, 34],

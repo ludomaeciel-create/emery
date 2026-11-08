@@ -27,6 +27,14 @@ export interface PinChange {
   t: number;
 }
 
+/** A device on the I2C bus that the code can write to and read from. */
+export interface I2cSlave {
+  /** A new write transaction starts (the next byte is usually a register number). */
+  begin?(): void;
+  write(byte: number): void;
+  read(): number;
+}
+
 export class Uno {
   private cpu!: CPU;
   private ports!: { b: AVRIOPort; c: AVRIOPort; d: AVRIOPort };
@@ -62,6 +70,24 @@ export class Uno {
   /** I2C addresses that answer (devices wired to A4/A5), and what they receive. */
   i2cDevices = new Set<number>();
   onI2c: (addr: number, byte: number) => void = () => {};
+  /** Devices that also answer reads (sensors), by address. */
+  i2cSlaves = new Map<number, I2cSlave>();
+  /** The code held `pin` LOW for `lowUs` and let go (a sensor's wake-up call). */
+  onRelease: (pin: number, lowUs: number) => void = () => {};
+  private fallAt = new Float64Array(20).fill(-1);
+
+  /** Drive an input pin through levels: [high?, µs] steps, then let it float HIGH. */
+  wave(pin: number, afterUs: number, steps: [boolean, number][]) {
+    const cyc = (us: number) => Math.max(1, Math.round((us * CLOCK) / 1e6));
+    let i = 0;
+    const next = () => {
+      if (i >= steps.length) return this.setInput(pin, true);
+      const [high, us] = steps[i++];
+      this.setInput(pin, high);
+      this.cpu.addClockEvent(next, cyc(us));
+    };
+    this.cpu.addClockEvent(next, cyc(afterUs));
+  }
 
   /** Drive `pin` HIGH for `widthUs`, starting `afterUs` from now (an ultrasonic echo). */
   echo(pin: number, afterUs: number, widthUs: number) {
@@ -127,26 +153,32 @@ export class Uno {
     this.pulse.fill(0);
     this.pulseAt.fill(-1);
     this.period.fill(0);
+    this.fallAt.fill(-1);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.analog.forEach((v, i) => (this.adc.channelValues[i] = v));
     const twi = new AVRTWI(this.cpu, twiConfig, CLOCK);
     let target = -1;
+    let slave: I2cSlave | null = null;
     twi.eventHandler = {
       start: () => twi.completeStart(),
       stop: () => {
         target = -1;
+        slave = null;
         twi.completeStop();
       },
       connectToSlave: (addr, write) => {
-        const ok = write && this.i2cDevices.has(addr);
+        slave = this.i2cSlaves.get(addr) ?? null;
+        if (slave && write) slave.begin?.();
+        const ok = !!slave || (write && this.i2cDevices.has(addr));
         target = ok ? addr : -1;
         twi.completeConnect(ok);
       },
       writeByte: (value) => {
-        if (target >= 0) this.onI2c(target, value);
+        if (slave) slave.write(value);
+        else if (target >= 0) this.onI2c(target, value);
         twi.completeWrite(target >= 0);
       },
-      readByte: () => twi.completeRead(0xff),
+      readByte: () => twi.completeRead(slave ? slave.read() & 0xff : 0xff),
     };
     const usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
     usart.onByteTransmit = (b) => {
@@ -169,11 +201,15 @@ export class Uno {
             if (high) {
               if (t - this.rise[pin] < 0.05) this.period[pin] = t - this.rise[pin];
               this.rise[pin] = t;
-            }
-            else if (t - this.rise[pin] < 0.003) {
-              this.pulse[pin] = (t - this.rise[pin]) * 1e6;
-              this.pulseAt[pin] = t;
-              this.onPulse(pin, this.pulse[pin]);
+              const low = this.fallAt[pin] >= 0 ? t - this.fallAt[pin] : -1;
+              if (low > 0.0005 && low < 0.03) this.onRelease(pin, low * 1e6);
+            } else {
+              this.fallAt[pin] = t;
+              if (t - this.rise[pin] < 0.003) {
+                this.pulse[pin] = (t - this.rise[pin]) * 1e6;
+                this.pulseAt[pin] = t;
+                this.onPulse(pin, this.pulse[pin]);
+              }
             }
             if (!wasPulsing) this.onPin({ pin, high: !!high, t });
           }

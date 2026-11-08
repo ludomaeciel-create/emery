@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -277,6 +277,8 @@ export class Bench {
       return { sig: "", group: servo.group, servo };
     }
     if (p.type === "block") return { sig: "", group: makeBlock() };
+    if (p.type === "dht") return { sig: "", group: makeDht() };
+    if (p.type === "bmp") return { sig: "", group: makeBmp() };
     if (p.type === "npn") return { sig: "", group: makeNpn() };
     if (p.type === "motor") {
       const motor = makeMotor();

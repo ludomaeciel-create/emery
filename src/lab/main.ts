@@ -26,6 +26,7 @@ import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
+import { Bmp280, dhtAnswer } from "./weather";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -459,9 +460,32 @@ function pwmEnded() {
 let screenCtl = new Hd44780();
 let screenShown = -1;
 
+// Weather sensors: what the air around each one is like (set in its part box).
+const bmpChips = new Map<string, Bmp280>();
+/** The room's temperature for a sensor: its own setting, warmed by a hand held on it. */
+function airTemp(p: Placed) {
+  const dht = circuit.parts.find((q) => q.type === "dht");
+  const base = p.type === "dht" ? p.value ?? 25 : dht?.value ?? 25;
+  return base + (world.heat?.(p.id) ?? 0);
+}
+function updateSensorsOnBus() {
+  chip.i2cSlaves.clear();
+  if (!running) return;
+  for (const b of solved?.bmps ?? []) {
+    const p = partOf(b.id);
+    if (!b.ok || !p) continue;
+    const chipB = bmpChips.get(b.id) ?? new Bmp280();
+    bmpChips.set(b.id, chipB);
+    chipB.hPa = p.value ?? 1013;
+    chipB.tempC = airTemp(p);
+    chip.i2cSlaves.set(0x76, chipB);
+  }
+}
+
 function updateScreens() {
   const ok = solved?.screens.filter((s) => s.ok) ?? [];
   chip.i2cDevices = new Set(ok.length && running ? [0x27] : []);
+  updateSensorsOnBus();
   if (screenCtl.version === screenShown) return;
   screenShown = screenCtl.version;
   for (const s of solved?.screens ?? []) {
@@ -1310,7 +1334,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.lights", types: ["led", "rgb"] },
   { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
-  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar"] },
+  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar", "dht", "bmp"] },
   { key: "lab.cat.motors", types: ["servo", "turret", "motor"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
@@ -2228,6 +2252,28 @@ function partBox(): HTMLElement {
       room.addEventListener("change", () => { dirty = true; renderTop(); });
       box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.roomLight") }), room, out), h("span", { class: "lab-muted small", text: lt("lab.ldr.hint") }));
     }
+    if (p.type === "dht" || p.type === "bmp") {
+      const slider = (key: LabKey, min: number, max: number, v: number, unit: string, set: (q: Placed, n: number) => void) => {
+        const r = h("input", { type: "range", min: String(min), max: String(max), value: String(v), class: "lab-range wide" }) as HTMLInputElement;
+        const out = h("b", { class: "lab-mono", text: `${v} ${unit}` });
+        r.addEventListener("input", () => {
+          out.textContent = `${r.value} ${unit}`;
+          const q = circuit.parts.find((x) => x.id === p.id);
+          if (q) set(q, Number(r.value));
+          resolve();
+        });
+        r.addEventListener("change", () => { dirty = true; renderTop(); });
+        box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt(key) }), r, out));
+      };
+      if (p.type === "dht") {
+        slider("lab.roomTemp", -10, 50, Math.round(p.value ?? 25), "°C", (q, n) => (q.value = n));
+        slider("lab.humidity", 0, 100, Math.round(p.humid ?? 55), "%", (q, n) => (q.humid = n));
+        box.append(h("span", { class: "lab-muted small", text: lt("lab.dht.hint") }));
+      } else {
+        slider("lab.pressure", 850, 1060, Math.round(p.value ?? 1013), "hPa", (q, n) => (q.value = n));
+        box.append(h("span", { class: "lab-muted small", text: lt("lab.bmp.hint") }));
+      }
+    }
     if (p.type === "tmp") {
       const t = Math.round(p.value ?? 25);
       const room = h("input", { type: "range", min: "-10", max: "60", value: String(t), class: "lab-range wide" }) as HTMLInputElement;
@@ -3042,6 +3088,8 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   sonar: { search: "HC-SR04 ultrasonic sensor", each: 1.5 },
+  dht: { search: "DHT22 AM2302 module", each: 3, note: "lab.real.note.dht" },
+  bmp: { search: "BMP280 module 5V I2C", each: 1.5, note: "lab.real.note.bmp" },
   turret: { search: "SG90 servo HC-SR04 ultrasonic sensor mount bracket", each: 4.5, note: "lab.real.note.turret" },
   lcd: { search: "1602 LCD 16x2 I2C module blue", each: 4, note: "lab.real.note.lcd" },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
@@ -3093,6 +3141,8 @@ function wiringSteps(): string[] {
     else if (p.type === "button") steps.push(lt("lab.real.step.button", { part: label(p.id), holes: [ins["1a"], ins["1b"], ins["2a"], ins["2b"]].map((r) => holeWords(r.pin)).join(", ") }));
     else if (p.type === "rgb") steps.push(lt("lab.real.step.rgb", { part: label(p.id), r: holeWords(ins.R.pin), k: holeWords(ins.K.pin), g: holeWords(ins.G.pin), b: holeWords(ins.B.pin) }));
     else if (p.type === "sonar") steps.push(lt("lab.real.step.sonar", { part: label(p.id), vcc: holeWords(ins.VCC.pin), t: holeWords(ins.TRIG.pin), e: holeWords(ins.ECHO.pin), g: holeWords(ins.GND.pin) }));
+    else if (p.type === "dht") steps.push(lt("lab.real.step.dht", { part: label(p.id), vcc: holeWords(ins.VCC.pin), d: holeWords(ins.DATA.pin), g: holeWords(ins.GND.pin) }));
+    else if (p.type === "bmp") steps.push(lt("lab.real.step.bmp", { part: label(p.id), vcc: holeWords(ins.VCC.pin), g: holeWords(ins.GND.pin), scl: holeWords(ins.SCL.pin), sda: holeWords(ins.SDA.pin) }));
     else if (p.type === "npn") steps.push(lt("lab.real.step.npn", { part: label(p.id), e: holeWords(ins.E.pin), b: holeWords(ins.B.pin), c: holeWords(ins.C.pin) }));
     else if (p.type === "buzzer") steps.push(lt("lab.real.step.buzzer", { part: label(p.id), p: holeWords(ins.P.pin), n: holeWords(ins.N.pin) }));
     else if (p.type === "pot") steps.push(lt("lab.real.step.pot", { part: label(p.id), a: holeWords(ins["1"].pin), w: holeWords(ins.W.pin), b: holeWords(ins["2"].pin) }));
@@ -3243,6 +3293,14 @@ async function start() {
     for (const s of solved.sonars) if (s.trig === pin && s.echo !== null) chip.echo(s.echo, 450, sonarCm(s.id) * 58);
   };
   chip.onI2c = (_addr, byte) => screenCtl.pins(byte);
+  // A DHT22 wakes up when the code holds its DATA line LOW for about 1 ms, then answers.
+  chip.onRelease = (pin, lowUs) => {
+    if (!solved || lowUs < 800) return;
+    for (const d of solved.dhts) {
+      const p = partOf(d.id);
+      if (d.pin === pin && p) chip.wave(pin, 30, dhtAnswer(airTemp(p), Math.min(100, (p.humid ?? 55) + (world.heat?.(p.id) ? 12 : 0))));
+    }
+  };
   chip.onTick = () => {
     pwmEnded();
     drawTimeline();

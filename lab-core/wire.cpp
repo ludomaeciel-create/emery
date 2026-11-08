@@ -28,7 +28,8 @@ size_t TwoWire::write(uint8_t b) {
 }
 
 // 0 = sent, 2 = nobody answered at that address, 4 = bus error.
-uint8_t TwoWire::endTransmission() {
+// sendStop = false keeps the bus for a read right after (a repeated START).
+uint8_t TwoWire::endTransmission(bool sendStop) {
   TWCR = (1 << TWINT) | (1 << TWSTA) | (1 << TWEN);           // START
   if (!twiWait()) return 4;
   TWDR = addr << 1;                                           // address + write
@@ -42,6 +43,28 @@ uint8_t TwoWire::endTransmission() {
     if (!twiWait()) { result = 4; break; }
     if ((TWSR & 0xF8) != 0x28) result = 3;
   }
-  TWCR = (1 << TWINT) | (1 << TWSTO) | (1 << TWEN);           // STOP
+  if (sendStop || result) TWCR = (1 << TWINT) | (1 << TWSTO) | (1 << TWEN); // STOP
   return result;
+}
+
+// Read `quantity` bytes from a device; returns how many arrived.
+uint8_t TwoWire::requestFrom(uint8_t address, uint8_t quantity, bool sendStop) {
+  rxLen = rxPos = 0;
+  if (quantity > sizeof(rxBuf)) quantity = sizeof(rxBuf);
+  TWCR = (1 << TWINT) | (1 << TWSTA) | (1 << TWEN);           // (repeated) START
+  if (!twiWait()) return 0;
+  TWDR = (address << 1) | 1;                                  // address + read
+  TWCR = (1 << TWINT) | (1 << TWEN);
+  if (!twiWait() || (TWSR & 0xF8) != 0x40) {                  // no ACK
+    TWCR = (1 << TWINT) | (1 << TWSTO) | (1 << TWEN);
+    return 0;
+  }
+  for (uint8_t i = 0; i < quantity; i++) {
+    bool last = i == quantity - 1;                            // NACK the last byte
+    TWCR = (1 << TWINT) | (1 << TWEN) | (last ? 0 : (1 << TWEA));
+    if (!twiWait()) break;
+    rxBuf[rxLen++] = TWDR;
+  }
+  if (sendStop) TWCR = (1 << TWINT) | (1 << TWSTO) | (1 << TWEN);
+  return rxLen;
 }

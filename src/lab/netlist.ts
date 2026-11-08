@@ -65,6 +65,10 @@ export interface Solved {
   screens: { id: string; ok: boolean }[];
   /** Powered ultrasonic sensors and the Arduino pins on their TRIG and ECHO. */
   sonars: { id: string; trig: number | null; echo: number | null }[];
+  /** Powered DHT22s and the Arduino pin on their DATA wire. */
+  dhts: { id: string; pin: number | null }[];
+  /** BMP280s, and whether they are powered and on the I2C pins. */
+  bmps: { id: string; ok: boolean }[];
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -452,6 +456,34 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   };
   const sonarPins = sonars.map((s) => ({ id: s.id, trig: pinOnNet(s.trig), echo: pinOnNet(s.echo) }));
 
+  // Weather sensors. A DHT22 answers on its DATA wire itself (the simulator
+  // times its reply), so that pin is left alone here like an echo pin.
+  const dhts: { id: string; pin: number | null }[] = [];
+  const bmps: { id: string; ok: boolean }[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "dht" && p.type !== "bmp") continue;
+    const vcc = legNode(p.id, "VCC"), g = legNode(p.id, "GND");
+    const sig = p.type === "dht" ? [legNode(p.id, "DATA")] : [legNode(p.id, "SDA"), legNode(p.id, "SCL")];
+    if (!vcc || !g || sig.some((x) => !x)) {
+      problems.push({ kind: "unplugged", part: p.id });
+      continue;
+    }
+    const powered = !!uno && (net(vcc) === net(`${uno.id}:5V`) || net(vcc) === net(`${uno.id}:3V3`)) && net(g) === gnd;
+    if (!powered) {
+      problems.push({ kind: "unpowered", part: p.id });
+      if (p.type === "bmp") bmps.push({ id: p.id, ok: false });
+      continue;
+    }
+    if (p.type === "dht") {
+      dhts.push({ id: p.id, pin: pinOnNet(net(sig[0]!)) });
+      echoNets.add(net(sig[0]!));
+    } else {
+      const bus = net(sig[0]!) === net(`${uno!.id}:A4`) && net(sig[1]!) === net(`${uno!.id}:A5`);
+      if (!bus) problems.push({ kind: "i2cWires", part: p.id });
+      bmps.push({ id: p.id, ok: bus });
+    }
+  }
+
   const inputs = new Map<number, boolean>();
   const analog = new Map<number, number>();
   if (uno && live) for (let ch = 0; ch < 6; ch++) analog.set(ch, Math.max(0, Math.min(5, live.v(net(`${uno.id}:A${ch}`)))));
@@ -466,7 +498,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, sonars: sonarPins, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

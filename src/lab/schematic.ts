@@ -68,6 +68,8 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
     if (type === "button") return [["1a", "1"], ["2a", "2"]];
     if (type === "buzzer") return [["P", "+"], ["N", "−"]];
     if (type === "sonar") return [["VCC", "VCC"], ["TRIG", "TRIG"], ["ECHO", "ECHO"], ["GND", "GND"]];
+    if (type === "dht") return [["VCC", "VCC"], ["DATA", "DATA"], ["GND", "GND"]];
+    if (type === "bmp") return [["VCC", "VCC"], ["GND", "GND"], ["SCL", "SCL"], ["SDA", "SDA"]];
     if (type === "npn") return [["B", "B"], ["C", "C"], ["E", "E"]];
     if (type === "rgb") return [["R", "R"], ["G", "G"], ["B", "B"], ["K", "−"]];
     if (type === "pot") return [["1", "1"], ["W", "W"], ["2", "2"]];
@@ -221,7 +223,7 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
     } else if (b.kind === "pot") {
       g.push(`<path d="M${cx} ${cy - 36}v8l8 4-16 6 16 6-16 6 16 6-16 6 16 6-8 4v8" stroke="#222" stroke-width="1.8" fill="none"/><path d="M${cx - 30} ${cy + 2}h20m-6 -5l6 5-6 5" stroke="#222" stroke-width="1.8" fill="none"/><text class="t" x="${cx + 14}" y="${cy + 4}">10 kΩ</text>`);
     } else {
-      const tag = b.kind === "ldr" ? "LDR" : b.kind === "pir" ? "PIR" : b.kind === "tmp" ? "TMP36" : b.kind === "sonar" ? "SR04" : "MIC";
+      const tag = b.kind === "ldr" ? "LDR" : b.kind === "pir" ? "PIR" : b.kind === "tmp" ? "TMP36" : b.kind === "sonar" ? "SR04" : b.kind === "dht" ? "DHT22" : b.kind === "bmp" ? "BMP280" : "MIC";
       g.push(`<rect x="${cx - 26}" y="${cy - 18}" width="52" height="30" rx="4" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.6"/><text x="${cx}" y="${cy + 2}" font-size="12" font-weight="700" fill="#1F3D66" text-anchor="middle">${tag}</text>`);
     }
   }

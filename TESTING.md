@@ -374,3 +374,12 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Radar range select (20–200 cm) rescales the rings. The screen only draws what the code prints ("angle,distance" lines): change the code's Serial.print and it stops drawing.
 - [ ] Click the turret: angle, signal pin and "Sees" distance update. Build it for real lists it as SG90 + HC-SR04 + bracket; the schematic shows its 7 wires.
 - [ ] Own code: `constrain`, `min`, `max`, `abs`, `sq`, `PI`, `radians`, `sin`/`cos` now compile.
+
+### Weather station (new)
+- [ ] Parts: **Temperature & humidity sensor** (DHT22) and **Air pressure sensor** (BMP280) under Sensors.
+- [ ] Projects → **Weather station** → Open: DHT22 on D2, BMP280 and the 16×2 screen on A4/A5. Safety check: no problems.
+- [ ] Run: the screen shows "24.0 C  60 %" and "1013 hPa"; the serial monitor prints the same every 2 s.
+- [ ] Click the DHT22: change temperature (−10…50 °C) and humidity; the screen follows within 2 s. Hand on it: warmer and damper.
+- [ ] Click the BMP280: change the pressure (850–1060 hPa); the screen follows.
+- [ ] Pull the BMP280's SDA wire: the check says the I2C wires are wrong; the code prints "BMP280 not found".
+- [ ] Own code: `#include <DHT.h>` and `#include <Adafruit_BMP280.h>` compile (same use as the real libraries).

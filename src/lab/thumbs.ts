@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { CatalogItem } from "./catalog";
-import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeTmp, makeUno, makeWire } from "./parts";
+import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeTmp, makeUno, makeWire } from "./parts";
 
 const W = 240, H = 168;
 const cache = new Map<string, string>();
@@ -63,6 +63,8 @@ function model(it: CatalogItem): THREE.Object3D {
       return g;
     }
     case "block": return makeBlock();
+    case "dht": return makeDht();
+    case "bmp": return makeBmp();
     case "lcd": {
       const sc = makeScreen();
       sc.show(["Hello, Emery!   ", "16x2 I2C screen "], true);

@@ -42,6 +42,8 @@ export const CATALOG: CatalogItem[] = [
   { id: "pir", cat: "sensors", type: "pir", price: 2, tags: "motion sensor pir hc-sr501 mouvement mwendo infrared" },
   { id: "sonar", cat: "sensors", type: "sonar", price: 1.5, tags: "ultrasonic distance sensor hc-sr04 sonar distance umbali echo" },
   { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
+  { id: "dht", cat: "sensors", type: "dht", price: 3, tags: "dht22 am2302 temperature humidity humidité unyevu joto weather météo hali ya hewa sensor" },
+  { id: "bmp", cat: "sensors", type: "bmp", price: 1.5, tags: "bmp280 pressure pression shinikizo barometer altitude weather météo i2c sensor" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
   { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
   { id: "turret", cat: "motors", type: "turret", price: 4.5, tags: "sonar radar turret servo sg90 hc-sr04 ultrasonic bracket pan tourelle rada" },

@@ -457,6 +457,60 @@ export function makeSensor(type: "ldr" | "pir" | "mic"): Sensor {
   return { group: g, setActive: (on) => { statusMat.emissiveIntensity = on ? 2.2 : 0; } };
 }
 
+// ─── Weather sensors: DHT22 module and BMP280 board, lying flat like modules ──
+
+function headerPins(g: THREE.Group, xs: number[]) {
+  const pinMat = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+  for (const x of xs) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.64, 8.5, 0.64), pinMat);
+    pin.position.set(x, 2.25, 0);
+    g.add(pin);
+  }
+  box(g, xs.length * 2.54 + 0.2, 2.5, 2.5, std("#141619"), 0, 2.4, 0);
+}
+
+function silk(g: THREE.Group, text: string, w: number, y: number, z: number, color = "#EAF2FF") {
+  const t = canvasTex(256, 64, (c) => {
+    c.clearRect(0, 0, 256, 64);
+    c.fillStyle = color;
+    c.font = `bold 32px ${FONT}`;
+    c.textAlign = "center";
+    c.fillText(text, 128, 44);
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  m.rotation.x = -Math.PI / 2;
+  m.position.set(0, y, z);
+  g.add(m);
+}
+
+/** DHT22 (AM2302) on a small board: the white body with its slotted grille. */
+export function makeDht(): THREE.Group {
+  const g = new THREE.Group();
+  headerPins(g, [-2.54, 0, 2.54]);
+  box(g, 16, 1.6, 22, std("#1D5FA8", { roughness: 0.5 }), 0, 6.5, 9, 0.4);
+  silk(g, "+  OUT  −", 11, 7.32, 1.8);
+  const white = std("#F1F1EC", { roughness: 0.55 });
+  box(g, 15, 7.6, 18, white, 0, 7.3 + 3.8, 11.5, 0.8);
+  // The grille: dark slots across the top.
+  const slot = std("#3A3D42", { roughness: 0.9 });
+  for (let i = 0; i < 6; i++) box(g, 10, 0.3, 1, slot, 0, 15.05, 5.5 + i * 2.4, 0.1);
+  for (let i = 0; i < 4; i++) box(g, 1.2, 0.3, 4, slot, -4.5 + i * 3, 15.05, 19, 0.1);
+  return shadowed(g);
+}
+
+/** BMP280 board (purple), with the tiny metal-lidded sensor chip. */
+export function makeBmp(): THREE.Group {
+  const g = new THREE.Group();
+  headerPins(g, [-3.81, -1.27, 1.27, 3.81]);
+  box(g, 12, 1.6, 15, std("#5A2C88", { roughness: 0.45 }), 0, 6.5, 6.3, 0.4);
+  silk(g, "VCC GND SCL SDA", 11, 7.32, 1.8);
+  box(g, 2.6, 0.9, 2.2, std("#C8CDD2", { metalness: 0.85, roughness: 0.3 }), 0, 7.75, 8.5, 0.2);
+  cyl(g, 0.3, 0.2, std("#222"), 0.6, 8.25, 8.0, 8); // the vent hole
+  for (const [x, z] of [[-3.5, 10.5], [3.5, 10.5], [-3.5, 5], [3.5, 5]]) box(g, 1.6, 0.6, 0.8, std("#2B2B2B"), x, 7.6, z, 0.1);
+  for (const x of [-4.2, 4.2]) cyl(g, 1.3, 1.7, std("#F2F2EE"), x, 6.5, 12, 14); // mounting holes
+  return shadowed(g);
+}
+
 // ─── RGB LED (5 mm, diffused, four legs: R, common −, G, B) ───────────────────
 
 export interface Rgb {
