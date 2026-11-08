@@ -7,6 +7,8 @@
 class Servo {
 public:
   uint8_t attach(int pin);
+  /** With your own pulse range, e.g. attach(9, 1000, 2000) for an ESC. */
+  uint8_t attach(int pin, int minUs, int maxUs);
   void detach();
   void write(int angle);
   void writeMicroseconds(int us);
@@ -14,4 +16,5 @@ public:
   bool attached();
 private:
   int8_t index = -1;
+  int16_t lo = 544, hi = 2400;
 };

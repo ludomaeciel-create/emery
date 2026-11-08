@@ -509,7 +509,7 @@ function findServoPins() {
   servoPin.clear();
   const uno = circuit.parts.find((p) => p.type === "uno");
   for (const p of circuit.parts) {
-    if (p.type !== "servo" && p.type !== "turret") continue;
+    if (p.type !== "servo" && p.type !== "turret" && p.type !== "esc") continue;
     let pin: number | null = null;
     if (uno && solved && !solved.problems.some((q) => q.part === p.id)) {
       const sig = solved.netOf({ part: p.id, pin: servoLeads(p.type).sig });
@@ -522,7 +522,7 @@ function findServoPins() {
 /** Servo arms follow the pulse length the code sends: 544 µs = 0°, 2400 µs = 180°. */
 function updateServos() {
   for (const [id, pin] of servoPin) {
-    if (pin === null || !running) continue;
+    if (pin === null || !running || partOf(id)?.type === "esc") continue;
     const us = chip.pulseUs(pin);
     if (!us) continue;
     const deg = Math.round(((us - 544) / (2400 - 544)) * 180);
@@ -1345,7 +1345,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar", "dht", "bmp"] },
-  { key: "lab.cat.motors", types: ["servo", "turret", "motor", "gear", "driver"] },
+  { key: "lab.cat.motors", types: ["servo", "turret", "motor", "gear", "driver", "esc", "bldc"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
@@ -1370,6 +1370,90 @@ function placeBrowser() {
   const hb = document.getElementById("handbar");
   if (!el) return;
   el.style.top = hb && hb.style.display !== "none" && hb.offsetHeight ? `${hb.offsetHeight + 24}px` : "14px";
+}
+
+// ─── Drone ESC and brushless motor ──────────────────────────────────────────────
+// A real ESC listens to servo pulses: 1000 µs = stop, 2000 µs = full. It only
+// arms after hearing "stop" for about a second (it beeps), and stops if the
+// pulses stop. A 2207 1750 KV motor with a 5-inch prop on 3S: about 16 500 rpm
+// and 900 g of thrust at full throttle; thrust grows with rpm², current with rpm³.
+
+interface EscState { armed: boolean; lowSince: number; refused: boolean; rpm: number; us: number; throttle: number }
+const escState = new Map<string, EscState>();
+let escClock = 0;
+const KV = 1750, LOADED = 0.85, FULL_RPM = KV * 11.1 * LOADED, FULL_GRAMS = 900, FULL_AMPS = 30;
+
+function escBeep() {
+  try {
+    buzzCtx ??= new AudioContext();
+    for (const at of [0, 0.18]) {
+      const o = buzzCtx.createOscillator(), g = buzzCtx.createGain();
+      o.frequency.value = 1760;
+      g.gain.value = 0.04;
+      o.connect(g).connect(buzzCtx.destination);
+      o.start(buzzCtx.currentTime + at);
+      o.stop(buzzCtx.currentTime + at + 0.12);
+    }
+  } catch {
+    // No sound: fine.
+  }
+}
+
+let whine: { osc: OscillatorNode; gain: GainNode } | null = null;
+function motorSound(rpm: number) {
+  try {
+    if (Math.abs(rpm) < 300) {
+      whine?.osc.stop();
+      whine = null;
+      return;
+    }
+    buzzCtx ??= new AudioContext();
+    if (!whine) {
+      const osc = buzzCtx.createOscillator(), gain = buzzCtx.createGain();
+      osc.type = "sawtooth";
+      gain.gain.value = 0.015;
+      osc.connect(gain).connect(buzzCtx.destination);
+      osc.start();
+      whine = { osc, gain };
+    }
+    whine.osc.frequency.value = (Math.abs(rpm) / 60) * 7; // 7 magnet pairs
+  } catch {
+    // No sound: fine.
+  }
+}
+
+function updateEscs() {
+  const dt = Math.max(0, Math.min(0.2, chip.time - escClock));
+  escClock = chip.time;
+  let loudest = 0;
+  for (const e of solved?.escs ?? []) {
+    const st = escState.get(e.id) ?? { armed: false, lowSince: -1, refused: false, rpm: 0, us: 0, throttle: 0 };
+    escState.set(e.id, st);
+    const pin = servoPin.get(e.id) ?? null;
+    const live = running && pin !== null && chip.isPulsing(pin);
+    st.us = live ? Math.round(chip.pulseUs(pin!)) : 0;
+    if (!live) Object.assign(st, { armed: false, lowSince: -1, throttle: 0 });
+    else if (!st.armed) {
+      if (st.us <= 1060) {
+        if (st.lowSince < 0) st.lowSince = chip.time;
+        st.refused = false;
+        if (chip.time - st.lowSince >= 1) {
+          st.armed = true;
+          escBeep();
+        }
+      } else Object.assign(st, { lowSince: -1, refused: true });
+      st.throttle = 0;
+    } else st.throttle = Math.max(0, Math.min(1, (st.us - 1050) / 900));
+    const target = st.throttle * KV * e.volts * LOADED * (e.reverse ? -1 : 1);
+    st.rpm += (target - st.rpm) * Math.min(1, dt / 0.12);
+    if (Math.abs(st.rpm) < 1 && !target) st.rpm = 0;
+    if (e.motor) {
+      bench.setStand(e.motor, st.rpm, FULL_GRAMS * (st.rpm / FULL_RPM) ** 2);
+      loudest = Math.max(loudest, Math.abs(st.rpm));
+    }
+  }
+  motorSound(running ? loudest : 0);
+  if (selected && (partOf(selected)?.type === "esc" || partOf(selected)?.type === "bldc")) renderRight();
 }
 
 // ─── Test room: the robot car drives on the code, the circuit stays on the bench ──
@@ -2298,6 +2382,20 @@ function partBox(): HTMLElement {
       stat(lt("lab.sees"), cm >= 400 ? lt("lab.seesNothing") : `${Math.round(cm)} cm`);
     }
     if (p.type === "motor") stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
+    if (p.type === "esc") {
+      const st = escState.get(p.id);
+      stat(lt("lab.esc.state"), !st || !running ? lt("lab.esc.off") : st.armed ? lt("lab.esc.armed") : st.refused ? lt("lab.esc.refused") : lt("lab.esc.arming"));
+      stat(lt("lab.esc.pulse"), st?.us ? `${st.us} µs` : "—");
+      stat(lt("lab.esc.throttle"), `${Math.round((st?.throttle ?? 0) * 100)} %`);
+    }
+    if (p.type === "bldc") {
+      const e = solved?.escs.find((x) => x.motor === p.id);
+      const rpm = e ? escState.get(e.id)?.rpm ?? 0 : 0, k = Math.abs(rpm) / FULL_RPM;
+      stat(lt("lab.bldc.rpm"), `${Math.round(Math.abs(rpm))} rpm`);
+      stat(lt("lab.bldc.thrust"), `${Math.round(FULL_GRAMS * k * k)} g`);
+      stat(lt("lab.current"), `${(FULL_AMPS * k ** 3).toFixed(1)} A`);
+      if (Math.abs(rpm) > 50) stat(lt("lab.turns"), lt(rpm > 0 ? "lab.bldc.cw" : "lab.bldc.ccw"));
+    }
     if (p.type === "gear") {
       const v = solved?.motorVolts.get(p.id) ?? 0;
       stat(lt("lab.volts"), `${v.toFixed(1)} V`);
@@ -3169,6 +3267,9 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   gear: { search: "2WD robot car chassis kit TT motor wheels", each: 4, note: "lab.real.note.gear" },
   driver: { search: "L298N motor driver module", each: 2.5, note: "lab.real.note.driver" },
   battery6: { search: "4 x AA battery holder with switch", each: 1.5, note: "lab.real.note.battery6" },
+  "battery11.1": { search: "3S LiPo 11.1V 1300mAh XT60", each: 12, note: "lab.real.note.lipo" },
+  esc: { search: "30A BLHeli ESC 2-4S", each: 9, note: "lab.real.note.esc" },
+  bldc: { search: "2207 1750KV brushless motor 5 inch props thrust stand", each: 25, note: "lab.real.note.bldc" },
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   sonar: { search: "HC-SR04 ultrasonic sensor", each: 1.5 },
@@ -3194,7 +3295,7 @@ function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
   if (p?.type === "lcd") return lt("lab.real.screenPin", { part: label(p.id), pin: ref.pin });
-  if (p?.type === "driver") return lt("lab.real.driverPin", { part: label(p.id), pin: ref.pin });
+  if (p?.type === "driver" || p?.type === "esc" || p?.type === "bldc") return lt("lab.real.driverPin", { part: label(p.id), pin: ref.pin });
   if (p?.type === "gear") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "motor") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "turret") return ["SGND", "S5V", "SIG"].includes(ref.pin)
@@ -3215,6 +3316,7 @@ function wiringSteps(): string[] {
   for (const p of circuit.parts) if (p.type === "lcd") steps.push(lt("lab.real.step.lcd", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "motor") steps.push(lt("lab.real.step.motor", { part: label(p.id) }));
   if (circuit.parts.some((p) => p.type === "gear")) steps.push(lt("lab.real.step.car"));
+  if (circuit.parts.some((p) => p.type === "bldc")) steps.push(lt("lab.real.step.bldc"));
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "turret") steps.push(lt("lab.real.step.turret", { part: label(p.id) }));
   for (const p of circuit.parts) {
@@ -3394,6 +3496,7 @@ async function start() {
       roomClock = chip.time;
     }
     pwmEnded();
+    updateEscs();
     drawTimeline();
     updateScreens();
     updateServos();
@@ -3447,6 +3550,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     radar: () => [...radar.pts].map(([a, p]) => [a, p.cm]),
     serial: () => [...ui.serial],
     room: () => { if (!room?.isOpen) toggleRoom(); return room!.state(); },
+    tick: () => chip.onTick(),
+    esc: () => [...escState].map(([id, st]) => ({ id, ...st, rpm: Math.round(st.rpm) })),
     roomStep: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { chip.runUntil(chip.time + 0.05); chip.onTick(); } return room!.state(); },
   };
 }

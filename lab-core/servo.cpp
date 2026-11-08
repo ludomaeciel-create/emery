@@ -46,6 +46,12 @@ uint8_t Servo::attach(int pin) {
   return index;
 }
 
+uint8_t Servo::attach(int pin, int minUs, int maxUs) {
+  lo = minUs < MIN_US ? MIN_US : minUs;
+  hi = maxUs > MAX_US ? MAX_US : maxUs;
+  return attach(pin);
+}
+
 void Servo::detach() {
   if (index >= 0) servos[index].on = false;
 }
@@ -63,12 +69,12 @@ void Servo::writeMicroseconds(int us) {
 void Servo::write(int angle) {
   if (angle < 0) angle = 0;
   if (angle > 180) angle = 180;
-  writeMicroseconds(MIN_US + (long)(MAX_US - MIN_US) * angle / 180);
+  writeMicroseconds(lo + (long)(hi - lo) * angle / 180);
 }
 
 int Servo::read() {
   if (index < 0) return 0;
-  return (long)(servos[index].ticks / 2 - MIN_US) * 180 / (MAX_US - MIN_US);
+  return (long)(servos[index].ticks / 2 - lo) * 180 / (hi - lo);
 }
 
 bool Servo::attached() { return index >= 0 && servos[index].on; }

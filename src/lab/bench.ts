@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
@@ -32,6 +32,7 @@ interface Drawn {
   rgb?: Rgb;
   servo?: Servo;
   motor?: Motor;
+  stand?: Stand;
   screen?: Screen;
 }
 
@@ -279,6 +280,11 @@ export class Bench {
     if (p.type === "block") return { sig: "", group: makeBlock() };
     if (p.type === "dht") return { sig: "", group: makeDht() };
     if (p.type === "driver") return { sig: "", group: makeDriver() };
+    if (p.type === "esc") return { sig: "", group: makeEsc() };
+    if (p.type === "bldc") {
+      const stand = makeStand();
+      return { sig: "", group: stand.group, stand };
+    }
     if (p.type === "gear") {
       const motor = makeGear();
       return { sig: "", group: motor.group, motor };
@@ -455,6 +461,10 @@ export class Bench {
 
   setMotor(id: string, rps: number) {
     this.drawn.get(id)?.motor?.setSpeed(rps);
+  }
+
+  setStand(id: string, rpm: number, grams: number) {
+    this.drawn.get(id)?.stand?.set(rpm, grams);
   }
 
   setServo(id: string, deg: number) {

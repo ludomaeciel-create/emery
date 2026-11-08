@@ -584,6 +584,19 @@ export function makeBattery(volts: number): THREE.Group {
     tag.position.set(0, 7.5, 26.05);
     g.add(tag);
     box(g, 8, 4, 4, std("#151618"), 0, 4, 26);
+  } else if (volts > 9 && volts < 12) {
+    // A 3S LiPo (11.1 V, 1300 mAh): a yellow soft pack with its leads in front.
+    const wrap = canvasTex(512, 256, (c) => {
+      c.fillStyle = "#F0C419"; c.fillRect(0, 0, 512, 256);
+      c.fillStyle = "#161616"; c.fillRect(0, 170, 512, 86);
+      c.fillStyle = "#161616"; c.font = `bold 64px ${FONT}`; c.fillText("3S LiPo", 40, 90);
+      c.font = `bold 40px ${FONT}`; c.fillText("11.1V 1300mAh", 40, 150);
+      c.fillStyle = "#F0C419"; c.font = `bold 34px ${FONT}`; c.fillText("75C  ⚠ never puncture", 40, 225);
+    });
+    const body = new THREE.Mesh(new RoundedBoxGeometry(34, 22, 70, 3, 4), std("#ffffff", { map: wrap, roughness: 0.55 }));
+    body.position.set(0, 11, -6);
+    g.add(body);
+    box(g, 12, 6, 6, std("#E2C21A", { roughness: 0.4 }), 0, 4, 28, 1); // the XT60 plug
   } else if (volts <= 9) {
     // A PP3 9 V battery lying flat, terminals toward the front.
     const wrap = canvasTex(256, 512, (c) => {
@@ -620,7 +633,7 @@ export function makeBattery(volts: number): THREE.Group {
   }
   // Red (+) and black (−) leads, ending in tinned tips you can wire to.
   for (const [x, col] of [[-4, "#D62F3A"], [4, "#1B1C1F"]] as const) {
-    const from = new THREE.Vector3(x * 0.6, volts <= 9 && volts > 6 ? 12 : 4, volts <= 9 && volts > 6 ? 25 : 27);
+    const from = new THREE.Vector3(x * 0.6, volts <= 9 && volts > 6 ? 12 : 4, volts <= 9 && volts > 6 ? 25 : volts > 9 && volts < 12 ? 30 : 27);
     const to = leadEnd(x);
     const curve = new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(0, 1, 2)), to.clone().add(new THREE.Vector3(0, 2, -1.5)), to]);
     g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.65, 8), std(col, { roughness: 0.4 })));
@@ -815,6 +828,130 @@ export function makeDriver(): THREE.Group {
   tag.position.set(0, 5.65, 5);
   g.add(tag);
   return shadowed(g);
+}
+
+// ─── Drone motor test: ESC and the brushless motor on a thrust stand ─────────
+
+/** A 30 A drone ESC in blue shrink wrap, with its wires. */
+export function makeEsc(): THREE.Group {
+  const g = new THREE.Group();
+  box(g, 46, 7, 24, std("#2E6FD1", { roughness: 0.35, metalness: 0.05 }), 0, 3.5, 0, 2);
+  const label = canvasTex(256, 128, (c) => {
+    c.fillStyle = "#2E6FD1"; c.fillRect(0, 0, 256, 128);
+    c.fillStyle = "#FFFFFF"; c.font = `bold 46px ${FONT}`; c.fillText("30A ESC", 22, 62);
+    c.font = `bold 26px ${FONT}`; c.fillText("BLHeli · 2-4S", 26, 104);
+  });
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(30, 15), new THREE.MeshBasicMaterial({ map: label }));
+  tag.rotation.x = -Math.PI / 2;
+  tag.position.set(0, 7.05, 0);
+  g.add(tag);
+  const wire = (pts: number[][], col: string, r = 0.9) => g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z))), 12, r, 8), std(col, { roughness: 0.45 })));
+  for (const [z, col] of [[-6, "#1B1C1F"], [0, "#1B1C1F"], [6, "#1B1C1F"]] as const) wire([[-22, 3.5, z], [-28, 2.5, z], [-36, 1.2, z]], col);
+  for (const [z, col] of [[-4, "#D62F3A"], [4, "#1B1C1F"]] as const) wire([[22, 3.5, z], [30, 2.5, z], [38, 1.2, z]], col, 1.2);
+  for (const [x, col] of [[7.46, "#6B3E1F"], [10, "#D62F3A"], [12.54, "#F08A24"]] as const) wire([[x - 4, 6, 11], [x, 3, 20], [x, 1.2, 30]], col, 0.5);
+  box(g, 8, 2.6, 3, std("#151618"), 10, 1.3, 30.5, 0.3);
+  return shadowed(g);
+}
+
+export interface Stand {
+  group: THREE.Group;
+  /** Turns per minute (negative: the other way) and the scale's reading. */
+  set(rpm: number, grams: number): void;
+}
+
+/** A 2207 brushless motor pointing up on a thrust stand, with a 5-inch prop and a digital scale. */
+export function makeStand(): Stand {
+  const g = new THREE.Group();
+  const alu = std("#B9C0C7", { metalness: 0.85, roughness: 0.3 });
+  // The scale: a black base with its small display in front.
+  box(g, 96, 10, 70, std("#202227", { roughness: 0.6 }), 0, 5, -2, 2);
+  const screen = canvasTex(256, 96, () => {});
+  const ctx = (screen.image as HTMLCanvasElement).getContext("2d")!;
+  const show = (grams: number, rpm: number) => {
+    ctx.fillStyle = "#9FD8A4"; ctx.fillRect(0, 0, 256, 96);
+    ctx.fillStyle = "#14261A"; ctx.font = `bold 48px Consolas, monospace`;
+    ctx.fillText(`${Math.round(grams)} g`.padStart(7), 6, 52);
+    ctx.font = `bold 26px Consolas, monospace`;
+    ctx.fillText(`${Math.round(Math.abs(rpm))} rpm`.padStart(11), 60, 86);
+    screen.needsUpdate = true;
+  };
+  show(0, 0);
+  const lcd = new THREE.Mesh(new THREE.PlaneGeometry(36, 13.5), new THREE.MeshBasicMaterial({ map: screen }));
+  lcd.rotation.x = -Math.PI / 2;
+  lcd.position.set(0, 10.05, 24);
+  g.add(lcd);
+  // The upright and the motor on top of it.
+  box(g, 10, 70, 10, alu, 0, 45, -10, 1);
+  box(g, 30, 4, 30, alu, 0, 82, -10, 1);
+  const bell = new THREE.Group();
+  bell.position.set(0, 84, -10);
+  const stator = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 14, 30), std("#141518", { metalness: 0.6, roughness: 0.35 }));
+  stator.position.y = 7;
+  bell.add(stator);
+  for (let i = 0; i < 6; i++) {
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(3, 10, 1), std("#C94A2B"));
+    slot.position.set(Math.cos((i * Math.PI) / 3) * 13.6, 7, Math.sin((i * Math.PI) / 3) * 13.6);
+    slot.rotation.y = -(i * Math.PI) / 3;
+    bell.add(slot);
+  }
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 10, 12), alu);
+  shaft.position.y = 18;
+  bell.add(shaft);
+  // A three-blade 5-inch prop (127 mm), and the blur you see when it spins fast.
+  const prop = new THREE.Group();
+  prop.position.y = 19;
+  const bladeMat = std("#2C9BE0", { roughness: 0.35, transparent: true, opacity: 0.95 });
+  for (let i = 0; i < 3; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(60, 1.4, 11), bladeMat);
+    blade.position.x = 32;
+    blade.rotation.x = 0.25;
+    const arm = new THREE.Group();
+    arm.rotation.y = (i * 2 * Math.PI) / 3;
+    arm.add(blade);
+    prop.add(arm);
+  }
+  const blur = new THREE.Mesh(new THREE.CircleGeometry(63, 48), new THREE.MeshBasicMaterial({ color: "#2C9BE0", transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  blur.rotation.x = -Math.PI / 2;
+  blur.position.y = 19;
+  bell.add(prop, blur);
+  g.add(bell);
+  // Its three wires down the upright to the front.
+  for (const [x, col] of [[-5, "#1B1C1F"], [0, "#1B1C1F"], [5, "#1B1C1F"]] as const) {
+    const pts = [new THREE.Vector3(x * 0.6, 84, -4), new THREE.Vector3(x, 60, 0), new THREE.Vector3(x, 12, 30), new THREE.Vector3(x, 1.2, 46)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.8, 8), std(col, { roughness: 0.45 })));
+  }
+  shadowed(g);
+  let rpm = 0, raf = 0, last = 0, lastShow = 0, grams = 0;
+  const spin = (now: number) => {
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
+    // Drawn slower than real (no screen shows 15 000 rpm), the blur shows the rest.
+    const shown = Math.sign(rpm) * Math.min(Math.abs(rpm) / 60, 6);
+    prop.rotation.y -= shown * Math.PI * 2 * dt;
+    const fast = Math.min(1, Math.abs(rpm) / 4000);
+    bladeMat.opacity = 0.95 - 0.75 * fast;
+    (blur.material as THREE.MeshBasicMaterial).opacity = 0.35 * fast;
+    if (now - lastShow > 200) {
+      show(grams, rpm);
+      lastShow = now;
+    }
+    if (Math.abs(rpm) > 1) raf = requestAnimationFrame(spin);
+    else {
+      raf = 0;
+      last = 0;
+      bladeMat.opacity = 0.95;
+      (blur.material as THREE.MeshBasicMaterial).opacity = 0;
+      show(0, 0);
+    }
+  };
+  return {
+    group: g,
+    set(r, gr) {
+      rpm = r;
+      grams = gr;
+      if (Math.abs(r) > 1 && !raf) raf = requestAnimationFrame(spin);
+    },
+  };
 }
 
 // ─── Sonar turret: an HC-SR04 on a bracket screwed to an SG90's arm ──────────

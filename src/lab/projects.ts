@@ -31,6 +31,8 @@ import weatherHex from "./projects/weather_station.hex?raw";
 import weatherIno from "./projects/weather_station.ino?raw";
 import carHex from "./projects/robot_car.hex?raw";
 import carIno from "./projects/robot_car.ino?raw";
+import standHex from "./projects/motor_stand.hex?raw";
+import standIno from "./projects/motor_stand.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
 import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
@@ -61,6 +63,7 @@ export const PROGRAMS: Record<string, Program> = {
   sonar_radar: { id: "sonar_radar", file: "sonar_radar.ino", hex: radarHex, ino: radarIno, pins: [7, 8] },
   weather_station: { id: "weather_station", file: "weather_station.ino", hex: weatherHex, ino: weatherIno, pins: [2] },
   robot_car: { id: "robot_car", file: "robot_car.ino", hex: carHex, ino: carIno, pins: [5, 6] },
+  motor_stand: { id: "motor_stand", file: "motor_stand.ino", hex: standHex, ino: standIno, pins: [9] },
 };
 
 export interface ReadyProject {
@@ -531,6 +534,47 @@ READY.push({
       wire("in3", ["uno", "D9"], ["drv", "IN3"], "#3A8DDE"),
       wire("in4", ["uno", "D10"], ["drv", "IN4"], "#9B59D0"),
       wire("enb", ["uno", "D6"], ["drv", "ENB"], "#F08A24"),
+    ],
+  },
+});
+
+// Drone motor test stand: the knob on the breadboard (A0) sets the throttle;
+// the ESC listens on D9 like a servo, takes its power from a 3S LiPo and turns
+// the brushless motor on the thrust stand. Its GND joins the Arduino's; its 5 V
+// (BEC) stays unconnected while the Arduino is on USB.
+READY.push({
+  id: "motor_stand",
+  level: "intermediate",
+  program: "motor_stand",
+  steps: [
+    { add: ["uno", "bb", "w5", "wg"], focus: "uno" },
+    { add: ["pot", "wp1", "wp2", "wa0"], focus: "pot" },
+    { add: ["esc", "lipo", "eb1", "eb2"], focus: "esc" },
+    { add: ["stand", "pa", "pb", "pc"], focus: "stand" },
+    { add: ["sg", "ss"], focus: "esc" },
+  ],
+  circuit: {
+    program: "motor_stand",
+    parts: [
+      UNO, BB,
+      { id: "pot", type: "pot", x: hole("f10").x, z: hole("f10").z, rot: 0, value: 0 },
+      { id: "esc", type: "esc", x: 40, z: 80, rot: 0 },
+      { id: "lipo", type: "battery", x: 130, z: 66, rot: 0, volts: 11.1 },
+      { id: "stand", type: "bldc", x: -112, z: 112, rot: 0 },
+    ],
+    links: [
+      wire("w5", ["uno", "5V"], ["bb", "bp2"], "#E2464F"),
+      wire("wg", ["uno", "GND"], ["bb", "bn2"], "#2B2F35"),
+      wire("wp1", ["bb", "j9"], ["bb", "bn9"], "#2B2F35"),
+      wire("wp2", ["bb", "j11"], ["bb", "bp11"], "#E2464F"),
+      wire("wa0", ["uno", "A0"], ["bb", "h10"], "#3A8DDE"),
+      wire("eb1", ["esc", "BAT+"], ["lipo", "+"], "#E2464F"),
+      wire("eb2", ["esc", "BAT-"], ["lipo", "-"], "#2B2F35"),
+      wire("pa", ["esc", "A"], ["stand", "A"], "#1B1C1F"),
+      wire("pb", ["esc", "B"], ["stand", "B"], "#1B1C1F"),
+      wire("pc", ["esc", "C"], ["stand", "C"], "#1B1C1F"),
+      wire("sg", ["esc", "SGND"], ["uno", "GND2"], "#5B3A21"),
+      wire("ss", ["esc", "SIG"], ["uno", "D9"], "#F08A24"),
     ],
   },
 });

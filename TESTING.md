@@ -391,3 +391,11 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Lab tools → **Test room**: the car drives across the tiled room, and turns away when the sensor sees a wall or a box under 25 cm. Drag a box in its way. "Follow the car" chases it; "Reset car" puts it back.
 - [ ] Pull the wire between the driver's GND and the Arduino's GND: the check says the GNDs are not joined, the wheels stop.
 - [ ] Unwire ENA: the left wheel runs full speed (the board's jumper), as on a real L298N.
+
+### Drone motor test stand (new)
+- [ ] Parts: **Drone ESC**, **Brushless motor on a thrust stand** (Motors), **3S LiPo** (Power).
+- [ ] Projects → **Drone motor test stand** → Open → Run: after ~1 s two beeps, the ESC box says "armed".
+- [ ] After the 3 s start, select the knob and turn it: the prop spins up, the scale shows grams (≈ 225 g at half, ≈ 900 g at full), the motor whines higher.
+- [ ] Turn the knob up *before* pressing Run: the serial monitor says "Turn the knob back to zero to start" and the motor stays still.
+- [ ] Swap two motor wires (e.g. A and B): it turns the other way. Remove one: the check says not all three wires go to the ESC.
+- [ ] Pull the ESC's brown SGND wire: the check says its GND is not joined to the Arduino's.

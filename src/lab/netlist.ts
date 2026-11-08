@@ -43,7 +43,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -69,6 +69,8 @@ export interface Solved {
   sonars: { id: string; trig: number | null; echo: number | null }[];
   /** Powered DHT22s and the Arduino pin on their DATA wire. */
   dhts: { id: string; pin: number | null }[];
+  /** Drone ESCs: their battery volts, the motor on their three wires, and whether it turns the other way. */
+  escs: { id: string; volts: number; motor: string | null; reverse: boolean }[];
   /** BMP280s, and whether they are powered and on the I2C pins. */
   bmps: { id: string; ok: boolean }[];
   problems: Problem[];
@@ -286,6 +288,37 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       const ha = level(a) > 0.5, hb = level(b) > 0.5;
       drivers.push({ n: net(`${p.id}:${oa}`), v: ha && !hb ? on * vmax : 0, r: 1.5 }, { n: net(`${p.id}:${ob}`), v: hb && !ha ? on * vmax : 0, r: 1.5 });
     }
+  }
+  // Drone ESC: powered by its battery leads, listens to servo pulses on SIG
+  // (the code side is in the lab), and spins the brushless motor on A, B, C.
+  // Any order of the three wires works; swapping two makes it turn backwards.
+  const escs: { id: string; volts: number; motor: string | null; reverse: boolean }[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "esc") continue;
+    const bat = batteries.find((b) => b.p === net(`${p.id}:BAT+`) && b.n === net(`${p.id}:BAT-`));
+    if (!bat) {
+      problems.push({ kind: "unpowered", part: p.id });
+      continue;
+    }
+    if (uno && net(`${p.id}:SGND`) !== gnd) {
+      problems.push({ kind: "noCommonGnd", part: p.id });
+      continue;
+    }
+    let motor: string | null = null, reverse = false;
+    for (const m of c.parts) {
+      if (m.type !== "bldc") continue;
+      const order = ["A", "B", "C"].map((ph) => ["A", "B", "C"].findIndex((q) => net(`${m.id}:${q}`) === net(`${p.id}:${ph}`)));
+      const joined = order.filter((i) => i >= 0).length;
+      if (!joined) continue;
+      if (joined < 3 || new Set(order).size < 3) {
+        problems.push({ kind: "phases", part: m.id });
+        continue;
+      }
+      motor = m.id;
+      // An even shuffle (A B C, B C A, C A B) turns one way, an odd one the other.
+      reverse = (order[0] === 0 && order[1] === 2) || (order[0] === 1 && order[1] === 0) || (order[0] === 2 && order[1] === 1);
+    }
+    escs.push({ id: p.id, volts: bat.v, motor, reverse });
   }
   // Sensor modules: powered from 5 V (or 3.3 V) and GND, their OUT pin drives
   // a voltage that follows the world.
@@ -543,7 +576,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, motorVolts, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, motorVolts, escs, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────
