@@ -33,6 +33,18 @@ import carHex from "./projects/robot_car.hex?raw";
 import carIno from "./projects/robot_car.ino?raw";
 import standHex from "./projects/motor_stand.hex?raw";
 import standIno from "./projects/motor_stand.ino?raw";
+import blink_twoHex from "./projects/blink_two.hex?raw";
+import blink_twoIno from "./projects/blink_two.ino?raw";
+import toggle_buttonHex from "./projects/toggle_button.hex?raw";
+import toggle_buttonIno from "./projects/toggle_button.ino?raw";
+import binary_counterHex from "./projects/binary_counter.hex?raw";
+import binary_counterIno from "./projects/binary_counter.ino?raw";
+import smooth_lightHex from "./projects/smooth_light.hex?raw";
+import smooth_lightIno from "./projects/smooth_light.ino?raw";
+import crossingHex from "./projects/crossing.hex?raw";
+import crossingIno from "./projects/crossing.ino?raw";
+import knob_dimmerHex from "./projects/knob_dimmer.hex?raw";
+import knob_dimmerIno from "./projects/knob_dimmer.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
 import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
@@ -63,6 +75,12 @@ export const PROGRAMS: Record<string, Program> = {
   sonar_radar: { id: "sonar_radar", file: "sonar_radar.ino", hex: radarHex, ino: radarIno, pins: [7, 8] },
   weather_station: { id: "weather_station", file: "weather_station.ino", hex: weatherHex, ino: weatherIno, pins: [2] },
   robot_car: { id: "robot_car", file: "robot_car.ino", hex: carHex, ino: carIno, pins: [5, 6] },
+  blink_two: { id: "blink_two", file: "blink_two.ino", hex: blink_twoHex, ino: blink_twoIno, pins: [12, 13] },
+  toggle_button: { id: "toggle_button", file: "toggle_button.ino", hex: toggle_buttonHex, ino: toggle_buttonIno, pins: [2, 13] },
+  binary_counter: { id: "binary_counter", file: "binary_counter.ino", hex: binary_counterHex, ino: binary_counterIno, pins: [2, 11, 12, 13] },
+  smooth_light: { id: "smooth_light", file: "smooth_light.ino", hex: smooth_lightHex, ino: smooth_lightIno, pins: [9] },
+  crossing: { id: "crossing", file: "crossing.ino", hex: crossingHex, ino: crossingIno, pins: [2, 11, 12, 13] },
+  knob_dimmer: { id: "knob_dimmer", file: "knob_dimmer.ino", hex: knob_dimmerHex, ino: knob_dimmerIno, pins: [9] },
   motor_stand: { id: "motor_stand", file: "motor_stand.ino", hex: standHex, ino: standIno, pins: [9] },
 };
 
@@ -616,6 +634,139 @@ READY.push({
     ],
   },
 });
+
+// ─── The everyday Arduino lessons: timing, buttons, counting, smoothing ──────
+
+READY.push(
+  {
+    id: "blink_two",
+    level: "beginner",
+    program: "blink_two",
+    steps: [
+      { add: ["uno", "bb"], focus: "uno" },
+      { add: ["led1", "w13", "r1", "gnd"], focus: "led1" },
+      { add: ["led2", "w12", "r2"], focus: "led2" },
+    ],
+    circuit: {
+      program: "blink_two",
+      parts: [UNO, BB, led("led1", "e10", "#FF3B4E"), led("led2", "e16", "#22D36F")],
+      links: [
+        wire("w13", ["uno", "D13"], ["bb", "c10"], "#E2464F"),
+        res("r1", "a11", "tn11"),
+        wire("w12", ["uno", "D12"], ["bb", "c16"], "#33C27A"),
+        res("r2", "a17", "tn17"),
+        wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      ],
+    },
+  },
+  {
+    id: "toggle_button",
+    level: "beginner",
+    program: "toggle_button",
+    steps: [
+      { add: ["uno", "bb"], focus: "uno" },
+      { add: ["led1", "w13", "r1", "gnd"], focus: "led1" },
+      { add: ["btn", "w2", "wb", "gnd2"], focus: "btn" },
+    ],
+    circuit: {
+      program: "toggle_button",
+      parts: [UNO, BB, led("led1", "e10", "#3A8DDE"), button("btn", 20)],
+      links: [
+        wire("w13", ["uno", "D13"], ["bb", "c10"], "#E2464F"),
+        res("r1", "a11", "tn11"),
+        wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+        wire("w2", ["uno", "D2"], ["bb", "c20"], "#3A8DDE"),
+        wire("wb", ["bb", "h23"], ["bb", "bn23"], "#2B2F35"),
+        wire("gnd2", ["uno", "GND2"], ["bb", "bn2"], "#2B2F35"),
+      ],
+    },
+  },
+  {
+    id: "binary_counter",
+    level: "beginner",
+    program: "binary_counter",
+    steps: [
+      { add: ["uno", "bb", "gnd"], focus: "uno" },
+      { add: ["led4", "w13", "r4"], focus: "led4" },
+      { add: ["led2", "w12", "r2"], focus: "led2" },
+      { add: ["led1", "w11", "r1"], focus: "led1" },
+      { add: ["btn", "w2", "wb", "gnd2"], focus: "btn" },
+    ],
+    circuit: {
+      program: "binary_counter",
+      parts: [UNO, BB, led("led4", "e10", "#FF3B4E"), led("led2", "e15", "#FFC21A"), led("led1", "e20", "#22D36F"), button("btn", 25)],
+      links: [
+        wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+        wire("w13", ["uno", "D13"], ["bb", "c10"], "#E2464F"),
+        res("r4", "a11", "tn11"),
+        wire("w12", ["uno", "D12"], ["bb", "c15"], "#F2C230"),
+        res("r2", "a16", "tn16"),
+        wire("w11", ["uno", "D11"], ["bb", "c20"], "#33C27A"),
+        res("r1", "a21", "tn21"),
+        wire("w2", ["uno", "D2"], ["bb", "c25"], "#3A8DDE"),
+        wire("wb", ["bb", "h28"], ["bb", "bn28"], "#2B2F35"),
+        wire("gnd2", ["uno", "GND2"], ["bb", "bn2"], "#2B2F35"),
+      ],
+    },
+  },
+  {
+    id: "crossing",
+    level: "intermediate",
+    program: "crossing",
+    steps: [
+      { add: ["uno", "bb", "gnd"], focus: "uno" },
+      { add: ["ledR", "ledY", "ledG", "rR", "rY", "rG"], focus: "ledR" },
+      { add: ["wR", "wY", "wG"], focus: "wR" },
+      { add: ["btn", "w2", "wb", "gnd2"], focus: "btn" },
+    ],
+    circuit: {
+      program: "crossing",
+      parts: [UNO, BB, led("ledR", "e10", "#FF3B4E"), led("ledY", "e14", "#FFC21A"), led("ledG", "e18", "#22D36F"), button("btn", 24)],
+      links: [
+        wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+        res("rR", "a11", "tn11"),
+        res("rY", "a15", "tn15"),
+        res("rG", "a19", "tn19"),
+        wire("wR", ["uno", "D13"], ["bb", "c10"], "#E2464F"),
+        wire("wY", ["uno", "D12"], ["bb", "c14"], "#F2C230"),
+        wire("wG", ["uno", "D11"], ["bb", "c18"], "#33C27A"),
+        wire("w2", ["uno", "D2"], ["bb", "c24"], "#3A8DDE"),
+        wire("wb", ["bb", "h27"], ["bb", "bn27"], "#2B2F35"),
+        wire("gnd2", ["uno", "GND2"], ["bb", "bn2"], "#2B2F35"),
+      ],
+    },
+  },
+  {
+    id: "knob_dimmer",
+    level: "beginner",
+    program: "knob_dimmer",
+    steps: [
+      { add: ["uno", "bb", "w5", "wg"], focus: "uno" },
+      { add: ["pot", "wp1", "wp2", "wa0"], focus: "pot" },
+      { add: ["led1", "w9", "r1", "gt"], focus: "led1" },
+    ],
+    circuit: {
+      program: "knob_dimmer",
+      parts: [UNO, BB, { id: "pot", type: "pot", x: hole("f10").x, z: hole("f10").z, rot: 0, value: 0.5 }, led("led1", "e20", "#FFC21A")],
+      links: [
+        wire("w5", ["uno", "5V"], ["bb", "bp2"], "#E2464F"),
+        wire("wg", ["uno", "GND"], ["bb", "bn2"], "#2B2F35"),
+        wire("wp1", ["bb", "j9"], ["bb", "bn9"], "#2B2F35"),
+        wire("wp2", ["bb", "j11"], ["bb", "bp11"], "#E2464F"),
+        wire("wa0", ["uno", "A0"], ["bb", "h10"], "#3A8DDE"),
+        wire("w9", ["uno", "D9"], ["bb", "c20"], "#F08A24"),
+        res("r1", "a21", "tn21"),
+        wire("gt", ["uno", "GND2"], ["bb", "tn2"], "#2B2F35"),
+      ],
+    },
+  },
+);
+{
+  const smooth = sensorProject("smooth_light", "ldr", "A0", "#3A8DDE", "D9");
+  smooth.level = "intermediate";
+  for (const p of smooth.circuit.parts) if (p.type === "ldr") p.value = 0.35;
+  READY.push(smooth);
+}
 
 /** The program a circuit runs: a ready one, or the student's own build. */
 export function programOf(c: Circuit): Program {

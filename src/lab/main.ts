@@ -2572,7 +2572,12 @@ function emeryDefault(): string {
   if (leds.some((l) => l.level > 1.6)) return lt("lab.e.burn");
   const chan: Record<string, LabKey> = { R: "lab.c.red", G: "lab.c.green", B: "lab.c.blue" };
   const lit = leds.filter((l) => l.level > 0).map((l) => (l.id.includes(":") ? `${label(l.id.split(":")[0])} (${lt(chan[l.id.split(":")[1]])})` : label(l.id)));
-  if (running && lit.length) return lt("lab.e.lit", { what: lit.join(", ") });
+  if (running && lit.length) {
+    // analogWrite on a ~ pin: on and off very fast, so it looks dimmer.
+    const pwm = Array.from({ length: 20 }, (_, i) => chip.duty(i)).find((d) => d !== null && d > 0.02 && d < 0.98);
+    if (pwm != null) return lt("lab.e.litPwm", { what: lit.join(", "), n: Math.round(pwm * 100) });
+    return lt("lab.e.lit", { what: lit.join(", ") });
+  }
   if (!circuit.parts.some((p) => p.type === "uno") && lit.length) return lt("lab.e.litBattery", { what: lit.join(", ") });
   if (running) return lt("lab.e.running");
   if (solved?.problems.length) return lt("lab.e.check");

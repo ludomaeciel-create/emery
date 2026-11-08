@@ -407,3 +407,12 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Lab tools → **Test room**: a grass field with a landing pad. Space arms, hold ↑ to take off, W A S D lean, Q E turn, ↓ to land. The badge shows Armed / Flying · height / Crashed.
 - [ ] Swap two motor wires (e.g. M1 and M3): the controller box shows ✗; on take-off it flips and crashes within ~2 s. R resets.
 - [ ] Remove the receiver's SIG wire: the check flags it; the drone won't arm ("No radio signal").
+
+### Everyday Arduino lessons (new)
+- [ ] **Blink without delay()**: red blinks every 1 s, green every 0.3 s, at the same time.
+- [ ] **Button that toggles**: click → LED stays on, click → off; serial says "LED on/off".
+- [ ] **Binary counter**: each click counts up on 3 LEDs (green 1, yellow 2, red 4), 0–7 then back to 0.
+- [ ] **Pedestrian crossing**: green until the button; then yellow 2 s, red 5 s ("you can cross"), green again.
+- [ ] **Dim an LED with a knob**: turning the knob dims the LED; serial shows knob and brightness.
+- [ ] **Smooth a jumpy reading**: move the Hand fast over the light sensor; "raw" jumps, "smooth" and the LED follow gently.
+- [ ] Emery, while an LED is on a PWM pin: "dimmed … on N % of the time" (not "HIGH").
