@@ -279,7 +279,7 @@ export class Bench {
       return { sig: "", group: servo.group, servo };
     }
     if (p.type === "block") return { sig: "", group: makeBlock() };
-    if (p.type === "dht") return { sig: "", group: makeDht() };
+    if (p.type === "dht") return { sig: "", group: makeDht(p.kind === "dht11") };
     if (p.type === "driver") return { sig: "", group: makeDriver() };
     if (p.type === "esc") return { sig: "", group: makeEsc() };
     if (p.type === "fc") return { sig: "", group: makeFc() };
@@ -309,7 +309,7 @@ export class Bench {
       return { sig: "", group: rgb.group, rgb };
     }
     if (p.type === "buzzer") {
-      const buzzer = makeBuzzer();
+      const buzzer = makeBuzzer(p.kind === "piezo");
       return { sig: "", group: buzzer.group, buzzer };
     }
     if (p.type === "pot") {

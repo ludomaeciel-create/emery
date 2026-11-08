@@ -43,6 +43,10 @@ import smooth_lightHex from "./projects/smooth_light.hex?raw";
 import smooth_lightIno from "./projects/smooth_light.ino?raw";
 import crossingHex from "./projects/crossing.hex?raw";
 import crossingIno from "./projects/crossing.ino?raw";
+import melodyHex from "./projects/melody.hex?raw";
+import melodyIno from "./projects/melody.ino?raw";
+import serialCmdHex from "./projects/serial_commands.hex?raw";
+import serialCmdIno from "./projects/serial_commands.ino?raw";
 import knob_dimmerHex from "./projects/knob_dimmer.hex?raw";
 import knob_dimmerIno from "./projects/knob_dimmer.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
@@ -81,6 +85,8 @@ export const PROGRAMS: Record<string, Program> = {
   smooth_light: { id: "smooth_light", file: "smooth_light.ino", hex: smooth_lightHex, ino: smooth_lightIno, pins: [9] },
   crossing: { id: "crossing", file: "crossing.ino", hex: crossingHex, ino: crossingIno, pins: [2, 11, 12, 13] },
   knob_dimmer: { id: "knob_dimmer", file: "knob_dimmer.ino", hex: knob_dimmerHex, ino: knob_dimmerIno, pins: [9] },
+  melody: { id: "melody", file: "melody.ino", hex: melodyHex, ino: melodyIno, pins: [8] },
+  serial_commands: { id: "serial_commands", file: "serial_commands.ino", hex: serialCmdHex, ino: serialCmdIno, pins: [9] },
   motor_stand: { id: "motor_stand", file: "motor_stand.ino", hex: standHex, ino: standIno, pins: [9] },
 };
 
@@ -767,6 +773,46 @@ READY.push(
   for (const p of smooth.circuit.parts) if (p.type === "ldr") p.value = 0.35;
   READY.push(smooth);
 }
+
+// Melody: a passive buzzer in e20/e23, + leg on pin 8, − leg to GND.
+READY.push({
+  id: "melody",
+  level: "beginner",
+  program: "melody",
+  steps: [
+    { add: ["uno", "bb", "gnd"], focus: "uno" },
+    { add: ["bz", "wb", "wbn"], focus: "bz" },
+  ],
+  circuit: {
+    program: "melody",
+    parts: [UNO, BB, { id: "bz", type: "buzzer", kind: "piezo", x: hole("e20").x + 3.81, z: hole("e20").z, rot: 0 }],
+    links: [
+      wire("gnd", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("wb", ["uno", "D8"], ["bb", "a20"], "#F08A24"),
+      wire("wbn", ["bb", "a23"], ["bb", "tn23"], "#2B2F35"),
+    ],
+  },
+});
+
+// Serial commands: an LED on pin 9 that obeys what you type.
+READY.push({
+  id: "serial_commands",
+  level: "beginner",
+  program: "serial_commands",
+  steps: [
+    { add: ["uno", "bb", "gt"], focus: "uno" },
+    { add: ["led1", "w9", "r1"], focus: "led1" },
+  ],
+  circuit: {
+    program: "serial_commands",
+    parts: [UNO, BB, led("led1", "e20", "#22D36F")],
+    links: [
+      wire("gt", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("w9", ["uno", "D9"], ["bb", "c20"], "#F08A24"),
+      res("r1", "a21", "tn21"),
+    ],
+  },
+});
 
 /** The program a circuit runs: a ready one, or the student's own build. */
 export function programOf(c: Circuit): Program {

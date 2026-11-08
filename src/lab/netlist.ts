@@ -72,6 +72,8 @@ export interface Solved {
   activeSensors: Set<string>;
   /** Active buzzers that are sounding. */
   buzzers: Set<string>;
+  /** Passive buzzers (piezo) and the Uno pin that drives them (its other leg on GND), or null. */
+  piezos: Map<string, number | null>;
   /** Current through each DC motor, mA. */
   motors: Map<string, number>;
   /** Volts across each motor, + to − (negative: it turns backwards). */
@@ -393,6 +395,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   // A potentiometer is two resistors that share the wiper: 10 kΩ split by the knob.
   // An active buzzer is a load of about 160 Ω (≈ 30 mA at 5 V) that beeps above ~2.5 V.
   const buzzerParts: { id: string; p: string; n: string }[] = [];
+  // A passive buzzer makes no sound by itself: it plays the note the pin sends (tone()).
+  const piezoParts: { id: string; p: string; n: string }[] = [];
   for (const p of c.parts) {
     if (p.type === "pot") {
       const e1 = legNode(p.id, "1"), w = legNode(p.id, "W"), e2 = legNode(p.id, "2");
@@ -409,7 +413,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         continue;
       }
       res.push({ a: net(bp), b: net(bn), ohms: 160, id: p.id });
-      buzzerParts.push({ id: p.id, p: net(bp), n: net(bn) });
+      (p.kind === "piezo" ? piezoParts : buzzerParts).push({ id: p.id, p: net(bp), n: net(bn) });
     }
   }
   const bjts: Bjt[] = [];
@@ -462,6 +466,16 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const volts = (ref: PinRef): number | null => (live ? live.v(netOf(ref)) : null);
   const buzzers = new Set<string>();
   if (live) for (const b of buzzerParts) if (live.v(b.p) - live.v(b.n) > 2.5) buzzers.add(b.id);
+  const piezos = new Map<string, number | null>();
+  for (const b of piezoParts) {
+    let pin: number | null = null;
+    if (uno && gnd)
+      for (let i = 0; i < 20 && pin === null; i++) {
+        const pn = net(`${uno.id}:${i < 14 ? `D${i}` : `A${i - 14}`}`);
+        if ((pn === b.p && b.n === gnd) || (pn === b.n && b.p === gnd)) pin = i;
+      }
+    piezos.set(b.id, pin);
+  }
   const currentOf = (id: string): number | null => {
     const led = leds.get(id);
     if (led) return led.mA;
@@ -615,7 +629,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

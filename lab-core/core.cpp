@@ -131,12 +131,118 @@ long random(long max) { seed = seed * 1103515245UL + 12345UL; return max > 0 ? (
 long random(long lo, long hi) { return lo + random(hi - lo); }
 void randomSeed(unsigned long newSeed) { if (newSeed) seed = newSeed; }
 
+// ─── tone(): timer 2 in CTC mode toggles the pin, like the Uno's core ─────────
+static volatile uint8_t *tonePort;
+static volatile uint8_t toneMask;
+static volatile long toneToggles;
+static uint8_t tonePin = 255;
+
+ISR(TIMER2_COMPA_vect) {
+  if (toneToggles != 0) {
+    *tonePort ^= toneMask;
+    if (toneToggles > 0) toneToggles--;
+  } else {
+    TIMSK2 = 0;
+    *tonePort &= ~toneMask;
+    tonePin = 255;
+  }
+}
+
+void tone(uint8_t pin, unsigned int freq, unsigned long duration) {
+  if (pin > 19) return;
+  if (freq == 0) { noTone(pin); return; }
+  if (tonePin < 20 && tonePin != pin) noTone(tonePin);
+  pinMode(pin, OUTPUT);
+  pwmOff(pin);
+  static const uint16_t pres[7] = {1, 8, 32, 64, 128, 256, 1024};
+  uint8_t cs = 0;
+  unsigned long ocr = 0;
+  for (; cs < 7; cs++) {
+    ocr = 16000000UL / 2UL / pres[cs] / freq - 1;
+    if (ocr < 256) break;
+  }
+  if (cs == 7) { cs = 6; ocr = 255; }
+  uint8_t s = SREG; cli();
+  toneToggles = duration ? (long)(2UL * freq * duration / 1000UL) : -1;
+  tonePort = port(pin);
+  toneMask = bit(pin);
+  tonePin = pin;
+  TCCR2A = 1 << WGM21;
+  TCCR2B = cs + 1;
+  OCR2A = ocr;
+  TCNT2 = 0;
+  TIMSK2 = 1 << OCIE2A;
+  SREG = s;
+}
+
+void noTone(uint8_t pin) {
+  (void)pin;
+  TIMSK2 = 0;
+  TCCR2A = 0;
+  TCCR2B = 0;
+  if (tonePin < 20) *port(tonePin) &= ~bit(tonePin);
+  tonePin = 255;
+}
+
+// ─── Serial: what is typed in the serial monitor arrives here, byte by byte ──
+static volatile uint8_t rxBuf[64];
+static volatile uint8_t rxHead = 0, rxTail = 0;
+
+ISR(USART_RX_vect) {
+  uint8_t c = UDR0;
+  uint8_t next = (rxHead + 1) & 63;
+  if (next != rxTail) { rxBuf[rxHead] = c; rxHead = next; }
+}
+
+int SerialPort::available() { return (rxHead - rxTail) & 63; }
+int SerialPort::peek() { return rxHead == rxTail ? -1 : rxBuf[rxTail]; }
+int SerialPort::read() {
+  if (rxHead == rxTail) return -1;
+  uint8_t c = rxBuf[rxTail];
+  rxTail = (rxTail + 1) & 63;
+  return c;
+}
+
+// Wait up to `timeout` ms for the next byte.
+static int timedRead(unsigned long timeout) {
+  unsigned long start = millis();
+  while (millis() - start < timeout) { int c = Serial.read(); if (c >= 0) return c; }
+  return -1;
+}
+static int timedPeek(unsigned long timeout) {
+  unsigned long start = millis();
+  while (millis() - start < timeout) { int c = Serial.peek(); if (c >= 0) return c; }
+  return -1;
+}
+
+long SerialPort::parseInt() {
+  int c;
+  // Skip whatever is not a digit or a minus sign.
+  while ((c = timedPeek(timeout)) >= 0 && c != '-' && (c < '0' || c > '9')) read();
+  if (c < 0) return 0;
+  bool neg = false;
+  long n = 0;
+  if (c == '-') { neg = true; read(); }
+  while ((c = timedPeek(timeout)) >= '0' && c <= '9') { n = n * 10 + (c - '0'); read(); }
+  return neg ? -n : n;
+}
+
+size_t SerialPort::readBytesUntil(char end, char *buf, size_t len) {
+  size_t n = 0;
+  while (n < len) {
+    int c = timedRead(timeout);
+    if (c < 0 || c == end) break;
+    buf[n++] = (char)c;
+  }
+  return n;
+}
+
 SerialPort Serial;
 void SerialPort::begin(unsigned long baud) {
   uint16_t ubrr = (uint16_t)(16000000UL / 8UL / baud - 1);
   UCSR0A = 1 << U2X0;
   UBRR0H = ubrr >> 8; UBRR0L = ubrr & 0xff;
-  UCSR0B = (1 << TXEN0) | (1 << RXEN0);
+  UCSR0B = (1 << TXEN0) | (1 << RXEN0) | (1 << RXCIE0);
   UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);
 }
 void SerialPort::write(char c) { while (!(UCSR0A & (1 << UDRE0))) {} UDR0 = c; }

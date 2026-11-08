@@ -484,12 +484,13 @@ function silk(g: THREE.Group, text: string, w: number, y: number, z: number, col
 }
 
 /** DHT22 (AM2302) on a small board: the white body with its slotted grille. */
-export function makeDht(): THREE.Group {
+/** `dht11`: the cheaper blue DHT11 found in most kits (whole degrees, 0–50 °C). */
+export function makeDht(dht11 = false): THREE.Group {
   const g = new THREE.Group();
   headerPins(g, [-2.54, 0, 2.54]);
-  box(g, 16, 1.6, 22, std("#1D5FA8", { roughness: 0.5 }), 0, 6.5, 9, 0.4);
+  box(g, 16, 1.6, 22, std(dht11 ? "#202326" : "#1D5FA8", { roughness: 0.5 }), 0, 6.5, 9, 0.4);
   silk(g, "+  OUT  −", 11, 7.32, 1.8);
-  const white = std("#F1F1EC", { roughness: 0.55 });
+  const white = std(dht11 ? "#2F86D8" : "#F1F1EC", { roughness: 0.55 });
   box(g, 15, 7.6, 18, white, 0, 7.3 + 3.8, 11.5, 0.8);
   // The grille: dark slots across the top.
   const slot = std("#3A3D42", { roughness: 0.9 });
@@ -1304,12 +1305,14 @@ export interface Buzzer {
   setOn(on: boolean): void;
 }
 
-export function makeBuzzer(): Buzzer {
+/** `piezo`: the passive kind (no oscillator inside — the code makes the note), with its green board showing underneath. */
+export function makeBuzzer(piezo = false): Buzzer {
   const g = new THREE.Group();
   const leg = std("#B8BEC4", { metalness: 0.9, roughness: 0.3 });
   for (const x of [-3.81, 3.81]) cyl(g, 0.3, 4, leg, x, 2, 0, 8);
   const shell = std("#151618", { roughness: 0.55 });
-  const body = cyl(g, 6, 8.5, shell, 0, 4 + 4.25, 0, 40);
+  if (piezo) cyl(g, 5.6, 1.2, std("#1F7A3A", { roughness: 0.6 }), 0, 4.6, 0, 40);
+  const body = cyl(g, 6, 8.5, shell, 0, 4 + 4.25 + (piezo ? 0.6 : 0), 0, 40);
   body.castShadow = true;
   const ring = new THREE.Mesh(new THREE.TorusGeometry(5.9, 0.25, 8, 40), std("#26282B", { roughness: 0.4 }));
   ring.rotation.x = Math.PI / 2;

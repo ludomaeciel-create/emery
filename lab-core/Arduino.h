@@ -54,10 +54,26 @@ long map(long x, long inMin, long inMax, long outMin, long outMax);
 long random(long max);
 long random(long min, long max);
 void randomSeed(unsigned long newSeed);
+// A square wave of `freq` Hz on `pin` (a passive buzzer), for `duration` ms or until noTone().
+// Like the Uno it uses timer 2, so PWM on pins 3 and 11 stops while a tone plays.
+void tone(uint8_t pin, unsigned int freq, unsigned long duration = 0);
+void noTone(uint8_t pin);
 
 class SerialPort {
 public:
   void begin(unsigned long baud);
+  /** Bytes typed in the serial monitor and not read yet (up to 64 are kept). */
+  int available();
+  /** The next byte typed, or -1 if there is none. */
+  int read();
+  int peek();
+  /** Reads a whole number from what was typed (waits up to 1 s for it), 0 if none. */
+  long parseInt();
+  /** Reads into `buf` until `end` or `len` bytes (waits up to 1 s); returns the count. */
+  size_t readBytesUntil(char end, char *buf, size_t len);
+  void setTimeout(unsigned long ms) { timeout = ms; }
+  unsigned long timeout = 1000;
+  operator bool() { return true; }
   void write(char c);
   void print(const char *s);
   void print(long n);

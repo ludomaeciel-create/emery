@@ -2,7 +2,7 @@
 // the project's compiled program. Nothing here is faked: the LEDs follow the
 // chip's real pin registers and the serial monitor shows what the code prints.
 
-import { AVRADC, AVRIOPort, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, twiConfig, usart0Config } from "avr8js";
+import { AVRADC, AVRIOPort, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, adcConfig, avrInstruction, portBConfig, portCConfig, portDConfig, timer0Config, timer1Config, timer2Config, twiConfig, usart0Config } from "avr8js";
 
 const CLOCK = 16_000_000;
 
@@ -60,6 +60,32 @@ export class Uno {
   duty(pin: number): number | null {
     if (!this.isPulsing(pin) || !this.period[pin]) return null;
     return Math.max(0, Math.min(1, this.pulse[pin] / 1e6 / this.period[pin]));
+  }
+
+  /** The frequency of the square wave on `pin` (tone(), PWM), Hz, or 0. */
+  freq(pin: number) {
+    return this.isPulsing(pin) && this.period[pin] > 0 ? 1 / this.period[pin] : 0;
+  }
+
+  private usart: AVRUSART | null = null;
+  private rxQueue: number[] = [];
+  private rxSending = false;
+
+  /** Type `text` into the serial monitor: it reaches the chip one byte at a time, as at 9600 baud. */
+  send(text: string) {
+    for (const ch of text) this.rxQueue.push(ch.charCodeAt(0) & 0xff);
+    if (this.rxSending) return;
+    this.rxSending = true;
+    const next = () => {
+      const b = this.rxQueue.shift();
+      if (b === undefined || !this.usart) {
+        this.rxSending = false;
+        return;
+      }
+      this.usart.writeByte(b, true);
+      this.cpu.addClockEvent(next, Math.round(CLOCK / 960));
+    };
+    this.cpu.addClockEvent(next, 1000);
   }
 
   /** Is the code sending short pulses on this pin (a servo signal)? */
@@ -149,6 +175,9 @@ export class Uno {
     this.cpu = new CPU(this.program);
     new AVRTimer(this.cpu, timer0Config);
     new AVRTimer(this.cpu, timer1Config);
+    new AVRTimer(this.cpu, timer2Config);
+    this.rxQueue = [];
+    this.rxSending = false;
     this.rise.fill(0);
     this.pulse.fill(0);
     this.pulseAt.fill(-1);
@@ -181,6 +210,7 @@ export class Uno {
       readByte: () => twi.completeRead(slave ? slave.read() & 0xff : 0xff),
     };
     const usart = new AVRUSART(this.cpu, usart0Config, CLOCK);
+    this.usart = usart;
     usart.onByteTransmit = (b) => {
       if (b === 10) {
         this.onSerial(this.lineBuf.replace(/\r$/, ""));

@@ -400,7 +400,8 @@ function resolve() {
   }
   for (const p of circuit.parts) if (p.type === "ldr" || p.type === "pir" || p.type === "mic") bench.setSensor(p.id, solved.activeSensors.has(p.id));
   for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, solved.leds.get(p.id)?.level ?? 0);
-  for (const p of circuit.parts) if (p.type === "buzzer") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
+  for (const p of circuit.parts) if (p.type === "buzzer" && p.kind !== "piezo") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
+  updatePiezos();
   for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
   buzzSound(solved.buzzers.size > 0);
   findServoPins();
@@ -440,6 +441,54 @@ function buzzSound(on: boolean) {
   } catch {
     buzzOsc = null;
   }
+}
+
+// A passive buzzer plays whatever square wave its pin sends (tone()): the
+// frequency is measured on the chip's pin, so a wrong note in the code sounds wrong.
+const NOTE_NAMES = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+function noteName(hz: number) {
+  const m = Math.round(69 + 12 * Math.log2(hz / 440));
+  return `${NOTE_NAMES[((m % 12) + 12) % 12]}${Math.floor(m / 12) - 1}`;
+}
+let toneOsc: OscillatorNode | null = null;
+let toneGain: GainNode | null = null;
+let toneNow = 0;
+function toneSound(hz: number) {
+  if (Math.abs(hz - toneNow) < 0.5) return;
+  toneNow = hz;
+  try {
+    if (!toneOsc) {
+      if (!hz) return;
+      buzzCtx ??= new AudioContext();
+      toneGain = buzzCtx.createGain();
+      toneGain.gain.value = 0;
+      toneOsc = buzzCtx.createOscillator();
+      toneOsc.type = "square";
+      toneOsc.connect(toneGain).connect(buzzCtx.destination);
+      toneOsc.start();
+    }
+    const t = buzzCtx!.currentTime;
+    if (hz) toneOsc.frequency.setValueAtTime(hz, t);
+    toneGain!.gain.setTargetAtTime(hz ? 0.03 : 0, t, 0.004);
+  } catch {
+    toneOsc = null;
+  }
+}
+function updatePiezos() {
+  let hz = 0;
+  for (const p of circuit.parts) {
+    if (p.type !== "buzzer" || p.kind !== "piezo") continue;
+    const pin = solved?.piezos.get(p.id);
+    const f = running && pin != null ? chip.freq(pin) : 0;
+    const audible = f >= 20 && f <= 20_000;
+    bench.setBuzzer(p.id, audible);
+    if (audible && !hz) hz = f;
+    if (selected === p.id) {
+      const el = document.getElementById("piezo-note");
+      if (el) el.textContent = audible ? `${Math.round(f)} Hz · ${noteName(f)}` : lt("lab.piezo.quiet");
+    }
+  }
+  toneSound(hz);
 }
 
 // PWM pins don't report every switch (hundreds a second); re-solve when the
@@ -575,7 +624,7 @@ function label(id: string): string {
   const p = partOf(id);
   if (p?.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
   if (p?.type === "battery") return lt("lab.part.battery", { v: p.volts ?? 9 });
-  if (p) return lt(`lab.part.${p.type}` as LabKey);
+  if (p) return lt(`lab.part.${p.kind ?? p.type}` as LabKey);
   const l = linkOf(id);
   if (l) return l.type === "resistor" ? `${lt("lab.part.resistor")} ${ohms(l.ohms ?? 220)}` : lt("lab.part.wire");
   return id;
@@ -755,7 +804,7 @@ function itemName(it: CatalogItem): string {
   if (it.type === "led" && it.color && LED_NAMES[it.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[it.color]) });
   if (it.type === "resistor") return `${lt("lab.part.resistor")} ${ohms(it.ohms ?? 220)}`;
   if (it.type === "battery") return lt("lab.part.battery", { v: it.volts ?? 9 });
-  return lt(`lab.part.${it.type}` as LabKey);
+  return lt(`lab.part.${it.kind ?? it.type}` as LabKey);
 }
 
 function recentIds(): string[] {
@@ -849,7 +898,7 @@ function startFromCard(it: CatalogItem, e: PointerEvent) {
     return;
   }
   const t = it.type as PlacedType;
-  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : t === "sonar" ? 100 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined };
+  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : t === "sonar" ? 100 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined, kind: it.kind };
   setMode({ kind: "place", ghost });
   cardDrag = { x: e.clientX, y: e.clientY };
 }
@@ -2320,7 +2369,7 @@ function renderMission() {
   const key = (k: "s" | "h", n: number) => lt(`lab.p.${r.id}.${k}${n}` as LabKey);
   const hasButton = circuit.parts.some((p) => p.type === "button");
   // While a sensor project runs, say what to do with it (its last tip), not just "watch".
-  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot", "f450"].includes(p.type));
+  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot", "f450"].includes(p.type)) || r.id === "melody" || r.id === "serial_commands";
   const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : hasSensor ? key("h", total) : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "f450") ? key("h", total) : circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
   const bars = h("div", { class: "lab-bars" });
   for (let i = 1; i <= total; i++) bars.append(h("i", { class: i <= step ? "on" : "" }));
@@ -2398,7 +2447,7 @@ function partBox(): HTMLElement {
       p.type === "led" ? h("i", { class: `lab-led-dot${led?.level ? " lit" : ""}`, style: `--c:${p.color}` }) : null,
       h("b", { text: label(p.id) }),
       led ? h("span", { class: `lab-state${led.level ? " on" : ""}`, text: led.level > 1.6 ? lt("lab.tooBright") : led.level > 0 ? lt("lab.on") : lt("lab.off") }) : null));
-    box.append(h("p", { class: "lab-about", text: lt(`lab.about.${p.type}` as LabKey) }));
+    box.append(h("p", { class: "lab-about", text: lt(`lab.about.${p.kind ?? p.type}` as LabKey) }));
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
@@ -2444,6 +2493,7 @@ function partBox(): HTMLElement {
     }
     if (p.type === "npn") stat(lt("lab.collector"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
+    if (p.type === "buzzer" && p.kind === "piezo") stats.append(h("div", {}, h("span", { text: lt("lab.piezo.note") }), h("b", { id: "piezo-note", text: lt("lab.piezo.quiet") })));
     if (stats.childElementCount) box.append(stats);
     if (p.type === "sonar") {
       const d = Math.round(p.value ?? 100);
@@ -2588,7 +2638,7 @@ function emeryDefault(): string {
 function describe(): string {
   const parts = circuit.parts.map((p) => {
     const ins = insertion(circuit, p);
-    return `${p.id}: ${p.type}${p.color ? " " + p.color : ""}${ins ? " in holes " + Object.entries(ins).map(([leg, r]) => `${leg}=${r.pin}`).join(",") : pluggable(p.type) ? " (not plugged in)" : ""}`;
+    return `${p.id}: ${p.type}${p.kind ? " (" + p.kind + ")" : ""}${p.color ? " " + p.color : ""}${ins ? " in holes " + Object.entries(ins).map(([leg, r]) => `${leg}=${r.pin}`).join(",") : pluggable(p.type) ? " (not plugged in)" : ""}`;
   });
   const links = circuit.links.map((l) => `${l.id}: ${l.type}${l.type === "resistor" ? " " + ohms(l.ohms ?? 220) : ""} from ${l.a.part}.${l.a.pin} to ${l.b.part}.${l.b.pin}`);
   const leds = [...(solved?.leds.values() ?? [])].map((l) => `${l.id}: ${l.level > 0 ? `on, ${l.mA} mA` : "off"}${l.problem ? ` (${l.problem})` : ""}`);
@@ -2682,7 +2732,8 @@ function renderCode() {
       h("div", { class: "lab-pane-head" }, h("b", { text: lt("lab.timeline") }), h("span", { class: "lab-muted", text: lt("lab.timeline.sub") }), h("span", { class: "lab-grow" }), scopePicker()),
       h("canvas", { id: "timeline", class: "lab-timeline" }),
       h("div", { class: "lab-pane-head" }, h("b", { text: lt("lab.serial") })),
-      h("div", { id: "serial", class: "lab-serial" })),
+      h("div", { id: "serial", class: "lab-serial" }),
+      serialInput()),
   );
   renderSerial();
   drawTimeline();
@@ -2889,6 +2940,27 @@ function scopePicker() {
   });
   wrap.append(add);
   return wrap;
+}
+
+// Type to the board, like the Arduino serial monitor's box ("Newline" ending).
+function serialInput() {
+  const box = h("input", { class: "lab-serial-in", id: "serial-in", placeholder: lt("lab.serial.type"), spellcheck: "false", autocomplete: "off" }) as HTMLInputElement;
+  const send = () => {
+    if (!running) {
+      toast(lt("lab.serial.notRunning"));
+      return;
+    }
+    const text = box.value;
+    chip.send(text + "\n");
+    ui.serial.push(`→ ${text}`);
+    renderSerial();
+    box.value = "";
+  };
+  box.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") send();
+  });
+  return h("div", { class: "lab-serial-row" }, box, h("button", { class: "lab-chip", text: lt("lab.serial.send"), onclick: send }));
 }
 
 function renderSerial() {
@@ -3306,6 +3378,8 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   battery12: { search: "8 x AA battery holder 12V", each: 4, note: "lab.real.note.battery12" },
   rgb: { search: "RGB LED 5mm common cathode", each: 0.15, pack: 10, packPrice: 1.5, note: "lab.real.note.rgb" },
   buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
+  piezo: { search: "5V passive buzzer", each: 0.5, note: "lab.real.note.piezo" },
+  dht11: { search: "DHT11 temperature humidity sensor module", each: 1.5, note: "lab.real.note.dht11" },
   pot: { search: "10k potentiometer breadboard", each: 0.6 },
   motor: { search: "130 DC motor 3-6V with fan propeller", each: 1, note: "lab.real.note.motor" },
   gear: { search: "2WD robot car chassis kit TT motor wheels", each: 4, note: "lab.real.note.gear" },
@@ -3402,10 +3476,10 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
     r.qty++;
     rows.set(key, r);
   };
-  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}` : p.type === "battery" ? `battery${p.volts ?? 9}` : p.type, label(p.id));
+  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}` : p.type === "battery" ? `battery${p.volts ?? 9}` : (p.kind ?? p.type), label(p.id));
   for (const l of circuit.links) add(l.type === "resistor" ? `resistor${l.ohms ?? 220}` : "wire", l.type === "resistor" ? `${lt("lab.part.resistor")} ${l.ohms ?? 220} Ω` : lt("lab.part.wire"));
   if (circuit.parts.some((p) => p.type === "uno")) add("usb", lt("lab.real.usb"));
-  const shopOf = (key: string) => SHOP[key.replace(/#.*$/, "").replace(/\d+$/, "")] ?? SHOP[key];
+  const shopOf = (key: string) => SHOP[key] ?? SHOP[key.replace(/#.*$/, "").replace(/\d+$/, "")];
 
   const body = h("div", { class: "lab-real-body" });
   const tabs = h("div", { class: "lab-pcb-tabs" });
@@ -3535,10 +3609,11 @@ async function start() {
     if (!solved || lowUs < 800) return;
     for (const d of solved.dhts) {
       const p = partOf(d.id);
-      if (d.pin === pin && p) chip.wave(pin, 30, dhtAnswer(airTemp(p), Math.min(100, (p.humid ?? 55) + (world.heat?.(p.id) ? 12 : 0))));
+      if (d.pin === pin && p) chip.wave(pin, 30, dhtAnswer(airTemp(p), Math.min(100, (p.humid ?? 55) + (world.heat?.(p.id) ? 12 : 0)), p.kind === "dht11"));
     }
   };
   chip.onTick = () => {
+    updatePiezos();
     if (room?.isOpen) {
       room.advance(running ? chip.time - roomClock : 0);
       roomClock = chip.time;
@@ -3595,6 +3670,9 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     meter: () => ({ ...ui.meter, nextProbe }),
     chipInfo: (pin: number) => ({ t: chip.time, duty: chip.duty(pin), mode: chip.mode(pin), pulsing: chip.isPulsing(pin), us: chip.pulseUs(pin) }),
     runFor: (sec: number) => chip.runUntil(chip.time + sec),
+    freq: (pin: number) => chip.freq(pin),
+    send: (text: string) => chip.send(text),
+    updatePiezos: () => { updatePiezos(); return document.getElementById("piezo-note")?.textContent ?? null; },
     radar: () => [...radar.pts].map(([a, p]) => [a, p.cm]),
     serial: () => [...ui.serial],
     room: () => { if (!room?.isOpen) toggleRoom(); return room!.state(); },

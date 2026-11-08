@@ -49,7 +49,7 @@ function model(it: CatalogItem): THREE.Object3D {
       p.setValue(0.3);
       return p.group;
     }
-    case "buzzer": return makeBuzzer().group;
+    case "buzzer": return makeBuzzer(it.kind === "piezo").group;
     case "rgb": return makeRgb().group;
     case "tmp": return makeTmp();
     case "servo": return makeServo().group;
@@ -63,7 +63,7 @@ function model(it: CatalogItem): THREE.Object3D {
       return g;
     }
     case "block": return makeBlock();
-    case "dht": return makeDht();
+    case "dht": return makeDht(it.kind === "dht11");
     case "driver": return makeDriver();
     case "esc": return makeEsc();
     case "f450": return makeF450().group;

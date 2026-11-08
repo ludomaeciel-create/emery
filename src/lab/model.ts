@@ -104,6 +104,8 @@ export interface Placed {
   humid?: number;
   /** Height above the mat, mm, for a part that sits on top of another (a flight controller on a frame). */
   y?: number;
+  /** Which variant of the part (same pins, different behaviour): "piezo" (a passive buzzer), "dht11". */
+  kind?: string;
 }
 
 export interface PinRef {

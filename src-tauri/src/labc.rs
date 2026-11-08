@@ -25,6 +25,7 @@ const AVR_GCC_SIZE: u64 = 52_519_412;
 /// The lab's Arduino core, compiled with every sketch.
 const CORE: &[(&str, &str)] = &[
     ("Arduino.h", include_str!("../../lab-core/Arduino.h")),
+    ("pitches.h", include_str!("../../lab-core/pitches.h")),
     ("core.cpp", include_str!("../../lab-core/core.cpp")),
     ("Servo.h", include_str!("../../lab-core/Servo.h")),
     ("servo.cpp", include_str!("../../lab-core/servo.cpp")),

@@ -15,6 +15,8 @@ export interface CatalogItem {
   color?: string;
   ohms?: number;
   volts?: number;
+  /** A variant of the part type (see Placed.kind). */
+  kind?: string;
   /** Typical online price, US dollars. */
   price: number;
   /** Extra words to search by (any language). */
@@ -45,6 +47,7 @@ export const CATALOG: CatalogItem[] = [
   { id: "sonar", cat: "sensors", type: "sonar", price: 1.5, tags: "ultrasonic distance sensor hc-sr04 sonar distance umbali echo" },
   { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
   { id: "dht", cat: "sensors", type: "dht", price: 3, tags: "dht22 am2302 temperature humidity humidité unyevu joto weather météo hali ya hewa sensor" },
+  { id: "dht11", cat: "sensors", type: "dht", kind: "dht11", price: 1.5, tags: "dht11 blue bleu temperature humidity humidité unyevu joto weather météo sensor kit" },
   { id: "bmp", cat: "sensors", type: "bmp", price: 1.5, tags: "bmp280 pressure pression shinikizo barometer altitude weather météo i2c sensor" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
   { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
@@ -65,6 +68,7 @@ export const CATALOG: CatalogItem[] = [
   res(4700),
   res(10000, "pull-up pullup"),
   { id: "buzzer", cat: "sound", type: "buzzer", price: 0.5, tags: "active buzzer beeper buzzer sonnerie kengele sound son alarm" },
+  { id: "piezo", cat: "sound", type: "buzzer", kind: "piezo", price: 0.5, tags: "passive buzzer piezo speaker tone melody music musique mélodie haut-parleur muziki wimbo note" },
   { id: "block", cat: "objects", type: "block", price: 0, tags: "box obstacle object cardboard target boîte carton objet sanduku kitu" },
   { id: "wire", cat: "wires", type: "wire", price: 0.05, tags: "jumper wire fil câble waya dupont male" },
 ];

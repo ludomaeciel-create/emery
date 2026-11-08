@@ -416,3 +416,11 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] **Dim an LED with a knob**: turning the knob dims the LED; serial shows knob and brightness.
 - [ ] **Smooth a jumpy reading**: move the Hand fast over the light sensor; "raw" jumps, "smooth" and the LED follow gently.
 - [ ] Emery, while an LED is on a PWM pin: "dimmed … on N % of the time" (not "HIGH").
+
+### Kit parts and lessons: melody, serial commands, DHT11 (new)
+- [ ] Parts → Sound: **Passive buzzer** (green board underneath) next to the active **Buzzer**. Sensors: **DHT11** (blue).
+- [ ] Projects → **Play a melody** → Open, Run: you hear Twinkle Twinkle; click the buzzer, "Playing" shows the Hz and note (C4, G4, A4…). Serial lists each note.
+- [ ] Put the passive buzzer on a pin that is only HIGH (e.g. Blink): it stays silent (a passive one needs tone()).
+- [ ] Projects → **Talk to the board** → Open, Run, open the code panel: type 1 then Enter (LED on), - (dimmer), 0 (off), b (blinks 3 times), x ("Unknown command"). Typing while stopped says "Press Run first".
+- [ ] Your own code with `#include "pitches.h"` and `tone(8, NOTE_A4)` compiles and plays an A (440 Hz).
+- [ ] A DHT11 with `DHT dht(pin, DHT11);` reads whole numbers; with DHT22 in the code the numbers are wrong (like the real thing).

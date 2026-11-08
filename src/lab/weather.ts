@@ -8,10 +8,18 @@
 import type { I2cSlave } from "./sim";
 
 /** The DHT22's answer for a temperature (°C) and humidity (%), as [HIGH?, µs] steps. */
-export function dhtAnswer(tempC: number, humidity: number): [boolean, number][] {
-  const h = Math.round(Math.max(0, Math.min(100, humidity)) * 10);
-  const t = Math.round(Math.abs(Math.max(-40, Math.min(80, tempC))) * 10) | (tempC < 0 ? 0x8000 : 0);
-  const bytes = [h >> 8, h & 0xff, t >> 8, t & 0xff];
+/** A DHT11 sends whole-% humidity and °C with one decimal, 0–50 °C and 20–90 % only. */
+export function dhtAnswer(tempC: number, humidity: number, dht11 = false): [boolean, number][] {
+  let bytes: number[];
+  if (dht11) {
+    const t = Math.max(0, Math.min(50, tempC));
+    const h = Math.round(Math.max(20, Math.min(90, humidity)));
+    bytes = [h, 0, Math.floor(t), Math.round((t - Math.floor(t)) * 10) % 10];
+  } else {
+    const h = Math.round(Math.max(0, Math.min(100, humidity)) * 10);
+    const t = Math.round(Math.abs(Math.max(-40, Math.min(80, tempC))) * 10) | (tempC < 0 ? 0x8000 : 0);
+    bytes = [h >> 8, h & 0xff, t >> 8, t & 0xff];
+  }
   bytes.push((bytes[0] + bytes[1] + bytes[2] + bytes[3]) & 0xff);
   const steps: [boolean, number][] = [[false, 80], [true, 80]];
   for (const b of bytes)
