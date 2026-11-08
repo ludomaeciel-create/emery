@@ -28,6 +28,7 @@ import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
+import { TestRoom } from "./room";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -172,6 +173,8 @@ function sonarCm(id: string): number {
     const mm = beamHit(b.x, b.z, b.dx, b.dz);
     return Math.max(2, Math.min(400, mm / 10)); // nothing in range: the longest echo
   }
+  // In the test room the sensor rides on the car's nose.
+  if (room?.isOpen) return Math.max(2, Math.min(400, room.sonarMm() / 10));
   const front = turn(new THREE.Vector3(0, 0, 1), p.rot), eye = turn(new THREE.Vector3(0, 0, 12), p.rot);
   const base = Math.max(2, Math.min(400, p.value ?? 100, beamHit(p.x + eye.x, p.z + eye.z, front.x, front.z) / 10));
   if (mode.kind !== "hand" || !hand.over) return base;
@@ -404,6 +407,9 @@ function resolve() {
   screenShown = -1;
   updateScreens();
   for (const p of circuit.parts) if (p.type === "motor") bench.setMotor(p.id, Math.max(0, ((solved.motors.get(p.id) ?? 0) - 40) / 12));
+  // A TT gear motor: about 3.3 turns a second at 6 V, either way round.
+  for (const p of circuit.parts) if (p.type === "gear") { const v = solved.motorVolts.get(p.id) ?? 0; bench.setMotor(p.id, Math.abs(v) < 1 ? 0 : (v / 6) * 3.3); }
+  updateRoomWheels();
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
@@ -622,6 +628,7 @@ function skeleton() {
           h("div", { class: "lab-handbar", id: "handbar" }),
           h("div", { class: "lab-browser", id: "browser" }),
           h("div", { class: "lab-radar", id: "radar", hidden: "" }),
+          h("div", { class: "lab-room", id: "room", hidden: "" }),
           h("div", { class: "lab-compass", id: "compass" }),
           h("div", { class: "lab-help", id: "help" }),
           h("div", { class: "lab-toast", id: "toast" }),
@@ -1188,6 +1195,7 @@ function deleteSelected() {
 // ─── The toolbar (tabs: Build, Lab tools, View, Project) ───────────────────────
 
 const ICONS = {
+  room: `<rect x="1.5" y="3" width="15" height="12" rx="1.5" stroke="currentColor" stroke-width="1.4" fill="none"/><rect x="5" y="8" width="6" height="4" rx="1" fill="currentColor"/><circle cx="6" cy="12.5" r="1.3" fill="currentColor"/><circle cx="10" cy="12.5" r="1.3" fill="currentColor"/><path d="M12 10h3" stroke="currentColor" stroke-width="1.2"/>`,
   schematic: `<path d="M1.5 9h3l1.5-3 2 6 2-6 2 6 1.5-3h3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/><circle cx="2" cy="9" r="1.2" fill="currentColor"/><circle cx="16" cy="9" r="1.2" fill="currentColor"/>`,
   pcb: `<rect x="2" y="2" width="14" height="14" rx="2" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M5 5h4v4h4M5 13h3" stroke="currentColor" stroke-width="1.4" fill="none"/><circle cx="5" cy="5" r="1.2" fill="currentColor"/><circle cx="13" cy="9" r="1.2" fill="currentColor"/><circle cx="5" cy="13" r="1.2" fill="currentColor"/><circle cx="8" cy="13" r="1.2" fill="currentColor"/>`,
   pick: `<path d="M4 2l10 6-4.5 1.2L12 15l-2 1-2.5-5.6L4 13z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>`,
@@ -1265,6 +1273,7 @@ function renderRibbon() {
         tool("lab.tool.meter", ICONS.meter, () => setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" }), mode.kind === "meter", "J"),
         tool("lab.tool.scope", ICONS.scope, openScope, false),
         tool("lab.tool.hand", ICONS.hand, () => setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" }), mode.kind === "hand", "G")),
+      group("lab.g.test", tool("lab.tool.room", ICONS.room, toggleRoom, !!room?.isOpen, "T")),
       group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K"), tool("lab.tool.pcb", ICONS.pcb, pcbDialog, false, "P"), tool("lab.sch.title", ICONS.schematic, schematicDialog, false, "E")),
     );
   } else if (ui.tab === "view") {
@@ -1336,7 +1345,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
   { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar", "dht", "bmp"] },
-  { key: "lab.cat.motors", types: ["servo", "turret", "motor"] },
+  { key: "lab.cat.motors", types: ["servo", "turret", "motor", "gear", "driver"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
@@ -1361,6 +1370,60 @@ function placeBrowser() {
   const hb = document.getElementById("handbar");
   if (!el) return;
   el.style.top = hb && hb.style.display !== "none" && hb.offsetHeight ? `${hb.offsetHeight + 24}px` : "14px";
+}
+
+// ─── Test room: the robot car drives on the code, the circuit stays on the bench ──
+
+let room: TestRoom | null = null;
+let roomClock = 0;
+
+/** The car's left and right wheels: the two gear motors, the one more to the left is "left". */
+function carWheels(): [Placed | null, Placed | null] {
+  const g = circuit.parts.filter((p) => p.type === "gear").sort((a, b) => a.x - b.x);
+  return [g[0] ?? null, g[1] ?? null];
+}
+
+function updateRoomWheels() {
+  if (!room) return;
+  const [l, r] = carWheels();
+  const v = (p: Placed | null) => (p && running ? solved?.motorVolts.get(p.id) ?? 0 : 0);
+  room.setWheels(v(l), v(r));
+}
+
+function toggleRoom() {
+  const el = $("#room");
+  if (room?.isOpen) {
+    room.close();
+    el.hidden = true;
+    renderRibbon();
+    return;
+  }
+  el.hidden = false;
+  if (!room) {
+    clear(el);
+    const view = h("div", { class: "lab-room-view" });
+    const bump = h("span", { class: "lab-room-bump", text: lt("lab.room.bump"), hidden: "" });
+    const follow = h("button", { class: "lab-chip", text: lt("lab.room.follow") }) as HTMLButtonElement;
+    el.append(
+      h("div", { class: "lab-room-bar" },
+        h("b", { text: lt("lab.tool.room") }),
+        h("span", { class: "lab-muted small", text: lt("lab.room.hint") }),
+        bump,
+        follow,
+        h("button", { class: "lab-chip", text: lt("lab.room.reset"), onclick: () => room?.reset() }),
+        h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
+      view);
+    room = new TestRoom(view);
+    room.onBump = (b) => { bump.hidden = !b; };
+    follow.addEventListener("click", () => {
+      room!.follow = !room!.follow;
+      follow.classList.toggle("on", room!.follow);
+    });
+  }
+  roomClock = chip.time;
+  updateRoomWheels();
+  room.open();
+  renderRibbon();
 }
 
 // ─── Radar screen: draws the "angle,distance" lines the Arduino prints ───────────
@@ -2235,6 +2298,13 @@ function partBox(): HTMLElement {
       stat(lt("lab.sees"), cm >= 400 ? lt("lab.seesNothing") : `${Math.round(cm)} cm`);
     }
     if (p.type === "motor") stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
+    if (p.type === "gear") {
+      const v = solved?.motorVolts.get(p.id) ?? 0;
+      stat(lt("lab.volts"), `${v.toFixed(1)} V`);
+      stat(lt("lab.turns"), Math.abs(v) < 1 ? lt("lab.gear.still") : lt(v > 0 ? "lab.gear.forward" : "lab.gear.back"));
+      const [l, r] = carWheels();
+      if (l?.id === p.id || r?.id === p.id) stat(lt("lab.gear.side"), lt(l?.id === p.id ? "lab.gear.left" : "lab.gear.right"));
+    }
     if (p.type === "npn") stat(lt("lab.collector"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (stats.childElementCount) box.append(stats);
@@ -3096,6 +3166,9 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   buzzer: { search: "5V active buzzer module", each: 0.5, note: "lab.real.note.buzzer" },
   pot: { search: "10k potentiometer breadboard", each: 0.6 },
   motor: { search: "130 DC motor 3-6V with fan propeller", each: 1, note: "lab.real.note.motor" },
+  gear: { search: "2WD robot car chassis kit TT motor wheels", each: 4, note: "lab.real.note.gear" },
+  driver: { search: "L298N motor driver module", each: 2.5, note: "lab.real.note.driver" },
+  battery6: { search: "4 x AA battery holder with switch", each: 1.5, note: "lab.real.note.battery6" },
   npn: { search: "2N2222 NPN transistor", each: 0.1, pack: 20, packPrice: 2, note: "lab.real.note.pack" },
   servo: { search: "SG90 micro servo", each: 2, note: "lab.real.note.servo" },
   sonar: { search: "HC-SR04 ultrasonic sensor", each: 1.5 },
@@ -3121,6 +3194,8 @@ function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
   if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
   if (p?.type === "lcd") return lt("lab.real.screenPin", { part: label(p.id), pin: ref.pin });
+  if (p?.type === "driver") return lt("lab.real.driverPin", { part: label(p.id), pin: ref.pin });
+  if (p?.type === "gear") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "motor") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
   if (p?.type === "turret") return ["SGND", "S5V", "SIG"].includes(ref.pin)
     ? lt("lab.real.servoLead", { part: label(p.id), lead: lt(`lab.real.servo.${ref.pin === "S5V" ? "vp" : ref.pin === "SGND" ? "gnd" : "sig"}` as LabKey) })
@@ -3139,6 +3214,7 @@ function wiringSteps(): string[] {
   for (const p of circuit.parts) if (p.type === "battery") steps.push(lt("lab.real.step.battery", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "lcd") steps.push(lt("lab.real.step.lcd", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "motor") steps.push(lt("lab.real.step.motor", { part: label(p.id) }));
+  if (circuit.parts.some((p) => p.type === "gear")) steps.push(lt("lab.real.step.car"));
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "turret") steps.push(lt("lab.real.step.turret", { part: label(p.id) }));
   for (const p of circuit.parts) {
@@ -3313,6 +3389,10 @@ async function start() {
     }
   };
   chip.onTick = () => {
+    if (room?.isOpen) {
+      room.advance(running ? chip.time - roomClock : 0);
+      roomClock = chip.time;
+    }
     pwmEnded();
     drawTimeline();
     updateScreens();
@@ -3366,5 +3446,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     runFor: (sec: number) => chip.runUntil(chip.time + sec),
     radar: () => [...radar.pts].map(([a, p]) => [a, p.cm]),
     serial: () => [...ui.serial],
+    room: () => { if (!room?.isOpen) toggleRoom(); return room!.state(); },
+    roomStep: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { chip.runUntil(chip.time + 0.05); chip.onTick(); } return room!.state(); },
   };
 }

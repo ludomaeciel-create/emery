@@ -12,12 +12,12 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear";
 /** Parts that plug into breadboard holes with their legs. */
 export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "driver" && t !== "gear";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
@@ -37,9 +37,22 @@ export const TURRET_PINS: Record<string, [number, number, number]> = {
   SGND: [-2.54, 1.2, 40], S5V: [0, 1.2, 40], SIG: [2.54, 1.2, 40],
   VCC: [10.19, 1.2, 40], TRIG: [12.73, 1.2, 40], ECHO: [15.27, 1.2, 40], GND: [17.81, 1.2, 40],
 };
+/**
+ * L298N motor driver board: screw terminals OUT1/OUT2 (motor A, left side),
+ * OUT3/OUT4 (motor B, right side), VS (6–12 V in), GND, 5V; and the header pins
+ * ENA, IN1, IN2, IN3, IN4, ENB along the front.
+ */
+export const DRIVER_PINS: Record<string, [number, number, number]> = {
+  OUT1: [-22, 6, -9], OUT2: [-22, 6, 1],
+  OUT3: [22, 6, 1], OUT4: [22, 6, -9],
+  VS: [-12, 6, 21], GND: [-7, 6, 21], "5V": [-2, 6, 21],
+  ENA: [4.6, 9, 18], IN1: [7.14, 9, 18], IN2: [9.68, 9, 18], IN3: [12.22, 9, 18], IN4: [14.76, 9, 18], ENB: [17.3, 9, 18],
+};
+/** A yellow TT gear motor with its wheel: two leads, like the small motor. */
+export const GEAR_PINS: Record<string, [number, number, number]> = { "+": [-3, 1.2, 30], "-": [3, 1.2, 30] };
 /** Terminal pins of parts that sit on the mat and are wired (not plugged in). */
 export function terminalPins(t: PlacedType): Record<string, [number, number, number]> | null {
-  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : t === "turret" ? TURRET_PINS : null;
+  return t === "battery" ? BATTERY_PINS : t === "servo" ? SERVO_PINS : t === "motor" ? MOTOR_PINS : t === "lcd" ? LCD_PINS : t === "turret" ? TURRET_PINS : t === "driver" ? DRIVER_PINS : t === "gear" ? GEAR_PINS : null;
 }
 /** The servo connector's pin names on a plain servo and on the sonar turret. */
 export const servoLeads = (t: PlacedType) => (t === "turret" ? { gnd: "SGND", vp: "S5V", sig: "SIG" } : { gnd: "GND", vp: "V+", sig: "SIG" });
@@ -158,6 +171,8 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   sonar: [45, 12],
   turret: [46, 40],
   dht: [16, 14],
+  driver: [44, 44],
+  gear: [40, 70],
   bmp: [12, 12],
   block: [40, 40],
   lcd: [92, 38],

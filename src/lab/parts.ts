@@ -566,7 +566,25 @@ export function makeRgb(): Rgb {
 export function makeBattery(volts: number): THREE.Group {
   const g = new THREE.Group();
   const leadEnd = (x: number) => new THREE.Vector3(x, 1.2, 30);
-  if (volts <= 9) {
+  if (volts <= 6) {
+    // A black 4 × AA holder (6 V) with its switch, two by two.
+    box(g, 32, 15, 58, std("#141517", { roughness: 0.7 }), 0, 7.5, -3, 1.5);
+    const cell = std("#D9A126", { roughness: 0.35, metalness: 0.25 });
+    for (let i = 0; i < 2; i++) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 6.8, 50, 22), cell);
+      m.rotation.x = Math.PI / 2;
+      m.position.set(-7.5 + i * 15, 13, -3);
+      g.add(m);
+    }
+    const label = canvasTex(256, 64, (c) => {
+      c.fillStyle = "#141517"; c.fillRect(0, 0, 256, 64);
+      c.fillStyle = "#F4F4F4"; c.font = `bold 40px ${FONT}`; c.fillText("6V  4×AA", 30, 46);
+    });
+    const tag = new THREE.Mesh(new THREE.PlaneGeometry(26, 6.5), new THREE.MeshBasicMaterial({ map: label }));
+    tag.position.set(0, 7.5, 26.05);
+    g.add(tag);
+    box(g, 8, 4, 4, std("#151618"), 0, 4, 26);
+  } else if (volts <= 9) {
     // A PP3 9 V battery lying flat, terminals toward the front.
     const wrap = canvasTex(256, 512, (c) => {
       const gr = c.createLinearGradient(0, 0, 0, 512);
@@ -602,7 +620,7 @@ export function makeBattery(volts: number): THREE.Group {
   }
   // Red (+) and black (−) leads, ending in tinned tips you can wire to.
   for (const [x, col] of [[-4, "#D62F3A"], [4, "#1B1C1F"]] as const) {
-    const from = new THREE.Vector3(x * 0.6, volts <= 9 ? 12 : 4, volts <= 9 ? 25 : 27);
+    const from = new THREE.Vector3(x * 0.6, volts <= 9 && volts > 6 ? 12 : 4, volts <= 9 && volts > 6 ? 25 : 27);
     const to = leadEnd(x);
     const curve = new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(0, 1, 2)), to.clone().add(new THREE.Vector3(0, 2, -1.5)), to]);
     g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.65, 8), std(col, { roughness: 0.4 })));
@@ -704,6 +722,99 @@ export function makeServo(head?: THREE.Object3D): Servo {
       if (!raf) raf = requestAnimationFrame(step);
     },
   };
+}
+
+// ─── Robot car parts: TT gear motor with its wheel, and the L298N driver ─────
+
+/** A yellow TT gear motor with a 65 mm wheel on its shaft; the wheel turns with the volts across it. */
+export function makeGear(): Motor {
+  const g = new THREE.Group();
+  const yellow = std("#F2C230", { roughness: 0.45 });
+  // The gearbox lies along z, the shaft sticks out to +x, the wheel stands on the mat.
+  box(g, 22, 19, 46, yellow, -6, 32.5, -6, 2);
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 22, 22), std("#C7CDD3", { metalness: 0.8, roughness: 0.3 }));
+  can.rotation.x = Math.PI / 2;
+  can.position.set(-6, 32.5, 27);
+  g.add(shadowed(can));
+  box(g, 6, 4, 2, std("#E9E9E4"), -6, 32.5, 38.5); // the motor's end cap with its tabs
+  const wheel = new THREE.Group();
+  wheel.position.set(12, 32.5, -6);
+  const tyre = new THREE.Mesh(new THREE.TorusGeometry(27.5, 5.2, 14, 40), std("#1A1B1E", { roughness: 0.9 }));
+  tyre.rotation.y = Math.PI / 2;
+  tyre.scale.set(1, 1, 2.3);
+  wheel.add(tyre);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 7, 30), std("#F2C230", { roughness: 0.5 }));
+  hub.rotation.z = Math.PI / 2;
+  wheel.add(hub);
+  // Spokes in a darker yellow so you can see it turn.
+  for (let i = 0; i < 6; i++) {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(7.4, 3, 34), std("#C99A16", { roughness: 0.5 }));
+    sp.rotation.x = (i * Math.PI) / 6;
+    wheel.add(sp);
+  }
+  g.add(wheel);
+  for (const [x, col] of [[-3, "#D62F3A"], [3, "#1B1C1F"]] as const) {
+    const pts = [new THREE.Vector3(-6 + x, 32.5, 39.5), new THREE.Vector3(x, 22, 37), new THREE.Vector3(x, 4, 33), new THREE.Vector3(x, 1.2, 30)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.55, 6), std(col, { roughness: 0.45 })));
+  }
+  shadowed(g);
+  let speed = 0, shown = 0, raf = 0, last = 0;
+  const spin = (now: number) => {
+    const dt = last ? (now - last) / 1000 : 0;
+    last = now;
+    shown += (speed - shown) * Math.min(1, dt * 4);
+    wheel.rotation.x -= shown * Math.PI * 2 * dt;
+    if (Math.abs(speed) > 0.01 || Math.abs(shown) > 0.02) raf = requestAnimationFrame(spin);
+    else (raf = 0), (last = 0);
+  };
+  return {
+    group: g,
+    setSpeed(rps) {
+      speed = rps;
+      if (Math.abs(rps) > 0.01 && !raf) raf = requestAnimationFrame(spin);
+    },
+  };
+}
+
+/** L298N dual H-bridge board: red PCB, black finned heatsink, blue screw terminals. */
+export function makeDriver(): THREE.Group {
+  const g = new THREE.Group();
+  box(g, 43, 1.6, 43, std("#B3262E", { roughness: 0.5 }), 0, 4.8, 0, 0.6);
+  for (const [x, z] of [[-18.5, -18.5], [18.5, -18.5], [-18.5, 18.5], [18.5, 18.5]]) cyl(g, 1.6, 4, std("#D9D9D2", { metalness: 0.6 }), x, 2, z, 12);
+  // Heatsink at the back with its fins.
+  const sink = std("#1D1F23", { roughness: 0.4, metalness: 0.5 });
+  box(g, 24, 4, 16, sink, 0, 7.6, -13, 0.3);
+  for (let i = 0; i < 7; i++) box(g, 1.3, 18, 16, sink, -10.5 + i * 3.5, 18, -13, 0.2);
+  const blue = std("#2F78C4", { roughness: 0.45 }), screw = std("#C9CDD1", { metalness: 0.9, roughness: 0.25 });
+  const block = (x: number, z: number, n: number, alongX: boolean) => {
+    box(g, alongX ? n * 5 : 8, 9, alongX ? 8 : n * 5 * 2, blue, x, 10, z, 0.6);
+    for (let i = 0; i < n; i++) {
+      const sx = alongX ? x - ((n - 1) * 5) / 2 + i * 5 : x, sz = alongX ? z : z - ((n - 1) * 10) / 2 + i * 10;
+      cyl(g, 1.6, 1, screw, sx, 15, sz, 12);
+    }
+  };
+  block(-19, -4, 2, false); // OUT1 OUT2
+  block(19, -4, 2, false); // OUT3 OUT4
+  block(-7, 18, 3, true); // VS GND 5V
+  // The logic header: six gold pins, and the two ENA/ENB jumpers (black caps).
+  const gold = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+  for (let i = 0; i < 6; i++) {
+    const pin = new THREE.Mesh(new THREE.BoxGeometry(0.64, 7, 0.64), gold);
+    pin.position.set(4.6 + i * 2.54, 8.5, 18);
+    g.add(pin);
+  }
+  box(g, 15.6, 2.5, 2.5, std("#141619"), 10.95, 6.4, 18);
+  const label = canvasTex(256, 64, (c) => {
+    c.clearRect(0, 0, 256, 64);
+    c.fillStyle = "#F4F0E8";
+    c.font = `bold 34px ${FONT}`;
+    c.fillText("L298N", 70, 44);
+  });
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), new THREE.MeshBasicMaterial({ map: label, transparent: true }));
+  tag.rotation.x = -Math.PI / 2;
+  tag.position.set(0, 5.65, 5);
+  g.add(tag);
+  return shadowed(g);
 }
 
 // ─── Sonar turret: an HC-SR04 on a bracket screwed to an SG90's arm ──────────

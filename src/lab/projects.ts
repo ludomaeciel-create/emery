@@ -29,6 +29,8 @@ import radarHex from "./projects/sonar_radar.hex?raw";
 import radarIno from "./projects/sonar_radar.ino?raw";
 import weatherHex from "./projects/weather_station.hex?raw";
 import weatherIno from "./projects/weather_station.ino?raw";
+import carHex from "./projects/robot_car.hex?raw";
+import carIno from "./projects/robot_car.ino?raw";
 import rgbHex from "./projects/rgb_colors.hex?raw";
 import rgbIno from "./projects/rgb_colors.ino?raw";
 import { breadboardHoles, type Circuit, type Linked, type Placed } from "./model";
@@ -58,6 +60,7 @@ export const PROGRAMS: Record<string, Program> = {
   rgb_colors: { id: "rgb_colors", file: "rgb_colors.ino", hex: rgbHex, ino: rgbIno, pins: [9, 10, 11] },
   sonar_radar: { id: "sonar_radar", file: "sonar_radar.ino", hex: radarHex, ino: radarIno, pins: [7, 8] },
   weather_station: { id: "weather_station", file: "weather_station.ino", hex: weatherHex, ino: weatherIno, pins: [2] },
+  robot_car: { id: "robot_car", file: "robot_car.ino", hex: carHex, ino: carIno, pins: [5, 6] },
 };
 
 export interface ReadyProject {
@@ -480,6 +483,54 @@ READY.push({
       wire("lg", ["lcd", "GND"], ["bb", "bn21"], "#2B2F35"),
       wire("lsda", ["lcd", "SDA"], ["bb", "e15"], "#3A8DDE"),
       wire("lscl", ["lcd", "SCL"], ["bb", "e14"], "#F2C230"),
+    ],
+  },
+});
+
+// Robot car: the parts laid out on the bench the way they sit on the car — left
+// wheel on the left, right wheel on the right (that is how the test room knows
+// which is which). L298N in front of the Arduino, 4 × AA pack on the right,
+// the distance sensor on the breadboard.
+READY.push({
+  id: "robot_car",
+  level: "intermediate",
+  program: "robot_car",
+  steps: [
+    { add: ["uno", "bb", "wg"], focus: "uno" },
+    { add: ["sonar", "w5v", "wsg", "wt", "we"], focus: "sonar" },
+    { add: ["drv", "bat", "bv", "bg", "dg"], focus: "drv" },
+    { add: ["left", "right", "o1", "o2", "o3", "o4"], focus: "drv" },
+    { add: ["ena", "in1", "in2", "in3", "in4", "enb"], focus: "drv" },
+  ],
+  circuit: {
+    program: "robot_car",
+    parts: [
+      UNO, BB,
+      { id: "sonar", type: "sonar", x: hole("c5").x + 1.27, z: hole("c5").z, rot: 0, value: 100 },
+      { id: "drv", type: "driver", x: -40, z: 84, rot: 0 },
+      { id: "left", type: "gear", x: -140, z: 52, rot: 0 },
+      { id: "right", type: "gear", x: 44, z: 74, rot: 0 },
+      { id: "bat", type: "battery", x: 120, z: 66, rot: 0, volts: 6 },
+    ],
+    links: [
+      wire("wg", ["uno", "GND"], ["bb", "tn2"], "#2B2F35"),
+      wire("w5v", ["uno", "5V"], ["bb", "a4"], "#E2464F"),
+      wire("wsg", ["bb", "a7"], ["bb", "tn7"], "#2B2F35"),
+      wire("wt", ["uno", "D12"], ["bb", "a5"], "#F2C230"),
+      wire("we", ["uno", "D11"], ["bb", "a6"], "#3A8DDE"),
+      wire("bv", ["bat", "+"], ["drv", "VS"], "#E2464F"),
+      wire("bg", ["bat", "-"], ["drv", "GND"], "#2B2F35"),
+      wire("dg", ["drv", "GND"], ["uno", "GND2"], "#2B2F35"),
+      wire("o1", ["drv", "OUT1"], ["left", "+"], "#E2464F"),
+      wire("o2", ["drv", "OUT2"], ["left", "-"], "#2B2F35"),
+      wire("o3", ["drv", "OUT3"], ["right", "+"], "#E2464F"),
+      wire("o4", ["drv", "OUT4"], ["right", "-"], "#2B2F35"),
+      wire("ena", ["uno", "D5"], ["drv", "ENA"], "#F08A24"),
+      wire("in1", ["uno", "D7"], ["drv", "IN1"], "#F2C230"),
+      wire("in2", ["uno", "D8"], ["drv", "IN2"], "#33C27A"),
+      wire("in3", ["uno", "D9"], ["drv", "IN3"], "#3A8DDE"),
+      wire("in4", ["uno", "D10"], ["drv", "IN4"], "#9B59D0"),
+      wire("enb", ["uno", "D6"], ["drv", "ENB"], "#F08A24"),
     ],
   },
 });

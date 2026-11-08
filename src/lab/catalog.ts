@@ -27,6 +27,7 @@ const res = (ohms: number, tags = ""): CatalogItem => ({ id: `r${ohms}`, cat: "p
 export const CATALOG: CatalogItem[] = [
   { id: "uno", cat: "boards", type: "uno", price: 8, tags: "arduino uno r3 atmega328p board carte bodi microcontroller" },
   { id: "breadboard", cat: "boards", type: "breadboard", price: 2.5, tags: "breadboard plaque d'essai ubao 400 points" },
+  { id: "battery6", cat: "power", type: "battery", volts: 6, price: 1.5, tags: "battery pile betri 6v 4 aa pack holder robot car voiture gari power alimentation" },
   { id: "battery9", cat: "power", type: "battery", volts: 9, price: 2, tags: "battery pile betri 9v pp3 power alimentation" },
   { id: "battery12", cat: "power", type: "battery", volts: 12, price: 4, tags: "battery pile betri 12v 8 aa pack holder power alimentation" },
   led("led-red", "#FF3B4E", "red rouge nyekundu"),
@@ -47,6 +48,8 @@ export const CATALOG: CatalogItem[] = [
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
   { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
   { id: "turret", cat: "motors", type: "turret", price: 4.5, tags: "sonar radar turret servo sg90 hc-sr04 ultrasonic bracket pan tourelle rada" },
+  { id: "gear", cat: "motors", type: "gear", price: 1.8, tags: "tt gear motor wheel roue gurudumu robot car voiture gari dc yellow jaune 65mm" },
+  { id: "driver", cat: "motors", type: "driver", price: 2.5, tags: "l298n motor driver h-bridge pont en h pilote moteur dereva robot car voiture" },
   { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni" },
   { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur" },
   res(100),

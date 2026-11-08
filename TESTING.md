@@ -383,3 +383,11 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Click the BMP280: change the pressure (850–1060 hPa); the screen follows.
 - [ ] Pull the BMP280's SDA wire: the check says the I2C wires are wrong; the code prints "BMP280 not found".
 - [ ] Own code: `#include <DHT.h>` and `#include <Adafruit_BMP280.h>` compile (same use as the real libraries).
+
+### Robot car + Test room (new)
+- [ ] Parts: **Gear motor with wheel**, **Motor driver (L298N)** under Motors; **6 V battery (4×AA)** under Power.
+- [ ] Projects → **Robot car that avoids obstacles** → Open: 25 parts, Safety check "No problems".
+- [ ] Run: both wheels on the bench turn; click a wheel: about 2.8 V, "forwards", "left wheel"/"right wheel".
+- [ ] Lab tools → **Test room**: the car drives across the tiled room, and turns away when the sensor sees a wall or a box under 25 cm. Drag a box in its way. "Follow the car" chases it; "Reset car" puts it back.
+- [ ] Pull the wire between the driver's GND and the Arduino's GND: the check says the GNDs are not joined, the wheels stop.
+- [ ] Unwire ENA: the left wheel runs full speed (the board's jumper), as on a real L298N.

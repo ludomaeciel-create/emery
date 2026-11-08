@@ -81,7 +81,11 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       blocks.push({ id: p.id, kind: "lcd", top: 0, h: 0, pins: ["GND", "VCC", "SDA", "SCL"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
       continue;
     }
-    if (p.type === "motor") {
+    if (p.type === "driver") {
+      blocks.push({ id: p.id, kind: "driver", top: 0, h: 0, pins: ["VS", "GND", "ENA", "IN1", "IN2", "IN3", "IN4", "ENB", "OUT1", "OUT2", "OUT3", "OUT4"].map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` })) });
+      continue;
+    }
+    if (p.type === "motor" || p.type === "gear") {
       blocks.push({ id: p.id, kind: "motor", top: 0, h: 0, pins: [["+", "+"], ["-", "−"]].map(([pin, lbl]) => ({ label: lbl, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${lbl}` })) });
       continue;
     }
@@ -208,6 +212,8 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><circle cx="${cx}" cy="${cy}" r="17"/><line x1="${cx - 16}" y1="${cy}" x2="${cx - 6}" y2="${cy}"/><line x1="${cx - 6}" y1="${cy - 10}" x2="${cx - 6}" y2="${cy + 10}" stroke-width="3"/><line x1="${cx - 6}" y1="${cy - 4}" x2="${cx + 8}" y2="${cy - 14}"/><line x1="${cx - 6}" y1="${cy + 4}" x2="${cx + 8}" y2="${cy + 14}"/><path d="M${cx + 2} ${cy + 13}l6 1-2-6" fill="#222"/></g><text class="s" x="${cx + 20}" y="${cy - 10}">C</text><text class="s" x="${cx + 20}" y="${cy + 18}">E</text>`);
     } else if (b.kind === "servo") {
       g.push(`<circle cx="${cx}" cy="${cy}" r="18" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy + 6}" font-size="17" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><text class="s" x="${cx}" y="${cy + 32}" text-anchor="middle">servo</text>`);
+    } else if (b.kind === "driver") {
+      g.push(`<rect x="${cx - 30}" y="${cy - 16}" width="60" height="32" rx="4" fill="#FBEAEA" stroke="#B3262E" stroke-width="1.6"/><text x="${cx}" y="${cy + 5}" font-size="13" font-weight="700" fill="#7A1A20" text-anchor="middle">L298N</text>`);
     } else if (b.kind === "turret") {
       g.push(`<circle cx="${cx}" cy="${cy - 22}" r="16" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.8"/><text x="${cx}" y="${cy - 16}" font-size="15" font-weight="700" fill="#1F3D66" text-anchor="middle">M</text><rect x="${cx - 26}" y="${cy + 6}" width="52" height="26" rx="4" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.6"/><text x="${cx}" y="${cy + 24}" font-size="12" font-weight="700" fill="#1F3D66" text-anchor="middle">SR04</text>`);
     } else if (b.kind === "battery") {

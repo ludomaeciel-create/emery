@@ -43,7 +43,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -61,6 +61,8 @@ export interface Solved {
   buzzers: Set<string>;
   /** Current through each DC motor, mA. */
   motors: Map<string, number>;
+  /** Volts across each motor, + to − (negative: it turns backwards). */
+  motorVolts: Map<string, number>;
   /** Screens, and whether they are powered and on the I2C pins. */
   screens: { id: string; ok: boolean }[];
   /** Powered ultrasonic sensors and the Arduino pins on their TRIG and ECHO. */
@@ -248,6 +250,43 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         else if (mode === "in-pullup") drivers.push({ n, v: 5, r: 35_000 });
       }
   }
+  // L298N motor driver: a logic block. Each side (ENA+IN1/IN2 → OUT1/OUT2,
+  // ENB+IN3/IN4 → OUT3/OUT4) puts the battery's voltage, minus the ~2 V its
+  // transistors lose, across the motor one way or the other. EN pins left
+  // unwired keep the board's jumper: always on. EN on a PWM pin sets the speed.
+  for (const p of c.parts) {
+    if (p.type !== "driver") continue;
+    const vs = net(`${p.id}:VS`), dg = net(`${p.id}:GND`);
+    const bat = batteries.find((b) => b.p === vs && b.n === dg);
+    if (!bat) {
+      problems.push({ kind: "unpowered", part: p.id });
+      continue;
+    }
+    if (uno && dg !== gnd) {
+      problems.push({ kind: "noCommonGnd", part: p.id });
+      continue;
+    }
+    const wired = (pin: string) => c.links.some((l) => (l.a.part === p.id && l.a.pin === pin) || (l.b.part === p.id && l.b.pin === pin));
+    // How much of the time a logic pin is HIGH: from the Arduino pin on its net.
+    const level = (pin: string): number => {
+      if (!uno || !chip) return 0;
+      const n = net(`${p.id}:${pin}`);
+      if (n === net(`${uno.id}:5V`)) return 1;
+      for (let i = 0; i < 20; i++) {
+        if (net(`${uno.id}:${i < 14 ? `D${i}` : `A${i - 14}`}`) !== n) continue;
+        const mode = chip.mode(i), d = chip.duty?.(i) ?? null;
+        if (mode === "in" || mode === "in-pullup") return 0;
+        return d !== null ? d : mode === "out-high" ? 1 : 0;
+      }
+      return 0;
+    };
+    const vmax = Math.max(0, bat.v - 2);
+    for (const [en, a, b, oa, ob] of [["ENA", "IN1", "IN2", "OUT1", "OUT2"], ["ENB", "IN3", "IN4", "OUT3", "OUT4"]]) {
+      const on = wired(en) ? level(en) : 1;
+      const ha = level(a) > 0.5, hb = level(b) > 0.5;
+      drivers.push({ n: net(`${p.id}:${oa}`), v: ha && !hb ? on * vmax : 0, r: 1.5 }, { n: net(`${p.id}:${ob}`), v: hb && !ha ? on * vmax : 0, r: 1.5 });
+    }
+  }
   // Sensor modules: powered from 5 V (or 3.3 V) and GND, their OUT pin drives
   // a voltage that follows the world.
   const activeSensors = new Set<string>();
@@ -314,7 +353,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   // A small DC motor: about 25 Ω while it turns; it spins when current flows.
   const motorParts: { id: string; p: string; n: string }[] = [];
   for (const p of c.parts) {
-    if (p.type !== "motor") continue;
+    if (p.type !== "motor" && p.type !== "gear") continue;
     const mp = net(`${p.id}:+`), mn = net(`${p.id}:-`);
     res.push({ a: mp, b: mn, ohms: 25, id: p.id });
     motorParts.push({ id: p.id, p: mp, n: mn });
@@ -335,7 +374,13 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   // all-LOW solution plus, for each PWM pin, its share of the time HIGH.
   const live = base && pwm.length ? averaged(base, pwm.map((p) => ({ d: p.d, s: run(drivers.map((dr, i) => (i === p.driver ? { ...dr, v: 5 } : dr))) }))) : base;
   const motors = new Map<string, number>();
-  if (live) for (const m of motorParts) motors.set(m.id, Math.abs(live.v(m.p) - live.v(m.n)) / 25 * 1000);
+  const motorVolts = new Map<string, number>();
+  if (live)
+    for (const m of motorParts) {
+      const v = live.v(m.p) - live.v(m.n);
+      motorVolts.set(m.id, v);
+      motors.set(m.id, (Math.abs(v) / 25) * 1000);
+    }
   if (live)
     for (const d of ledParts) {
       const mA = (live.ledAmps.get(d.id) ?? 0) * 1000;
@@ -498,7 +543,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, motors, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, motors, motorVolts, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

@@ -339,6 +339,16 @@ body.focus .lab-rail { display: none !important; }
 .lab-browser { position: absolute; top: 14px; right: 14px; width: 300px; max-height: max(260px, calc(100% - 330px)); display: flex; flex-direction: column; border-radius: 14px; background: rgba(24, 33, 46, 0.95); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); z-index: 2; overflow: hidden; }
 .lab-radar { position: absolute; right: 14px; top: 70px; width: 286px; display: flex; flex-direction: column; border-radius: 14px; background: rgba(24, 33, 46, 0.95); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3); z-index: 2; overflow: hidden; }
 .lab-radar[hidden] { display: none; }
+/* The test room covers the bench while it is open. */
+.lab-room { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; background: #1A222E; }
+.lab-room[hidden] { display: none; }
+.lab-room-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: rgba(24, 33, 46, 0.97); flex-wrap: wrap; }
+.lab-room-bar .lab-muted { flex: 1; min-width: 160px; }
+.lab-room-bar .lab-chip.on { background: var(--accent, #FF5D7A); color: #fff; }
+.lab-room-bump { background: #E8A321; color: #1A1206; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
+.lab-room-bump[hidden] { display: none; }
+.lab-room-view { flex: 1; min-height: 0; position: relative; }
+.lab-room-view canvas { display: block; width: 100% !important; height: 100% !important; }
 .lab-radar-cv { width: 270px; height: 156px; margin: 0 8px; border-radius: 10px; display: block; }
 .lab-radar-foot { display: flex; align-items: center; gap: 8px; padding: 6px 10px 10px; }
 .lab-radar-foot .lab-muted { flex: 1; line-height: 1.3; }
