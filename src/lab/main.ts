@@ -29,6 +29,7 @@ import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
 import { CAMS, TestRoom, type RoomMode } from "./room";
+import { placePlan, type Placement, type Plan } from "./placer";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -739,7 +740,7 @@ function renderAll() {
 // ─── Top bar ────────────────────────────────────────────────────────────────────
 
 function projectTitle(): string {
-  if (project.kind === "ready") return lt(`lab.p.${project.ready.id}.title` as LabKey);
+  if (project.kind === "ready") return project.ready.texts?.title ?? lt(`lab.p.${project.ready.id}.title` as LabKey);
   return project.name ?? lt("lab.untitled");
 }
 
@@ -2479,10 +2480,16 @@ function renderMission() {
     return;
   }
   const done = step >= total;
-  const key = (k: "s" | "h", n: number) => lt(`lab.p.${r.id}.${k}${n}` as LabKey);
+  const key = (k: "s" | "h", n: number) => (r.texts ? (k === "s" ? r.texts.steps : r.texts.hints)[n - 1] ?? "" : lt(`lab.p.${r.id}.${k}${n}` as LabKey));
   const hasButton = circuit.parts.some((p) => p.type === "button");
   // While a sensor project runs, say what to do with it (its last tip), not just "watch".
   const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot", "f450"].includes(p.type)) || r.id === "melody" || r.id === "serial_commands";
+  // A plan from the Project Builder: its summary while it runs.
+  if (r.texts && running && done) {
+    m.append(h("div", { class: "lab-mission-head" }, h("span", { class: "lab-kicker", text: lt("lab.mission") }), h("span", { class: "lab-muted", text: r.texts.title })),
+      h("b", { class: "lab-mission-text", text: r.texts.learn || lt("lab.mission.running") }));
+    return;
+  }
   const text = step === 0 ? lt("lab.mission.start") : running && done ? (hasButton ? lt("lab.mission.pressButton") : hasSensor ? key("h", total) : lt("lab.mission.running")) : done ? (circuit.parts.some((p) => p.type === "f450") ? key("h", total) : circuit.parts.some((p) => p.type === "uno") ? lt("lab.mission.done") : lt("lab.mission.doneNoCode")) : key("s", step);
   const bars = h("div", { class: "lab-bars" });
   for (let i = 1; i <= total; i++) bars.append(h("i", { class: i <= step ? "on" : "" }));
@@ -2498,7 +2505,8 @@ function renderMission() {
     if (running) setRunning(false);
     history.push(clone(circuit));
     project = { ...(project as Extract<Project, { kind: "ready" }>), step: to };
-    ui.hintOpen = false;
+    // A plan's steps say where each wire goes: keep that open while guiding.
+    ui.hintOpen = !!r.texts;
     setCircuit(circuitAt(r, to, (project as Extract<Project, { kind: "ready" }>).fixed), to > step);
     const f = r.steps[to - 1]?.focus;
     if (to > step && f) setTimeout(() => select(f), 520);
@@ -2542,7 +2550,8 @@ function renderRight() {
     h("p", { class: "lab-emery-text", text: emeryText || emeryDefault() }),
     h("div", { class: "lab-row" },
       h("button", { class: "lab-chip pink", text: emeryBusy ? lt("lab.thinking") : lt("lab.why"), disabled: emeryBusy, onclick: () => void askEmery("why") }),
-      h("button", { class: "lab-chip ghost", text: lt("lab.explain"), disabled: emeryBusy || !selected, onclick: () => void askEmery("part") })),
+      h("button", { class: "lab-chip ghost", text: lt("lab.explain"), disabled: emeryBusy || !selected, onclick: () => void askEmery("part") }),
+      h("button", { class: "lab-chip ghost", text: lt("lab.chat.open"), onclick: () => { chat.open = !chat.open; renderChat(); } })),
     h("span", { class: "lab-muted small", text: lt("lab.needsNet") }),
   ));
 }
@@ -2778,6 +2787,126 @@ async function askEmery(kind: "why" | "part") {
   }
   emeryBusy = false;
   renderRight();
+}
+
+// ─── Emery chat: talk about this project, ask for changes ──────────────────────
+
+interface ChatMsg {
+  me: boolean;
+  text: string;
+  /** A whole new sketch Emery suggests (the student decides). */
+  code?: string;
+  /** A whole new circuit Emery suggests, as a Project Builder plan. */
+  plan?: Plan;
+}
+const chat = { open: false, busy: false, msgs: [] as ChatMsg[], draft: "" };
+/** Where this project came from: the Project Builder conversation, if any. */
+let builderContext: { title: string; summary: string; history: string[] } | null = null;
+
+const LAB_PARTS = "Arduino Uno, breadboard, LEDs (any colour), RGB LED, resistors, push button, potentiometer, LDR light sensor module, PIR motion sensor, sound sensor, TMP36, DHT11, DHT22, BMP280, HC-SR04 ultrasonic sensor, SG90 servo, active buzzer, passive buzzer, NPN transistor, 16x2 I2C LCD";
+
+function chatPrompt(question: string): string {
+  const langName = { en: "English", fr: "French", sw: "Swahili" }[labLang()];
+  const serial = ui.serial.slice(-8).join("\n");
+  const diags = build.diags.filter((d) => d.kind === "error").slice(0, 5).map((d) => `line ${d.line}: ${d.message}`).join("\n");
+  const past = chat.msgs.slice(-10).map((m) => `${m.me ? "Student" : "Emery"}: ${m.text}${m.code ? " [suggested new code]" : ""}${m.plan ? " [suggested new circuit]" : ""}`).join("\n");
+  return (
+    `You are Emery, a friendly lab partner in Emery Lab, an offline 3D electronics lab with a simulated Arduino Uno. Parts the lab has: ${LAB_PARTS}.\n` +
+    (builderContext ? `This project came from the Project Builder: "${builderContext.title}". ${builderContext.summary}\nThe Project Builder conversation (latest last):\n${builderContext.history.join("\n")}\n` : "") +
+    `Project: ${projectTitle()}. The code is ${running ? "running" : "stopped"}.\n${describe()}\n` +
+    `The code:\n${programOf(circuit).ino}\n` +
+    (diags ? `Compiler errors:\n${diags}\n` : "") +
+    (serial ? `Serial monitor (last lines):\n${serial}\n` : "") +
+    (past ? `The chat so far:\n${past}\n` : "") +
+    `Student: ${question}\n` +
+    `Reply with JSON only: {"answer": "short and concrete, in ${langName}"` +
+    `, "code": "the WHOLE new sketch, only if the student asked to change the code or a fix needs it"` +
+    `, "plan": {"title": "...", "summary": "...", "parts": [{"id": "led1", "name": "Red LED", "why": "..."}], "wires": [{"from": "uno.D9", "to": "led1.A"}], "code": "..."} only if the student asked to add, remove or rewire parts (the WHOLE new circuit, parts from the list above, Uno pins like uno.D9 / uno.A0 / uno.5V / uno.GND)}. ` +
+    `Leave out "code" and "plan" unless they are needed. Never change what the student didn't ask for. Code may only use these libraries: Servo, Wire, LiquidCrystal_I2C, DHT, Adafruit_BMP280, pitches.h. ${forReader()}`
+  );
+}
+
+async function sendChat(text: string) {
+  const q = text.trim();
+  if (!q || chat.busy) return;
+  chat.msgs.push({ me: true, text: q });
+  chat.busy = true;
+  chat.draft = "";
+  renderChat();
+  try {
+    const raw = await Bridge.aiJson(chatPrompt(q));
+    const r = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { answer?: string; code?: string; plan?: Plan };
+    const plan = r.plan && Array.isArray(r.plan.parts) && Array.isArray(r.plan.wires) ? { ...r.plan, code: r.plan.code || r.code || programOf(circuit).ino } : undefined;
+    chat.msgs.push({ me: false, text: r.answer?.trim() || "…", code: typeof r.code === "string" && r.code.includes("loop") && !plan ? r.code : undefined, plan });
+  } catch {
+    chat.msgs.push({ me: false, text: lt("lab.noNet") });
+  }
+  chat.busy = false;
+  renderChat();
+}
+
+/** Use Emery's new code: into the editor, and run it if the compiler is there. */
+function useChatCode(code: string) {
+  change((c) => {
+    c.program = "custom";
+    c.code = { ino: code };
+  });
+  ui.codeOpen = true;
+  ensureProgram();
+  renderCode();
+  if (build.compiler?.found) void checkAndUpload();
+  toast(lt("lab.chat.codeUsed"));
+}
+
+function renderChat() {
+  let panel = document.getElementById("emery-chat");
+  if (!chat.open) {
+    panel?.remove();
+    return;
+  }
+  if (!panel) {
+    panel = h("div", { class: "lab-chat", id: "emery-chat" });
+    document.body.append(panel);
+  }
+  clear(panel);
+  const list = h("div", { class: "lab-chat-list" });
+  if (!chat.msgs.length) list.append(h("p", { class: "lab-chat-empty", text: lt(builderContext ? "lab.chat.emptyPlan" : "lab.chat.empty", { title: builderContext?.title ?? "" }) }));
+  for (const m of chat.msgs) {
+    const b = h("div", { class: `lab-chat-msg ${m.me ? "me" : "emery"}` }, h("p", { text: m.text }));
+    if (m.code) {
+      const code = m.code;
+      b.append(h("pre", { class: "lab-chat-code", text: code.length > 900 ? code.slice(0, 900) + "\n…" : code }),
+        h("button", { class: "lab-chip pink", text: lt("lab.chat.useCode"), onclick: () => useChatCode(code) }));
+    }
+    if (m.plan) {
+      const plan = m.plan;
+      b.append(h("div", { class: "lab-chat-plan" }, h("b", { text: plan.title }), h("span", { text: plan.parts.map((x) => x.name).join(", ") })),
+        h("button", { class: "lab-chip pink", text: lt("lab.chat.usePlan"), onclick: () => importDialog(plan) }));
+    }
+    list.append(b);
+  }
+  if (chat.busy) list.append(h("div", { class: "lab-chat-msg emery" }, h("p", { class: "lab-muted", text: lt("lab.thinking") })));
+  const input = h("textarea", { class: "lab-chat-in", rows: "2", placeholder: lt("lab.chat.placeholder") }) as HTMLTextAreaElement;
+  input.value = chat.draft;
+  input.addEventListener("input", () => (chat.draft = input.value));
+  input.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void sendChat(input.value);
+    }
+  });
+  panel.append(
+    h("div", { class: "lab-chat-head" }, octopus(30), h("div", {}, h("b", { text: lt("lab.emery") }), h("span", { text: builderContext ? builderContext.title : lt("lab.chat.sub") })),
+      h("span", { class: "lab-grow" }), h("button", { class: "lab-fold", text: "×", title: lt("lab.shop.close"), onclick: () => { chat.open = false; renderChat(); } })),
+    list,
+    h("div", { class: "lab-chat-quick" },
+      ...(["why", "fix", "explain"] as const).map((k) => h("button", { class: "lab-chip ghost", text: lt(`lab.chat.q.${k}` as LabKey), disabled: chat.busy, onclick: () => void sendChat(lt(`lab.chat.q.${k}.ask` as LabKey)) }))),
+    h("div", { class: "lab-chat-send" }, input, h("button", { class: "lab-chip pink", text: lt("lab.serial.send"), disabled: chat.busy, onclick: () => void sendChat(input.value) })),
+    h("span", { class: "lab-muted small", text: lt("lab.needsNet") }),
+  );
+  list.scrollTop = list.scrollHeight;
+  if (!chat.busy) input.focus();
 }
 
 // ─── Bottom: code, pin timeline, serial monitor ────────────────────────────────
@@ -3370,6 +3499,96 @@ function newBench() {
   bench.setView("home");
 }
 
+// ─── A plan from the Project Builder ────────────────────────────────────────────
+
+/** The Project Builder (or Telegram) leaves a plan here, then opens the lab. */
+const IMPORT_KEY = "emery.labImport";
+
+let lastImport = 0;
+function checkImport() {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(IMPORT_KEY);
+    if (raw) localStorage.removeItem(IMPORT_KEY);
+  } catch {
+    return;
+  }
+  if (!raw) return;
+  try {
+    const data = JSON.parse(raw) as { plan: Plan; at?: number; history?: string[] };
+    if (data.at && Date.now() - data.at > 30 * 60_000) return;
+    if (data.at && data.at === lastImport) return;
+    lastImport = data.at ?? Date.now();
+    if (data.plan && Array.isArray(data.plan.parts)) {
+      builderContext = { title: data.plan.title, summary: data.plan.summary ?? "", history: (data.history ?? []).slice(-10).map((x) => String(x).slice(0, 700)) };
+      chat.msgs = [];
+      importDialog(data.plan);
+    }
+  } catch {
+    /* not a plan */
+  }
+}
+
+/** "Here's your project": build it for me, or guide me step by step. */
+function importDialog(plan: Plan) {
+  const placed = placePlan(plan);
+  if (placed.error) {
+    modal(h("b", { class: "lab-modal-title", text: plan.title }), h("p", { text: lt(placed.error === "esp" ? "lab.plan.esp" : "lab.plan.noBoard") }),
+      h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })));
+    return;
+  }
+  const notes: HTMLElement[] = [];
+  if (placed.skipped.length) notes.push(h("p", { class: "lab-warn-line", text: lt("lab.plan.skipped", { parts: placed.skipped.join(", ") }) }));
+  if (placed.missingLibs.length) notes.push(h("p", { class: "lab-warn-line", text: lt("lab.plan.libs", { libs: placed.missingLibs.join(", ") }) }));
+  if (placed.loose.length) notes.push(h("p", { class: "lab-warn-line", text: lt("lab.plan.loose", { ends: placed.loose.slice(0, 6).join(", ") }) }));
+  const count = placed.circuit.parts.length - 2 + placed.circuit.links.filter((l) => l.type === "resistor").length;
+  modal(
+    h("span", { class: "lab-kicker", text: lt("lab.plan.from") }),
+    h("b", { class: "lab-modal-title", text: plan.title }),
+    plan.summary ? h("p", { class: "lab-muted", text: plan.summary }) : null,
+    h("p", { text: lt("lab.plan.ready", { n: count, steps: placed.steps.length }) }),
+    ...notes,
+    h("div", { class: "lab-plan-choice" },
+      h("button", { class: "lab-plan-btn pink", onclick: () => { closeModal(); openPlan(plan, placed, "build"); } },
+        h("b", { text: lt("lab.plan.build") }), h("span", { text: lt("lab.plan.buildWhat") })),
+      h("button", { class: "lab-plan-btn", onclick: () => { closeModal(); openPlan(plan, placed, "guide"); } },
+        h("b", { text: lt("lab.plan.guide") }), h("span", { text: lt("lab.plan.guideWhat") }))),
+  );
+}
+
+function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
+  const pinLine = (q: { pin: string; to: string[] }) => `• ${q.pin} → ${q.to.join(", ")}`;
+  const steps = placed.steps.map((s) => (s.part ? lt("lab.plan.add", { part: s.part.name }) : lt("lab.plan.s0")));
+  const hints = placed.steps.map((s) => (s.part ? [s.part.why ?? "", ...s.pins.map(pinLine)].filter(Boolean).join("\n") : lt("lab.plan.h0")));
+  const ready: ReadyProject = {
+    id: "plan",
+    level: "beginner",
+    program: "custom",
+    steps: placed.steps.map((s) => ({ add: s.add, focus: s.focus })),
+    circuit: placed.circuit,
+    texts: { title: plan.title, learn: plan.summary ?? "", steps, hints },
+  };
+  if (running) setRunning(false);
+  history.push(clone(circuit));
+  const step = mode === "build" ? ready.steps.length : 0;
+  project = { kind: "ready", ready, step, fixed: false };
+  dirty = true;
+  selected = null;
+  ui.missionFolded = false;
+  ui.hintOpen = mode === "guide";
+  loadedProgram = ""; // new code: reload the chip and the editor
+  setCircuit(circuitAt(ready, step, false), true);
+  renderCode();
+  renderLeft();
+  setTimeout(() => bench.setView("home"), 60);
+  // Build it for me: compile Emery's code and run it straight away.
+  if (mode === "build") {
+    ui.codeOpen = true;
+    renderCode();
+    if (build.compiler?.found) void checkAndUpload();
+  }
+}
+
 function openReady(r: ReadyProject) {
   if (running) setRunning(false);
   history.push(clone(circuit));
@@ -3749,6 +3968,7 @@ async function start() {
   renderAll();
   openReady(READY[0]);
   void refreshSaved();
+  checkImport();
 }
 
 // The lab window is created hidden when Emery starts. Build the 3D scene only
@@ -3756,8 +3976,17 @@ async function start() {
 // WebView2 window still reports itself "visible", so that can't be used.)
 // Outside Emery (a plain browser, for testing) there is no event: start now.
 if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
-  void listen("lab-open", () => void start());
-  window.addEventListener("focus", () => void start());
+  void listen("lab-open", () => void start().then(() => checkImport()));
+  // A plan sent from the Project Builder (or Telegram) while the lab is open.
+  void listen<{ plan: Plan; at: number }>("lab-import", (e) => {
+    try {
+      localStorage.setItem(IMPORT_KEY, JSON.stringify(e.payload));
+    } catch {
+      /* use it straight away below */
+    }
+    void start().then(() => checkImport());
+  });
+  window.addEventListener("focus", () => void start().then(() => checkImport()));
   // After a reload (F5, or the dev server updating the page) the window is
   // already open, so neither event comes again: ask the window itself, and start
   // as soon as someone moves the mouse over it.
@@ -3786,6 +4015,10 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     runFor: (sec: number) => chip.runUntil(chip.time + sec),
     freq: (pin: number) => chip.freq(pin),
     roomApi: () => room,
+    importPlan: (plan: Plan) => importDialog(plan),
+    checkImport: () => checkImport(),
+    openChat: () => { chat.open = true; renderChat(); },
+    mission: () => document.querySelector("#mission")?.textContent ?? "",
     radarEcho: () => (room?.isOpen && room.mode === "radar" ? room.radarMm() : null),
     send: (text: string) => chip.send(text),
     updatePiezos: () => { updatePiezos(); return document.getElementById("piezo-note")?.textContent ?? null; },

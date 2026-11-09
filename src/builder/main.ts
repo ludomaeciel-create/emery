@@ -4,6 +4,7 @@
 
 import "./builder.css";
 import { Bridge, onDragDrop, onEvent } from "../core/bridge";
+import { sendToLab as toLab } from "./toLab";
 import type { Settings } from "../core/state";
 import { DEFAULT_SETTINGS, State } from "../core/state";
 import { h, clear } from "../views/dom";
@@ -24,6 +25,12 @@ interface Plan {
   libraries: string[];
   warnings: string[];
   test: string;
+}
+
+/** Hand the plan to Emery Lab, with the conversation so Emery in the lab knows what was said. */
+async function sendToLab(p: Plan) {
+  const history = turns.slice(-10).map((t) => `${t.role === "user" ? "Student" : "Emery"}: ${t.text.replace(/\(Plan: [\s\S]*\)$/, "(made the plan)").slice(0, 700)}`);
+  await toLab(p, history);
 }
 
 interface Reply {
@@ -333,6 +340,25 @@ function drawPlan() {
       h("div", { class: "b-row" }, save, copy, folder),
       note,
     ));
+  }
+
+  // 🔬 Open it in Emery Lab: built on the bench, ready to run (or step by step).
+  {
+    const labBtn = h("button", { class: "b-btn primary", text: t("b.labOpen") }) as HTMLButtonElement;
+    const labNote = h("div", { class: "b-sim-note" });
+    labBtn.addEventListener("click", async () => {
+      clear(labNote);
+      labBtn.disabled = true;
+      try {
+        await sendToLab(p);
+        labNote.append(h("p", { class: "b-hint", text: t("b.labOpened") }));
+      } catch (err) {
+        labNote.append(h("p", { class: "b-status", text: errText(err) }));
+      } finally {
+        labBtn.disabled = false;
+      }
+    });
+    planEl.append(section(t("b.labTitle"), h("p", { class: "b-hint", text: t("b.labHint") }), h("div", { class: "b-row" }, labBtn), labNote));
   }
 
   // 🧪 Test it in a simulator before buying anything.

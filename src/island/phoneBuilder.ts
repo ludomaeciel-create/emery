@@ -16,6 +16,7 @@ import { t } from "../core/i18n";
 import { forReader } from "../core/level";
 import { wiringSvg, type PlanPart, type PlanWire } from "../builder/diagram";
 import { toBenchTwin } from "../builder/benchtwin";
+import { sendToLab } from "../builder/toLab";
 
 interface PlanPartP extends PlanPart {
   price?: number;
@@ -239,7 +240,7 @@ async function sendPlan(plan: Plan, say?: string) {
 async function nextButtons() {
   await ask(t("pb.next"), [
     [[t("pb.aSteps"), "act:steps"], [t("pb.aQuiz"), "act:quiz"]],
-    [[t("pb.aTest"), "act:test"]],
+    [[t("pb.aLab"), "act:lab"], [t("pb.aTest"), "act:test"]],
     [[t("pb.aMissing"), "act:missing"], [t("pb.aNew"), "act:new"]],
   ]);
 }
@@ -358,6 +359,13 @@ export async function builderOnButton(data: string) {
       if (value === "steps") await sendSteps(s.plan);
       else if (value === "quiz") await sendQuiz(s.plan);
       else if (value === "test") await sendTest(s.plan);
+      else if (value === "lab") {
+        // Open it in Emery Lab on the PC, with this chat so Emery there remembers it.
+        const p = s.plan;
+        const history = s.turns.slice(-10).map((x) => `${x.role === "user" ? "Student" : "Emery"}: ${x.text.slice(0, 700)}`);
+        await sendToLab({ title: p.title || t("pb.project"), summary: p.summary, parts: p.parts ?? [], wires: p.wires ?? [], code: p.code ?? "", libraries: p.libraries }, history);
+        await send(t("pb.labOpened"));
+      }
       else if (value === "missing") {
         s.step = "missing";
         await send(t("pb.qMissing"));

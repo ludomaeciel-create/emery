@@ -100,11 +100,13 @@ export interface ReadyProject {
   circuit: Circuit;
   /** A mistake built in on purpose, and its fix. */
   mistake?: { led: string; remove: string; add: Linked };
+  /** Words written for this project (a plan from the Project Builder) instead of i18n keys. */
+  texts?: { title: string; learn: string; steps: string[]; hints: string[] };
 }
 
 // The Arduino and breadboard always sit in the same spots in ready projects.
-const UNO: Placed = { id: "uno", type: "uno", x: -62, z: 4, rot: 0 };
-const BB: Placed = { id: "bb", type: "breadboard", x: 58, z: 4, rot: 0 };
+export const UNO: Placed = { id: "uno", type: "uno", x: -62, z: 4, rot: 0 };
+export const BB: Placed = { id: "bb", type: "breadboard", x: 58, z: 4, rot: 0 };
 
 const hole = (name: string) => {
   const h = breadboardHoles().get(name)!;
@@ -833,6 +835,7 @@ export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circui
     program: p.program,
     parts: p.circuit.parts.filter((x) => ids.has(x.id)),
     links: p.circuit.links.filter((x) => ids.has(x.id)),
+    ...(p.program === "custom" && p.circuit.code ? { code: p.circuit.code } : {}),
   };
   if (fixed && p.mistake && ids.has(p.mistake.remove)) {
     c.links = c.links.filter((l) => l.id !== p.mistake!.remove);
