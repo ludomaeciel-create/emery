@@ -646,7 +646,7 @@ export class TestRoom {
   private focus(): THREE.Vector3 {
     if (this.mode === "drone") return this.drone.position.clone().add(new THREE.Vector3(0, 80, 0));
     if (this.mode === "radar") return new THREE.Vector3(1600, 100, 0);
-    if (this.mode === "street") return new THREE.Vector3(-3000, 600, 0);
+    if (this.mode === "street") return new THREE.Vector3(-3500, 2200, 900);
     return new THREE.Vector3(this.x, 60, this.z);
   }
 
@@ -656,12 +656,12 @@ export class TestRoom {
     this.controls.enabled = cam === "orbit";
     const f = this.focus();
     if (cam === "orbit") {
-      const off = this.mode === "street" ? new THREE.Vector3(-12000, 9000, 4300) : this.mode === "drone" ? new THREE.Vector3(-2600, 1500, 2600) : this.mode === "radar" ? new THREE.Vector3(-1500, 1500, 1500) : new THREE.Vector3(-1000, 1050, 1250);
+      const off = this.mode === "street" ? new THREE.Vector3(-19000, 3700, -3800) : this.mode === "drone" ? new THREE.Vector3(-2600, 1500, 2600) : this.mode === "radar" ? new THREE.Vector3(-1500, 1500, 1500) : new THREE.Vector3(-1000, 1050, 1250);
       if (home || this.camera.position.distanceTo(f) > 8000 || this.camera.position.distanceTo(f) < 200) {
         this.camera.position.copy(f).add(off);
         if (this.mode === "car") this.camera.position.set(-3600, 3300, 4300);
         if (this.mode === "radar") this.camera.position.set(-2300, 2600, 2600);
-        if (this.mode === "street") this.camera.position.set(-15000, 9500, 4300);
+        if (this.mode === "street") this.camera.position.set(-24000, 5200, -3200);
       }
       this.controls.target.copy(this.mode === "car" && home ? new THREE.Vector3(0, 0, 0) : f);
       this.camera.up.set(0, 1, 0);

@@ -1575,7 +1575,16 @@ function updateRoomStreet() {
   const t = trafficLeds();
   if (!room || !t) return;
   const lit = (id: string) => running && (solved?.leds.get(id)?.level ?? 0) > 0.3;
-  room.setStreetLights(lit(t.r), lit(t.y), lit(t.g));
+  const r = lit(t.r), y = lit(t.y), g = lit(t.g);
+  room.setStreetLights(r, y, g);
+  const card = document.getElementById("room-light");
+  if (!card) return;
+  card.hidden = room.mode !== "street";
+  for (const [cls, on] of [["r", r], ["y", y], ["g", g]] as const) card.querySelector(`.${cls}`)?.classList.toggle("on", on);
+  const key = !running ? "off" : r ? "red" : y ? "yellow" : g ? "green" : "dark";
+  card.dataset.light = key;
+  $("#room-light-title").textContent = lt(`lab.street.${key}` as LabKey);
+  $("#room-light-text").textContent = lt(`lab.street.${key}.what` as LabKey);
 }
 
 /** People in the street press the crossing button: press the bench's button for a moment. */
@@ -1638,6 +1647,10 @@ function toggleRoom() {
         h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
+    // The street's "what's happening" card: the light now, and what it means for cars and people.
+    view.append(h("div", { class: "lab-room-light", id: "room-light", hidden: "" },
+      h("div", { class: "lab-tl" }, h("i", { class: "r" }), h("i", { class: "y" }), h("i", { class: "g" })),
+      h("div", {}, h("b", { id: "room-light-title" }), h("p", { id: "room-light-text" }))));
     room.street.onButton = pressCrossingButton;
     room.onBump = (b) => { bump.hidden = !b; };
     room.words = {
@@ -1678,6 +1691,7 @@ function configureRoom() {
   $("#room-reset").textContent = lt(kind === "drone" ? "lab.room.resetDrone" : kind === "radar" || kind === "street" ? "lab.room.resetThings" : "lab.room.reset");
   // The radar screen stays in view over the radar room, set to see across it.
   $("#radar").classList.toggle("over-room", kind === "radar");
+  $("#room-light").hidden = kind !== "street";
   if (kind === "radar") {
     if (radar.range < 200) radar.range = 200;
     renderRadar();

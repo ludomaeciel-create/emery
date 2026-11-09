@@ -199,6 +199,7 @@ export function makeCar(seed = 0): THREE.Group {
   const paint = new THREE.MeshPhysicalMaterial({ color: CAR_COLORS[seed % CAR_COLORS.length], roughness: 0.3, metalness: 0.5, clearcoat: 1, clearcoatRoughness: 0.15 });
   const glass = new THREE.MeshPhysicalMaterial({ color: "#1B2530", roughness: 0.05, metalness: 0.6 });
   const black = std("#1A1B1D", { roughness: 0.8 });
+  const tail = new THREE.MeshBasicMaterial({ color: "#4A0A0C", toneMapped: false });
   g.add(mesh(rbox(4200, 700, 1760, 200), paint, 0, 600, 0));
   g.add(mesh(rbox(2300, 650, 1580, 260), paint, -250, 1180, 0));
   // Windows: a slightly smaller dark box inside the cabin shows through as glass.
@@ -206,8 +207,10 @@ export function makeCar(seed = 0): THREE.Group {
   g.add(mesh(rbox(4230, 160, 1780, 70), black, 0, 330, 0));
   for (const z of [-620, 620]) {
     g.add(mesh(new THREE.BoxGeometry(60, 140, 300), new THREE.MeshStandardMaterial({ color: "#FFF8E8", emissive: "#FFF2C8", emissiveIntensity: 0.6 }), 2110, 700, z, false));
-    g.add(mesh(new THREE.BoxGeometry(60, 140, 300), new THREE.MeshStandardMaterial({ color: "#B3151B", emissive: "#7A0A0E", emissiveIntensity: 0.5 }), -2110, 720, z, false));
+    g.add(mesh(new THREE.BoxGeometry(60, 140, 300), tail, -2110, 720, z, false));
   }
+  // Brake lights: street.ts turns them bright red while the car slows or waits.
+  g.userData.tail = tail;
   const tyre = std("#151617", { roughness: 0.9 }), rim = std("#B9BEC4", { metalness: 0.8, roughness: 0.3 });
   for (const x of [-1350, 1350]) for (const z of [-800, 800]) {
     const w = mesh(new THREE.CylinderGeometry(330, 330, 230, 24), tyre, x, 330, z);
@@ -269,40 +272,88 @@ export interface Signal {
   walk(on: boolean): void;
 }
 
-/** A traffic-light pole: the car lights face +x, the walk light faces +z, a push button below it. */
-export function makeSignal(): Signal {
-  const g = new THREE.Group();
-  const metal = std("#2E3338", { metalness: 0.5, roughness: 0.5 });
-  g.add(mesh(new THREE.CylinderGeometry(70, 90, 3600, 12), metal, 0, 1800, 0));
-  g.add(mesh(rbox(300, 950, 340, 50), std("#1D2024", { roughness: 0.6 }), 120, 3300, 0));
-  const lamp = (color: string, y: number) => {
-    const m = new THREE.MeshStandardMaterial({ color: "#2A2C2F", emissive: color, emissiveIntensity: 0 });
-    const l = mesh(new THREE.CylinderGeometry(110, 110, 30, 20), m, 280, y, 0, false);
-    l.rotation.z = Math.PI / 2;
-    g.add(l);
-    const visor = mesh(new THREE.CylinderGeometry(130, 130, 120, 20, 1, true, 0, Math.PI), metal, 320, y + 10, 0, false);
+/** A soft glow round a lit lamp. */
+let glowTex: THREE.Texture | null = null;
+function glow(color: string, size: number) {
+  glowTex ??= canvasTex(64, 64, (c, w, h) => {
+    const g = c.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.25, "rgba(255,255,255,0.55)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  });
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }));
+  sp.scale.setScalar(size);
+  sp.visible = false;
+  return sp;
+}
+
+/** One lamp: its own colour, bright when on, dim (but still that colour) when off. */
+function lamp(g: THREE.Group, color: string, x: number, y: number, z: number, r: number, face: "x" | "z") {
+  const off = new THREE.Color(color).multiplyScalar(0.12);
+  const mat = new THREE.MeshBasicMaterial({ color: off, toneMapped: false });
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 32), mat);
+  m.position.set(x, y, z);
+  m.rotation.y = face === "x" ? Math.PI / 2 : 0;
+  g.add(m);
+  const halo = glow(color, r * 6);
+  halo.position.set(x + (face === "x" ? 40 : 0), y, z + (face === "z" ? 40 : 0));
+  g.add(halo);
+  return (on: boolean) => {
+    mat.color.set(on ? new THREE.Color(color) : off);
+    halo.visible = on;
+  };
+}
+
+/** A signal head: a black box with red, yellow and green lamps under visors, facing +x. */
+function signalHead(g: THREE.Group, x: number, y: number, z: number) {
+  const metal = std("#1B1D20", { roughness: 0.6 });
+  g.add(mesh(rbox(260, 1250, 420, 50), metal, x, y, z));
+  // A white border makes it stand out against the sky, as on real ones.
+  g.add(mesh(new THREE.BoxGeometry(20, 1450, 600), std("#E9ECEF"), x - 140, y, z));
+  const fronts: ((on: boolean) => void)[] = [];
+  for (const [i, color] of ["#FF2B2B", "#FFB000", "#19E36B"].entries()) {
+    const ly = y + 380 - i * 380;
+    fronts.push(lamp(g, color, x + 132, ly, z, 145, "x"));
+    const visor = mesh(new THREE.CylinderGeometry(165, 165, 200, 20, 1, true, 0, Math.PI), metal, x + 230, ly + 15, z, false);
     visor.rotation.set(Math.PI / 2, 0, Math.PI / 2);
     g.add(visor);
-    return m;
-  };
-  const r = lamp("#FF2A2A", 3600), y = lamp("#FFB21A", 3300), gr = lamp("#22E07A", 3000);
-  // The pedestrian light and its push button, facing across the road.
-  g.add(mesh(rbox(300, 520, 220, 40), std("#1D2024"), 0, 2500, 160));
-  const man = (color: string, y0: number) => {
-    const m = new THREE.MeshStandardMaterial({ color: "#2A2C2F", emissive: color, emissiveIntensity: 0 });
-    g.add(mesh(new THREE.BoxGeometry(170, 170, 10), m, 0, y0, 275, false));
-    return m;
-  };
-  const stop = man("#FF2A2A", 2620), go = man("#22E07A", 2380);
-  g.add(mesh(rbox(160, 220, 110, 30), std("#E1C23A"), 0, 1150, 120));
-  const on = (m: THREE.MeshStandardMaterial, lit: boolean) => {
-    m.emissiveIntensity = lit ? 2.2 : 0.04;
-    m.color.set(lit ? "#FFFFFF" : "#2A2C2F");
-  };
+  }
+  return fronts;
+}
+
+/** A traffic-light pole: the car lights face +x (one on the pole, one over the lane at `reach`
+ *  along +z), the walk light faces +z, a push button below it. */
+export function makeSignal(reach = 0): Signal {
+  const g = new THREE.Group();
+  const metal = std("#2E3338", { metalness: 0.5, roughness: 0.5 });
+  const tall = reach ? 5600 : 3600;
+  g.add(mesh(new THREE.CylinderGeometry(80, 100, tall, 12), metal, 0, tall / 2, 0));
+  const heads = [signalHead(g, 160, 3000, 0)];
+  if (reach) {
+    const arm = mesh(new THREE.CylinderGeometry(55, 55, reach + 300, 10), metal, 0, 5450, reach / 2);
+    arm.rotation.x = Math.PI / 2;
+    g.add(arm);
+    heads.push(signalHead(g, 160, 4750, reach));
+  }
+  // The pedestrian light (a standing man on red, a walking one on green) and its push button.
+  g.add(mesh(rbox(340, 640, 200, 40), std("#1B1D20"), 0, 2000, 170));
+  const stop = lamp(g, "#FF2B2B", 0, 2150, 272, 110, "z"), go = lamp(g, "#19E36B", 0, 1850, 272, 110, "z");
+  g.add(mesh(rbox(180, 240, 120, 30), std("#E1C23A"), 0, 1150, 130));
   return {
     group: g,
-    set(a, b, c) { on(r, a); on(y, b); on(gr, c); },
-    walk(w) { on(go, w); on(stop, !w); },
+    set(a, b, c) {
+      for (const [r, y, gr] of heads) {
+        r(a);
+        y(b);
+        gr(c);
+      }
+    },
+    walk(w) {
+      go(w);
+      stop(!w);
+    },
   };
 }
 

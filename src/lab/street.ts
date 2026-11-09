@@ -7,6 +7,7 @@
 // Millimetres; the road runs along x, the crossing is at x = 0.
 
 import * as THREE from "three";
+import { canvasTex } from "./parts";
 import { asphalt, makeBench, makeBuilding, makeCar, makeLamp, makePerson, makeRoundTree, makeSignal, paving, type Signal, type Walker } from "./city";
 
 const LANE = 1600; // lane middles at z = ±LANE (cars going +x on +z)
@@ -17,11 +18,24 @@ const CAR_L = 4200;
 const V0 = 9000; // 32 km/h
 const A = 2600, B = 4500; // speeding up, braking (mm/s²)
 
+/** "STOP" painted on the road, read by the driver coming up to the line. */
+const stopWord = () =>
+  canvasTex(256, 100, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = "#EDEDE6";
+    c.font = "bold 92px sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText("STOP", w / 2, h / 2 + 4);
+  });
+
 interface Car {
   group: THREE.Group;
   dir: 1 | -1; // +1: along +x in the +z lane
   x: number; // its front, along its own way
   v: number;
+  /** Speeding up (+) or braking (−), mm/s². */
+  acc: number;
   waited: boolean;
 }
 
@@ -72,6 +86,13 @@ export class Street {
     for (let x = -78000; x < 78000; x += 6000) if (Math.abs(x) > WALK + STOP) flat(3000, 120, x, 0, white);
     for (let z = -ROAD + 350; z < ROAD; z += 900) flat(2 * WALK, 450, 0, z, white);
     flat(250, ROAD, -STOP - WALK + 125, LANE - 50, white);
+    for (const d of [1, -1]) {
+      const word = new THREE.Mesh(new THREE.PlaneGeometry(2600, 1000), new THREE.MeshStandardMaterial({ map: stopWord(), transparent: true, roughness: 0.8 }));
+      word.rotation.x = -Math.PI / 2;
+      word.rotation.z = d > 0 ? -Math.PI / 2 : Math.PI / 2;
+      word.position.set(d * (-STOP - WALK - 1400), 5, d * LANE);
+      g.add(word);
+    }
     flat(250, ROAD, STOP + WALK - 125, -LANE + 50, white);
     // Pavements with kerbs, then buildings.
     const pave = new THREE.MeshStandardMaterial({ map: paving(60, 3), roughness: 0.9 });
@@ -106,7 +127,8 @@ export class Street {
     }
     // The traffic lights: one for each way, at its stop line; walk lights face the crossing.
     for (const s of [1, -1] as const) {
-      const sig = makeSignal();
+      // The cars' own light: on the pole, and hanging over their lane.
+      const sig = makeSignal(ROAD + 450 - LANE);
       sig.group.position.set(-s * (STOP + WALK), 150, s * (ROAD + 450));
       // Car lights face the cars coming (toward −x for the +x lane), walk light faces across.
       sig.group.rotation.y = s > 0 ? Math.PI : 0;
@@ -161,7 +183,7 @@ export class Street {
     const group = makeCar(this.seed++);
     group.traverse((o) => ((o as THREE.Mesh).castShadow = true));
     this.group.add(group);
-    this.cars.push({ group, dir, x, v: V0 * 0.8, waited: false });
+    this.cars.push({ group, dir, x, v: V0 * 0.8, acc: 0, waited: false });
   }
 
   reset() {
@@ -207,6 +229,7 @@ export class Street {
       let acc = A * (1 - (c.v / V0) ** 4 - (Math.max(0, want) / Math.max(1, gap)) ** 2);
       acc = Math.max(-3 * B, acc);
       c.v = Math.max(0, c.v + acc * dt);
+      c.acc = acc;
       if (c.v < 200) c.waited = true;
       const was = c.x;
       c.x += c.v * dt;
@@ -263,6 +286,8 @@ export class Street {
       const mid = c.x - CAR_L / 2;
       c.group.position.set(c.dir * mid, 0, c.dir * LANE);
       c.group.rotation.y = c.dir > 0 ? 0 : Math.PI;
+      const tail = c.group.userData.tail as THREE.MeshBasicMaterial | undefined;
+      tail?.color.set(c.v < 300 || c.acc < -600 ? "#FF2020" : "#4A0A0C");
     }
     for (const p of this.people) {
       p.w.group.position.set(p.x, Math.abs(p.z) > ROAD ? 150 : 0, p.z);

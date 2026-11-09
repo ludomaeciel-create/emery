@@ -431,3 +431,16 @@ body.focus .lab-rail { display: none !important; }
 .lab-room-cams { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255,255,255,0.06); }
 .lab-room-cams .lab-chip { border-radius: 999px; }
 .lab-radar.over-room { z-index: 6; top: 64px; }
+/* The street's "what's happening" card. */
+.lab-room-light { position: absolute; left: 14px; top: 14px; z-index: 2; display: flex; gap: 12px; align-items: center; max-width: 360px; padding: 10px 14px 10px 10px; border-radius: 14px; background: rgba(14, 18, 24, 0.86); color: #E8EDF3; box-shadow: 0 6px 22px rgba(0,0,0,0.35); }
+.lab-room-light b { display: block; font-size: 16px; letter-spacing: 0.02em; }
+.lab-room-light p { margin: 3px 0 0; font-size: 13px; line-height: 1.4; color: #C3CCD6; }
+.lab-room-light[data-light="red"] b { color: #FF5252; }
+.lab-room-light[data-light="yellow"] b { color: #FFC233; }
+.lab-room-light[data-light="green"] b { color: #2EE57F; }
+.lab-tl { display: flex; flex-direction: column; gap: 5px; padding: 6px; border-radius: 10px; background: #050608; border: 2px solid #3A4048; }
+.lab-tl i { width: 22px; height: 22px; border-radius: 50%; display: block; }
+.lab-tl .r { background: #3A0D0D; } .lab-tl .y { background: #3A2C05; } .lab-tl .g { background: #06301A; }
+.lab-tl .r.on { background: #FF2B2B; box-shadow: 0 0 12px #FF2B2B; }
+.lab-tl .y.on { background: #FFB000; box-shadow: 0 0 12px #FFB000; }
+.lab-tl .g.on { background: #19E36B; box-shadow: 0 0 12px #19E36B; }
