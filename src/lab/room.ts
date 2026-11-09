@@ -4,8 +4,8 @@
 //           its ultrasonic sensor hears the walls and boxes).
 //   drone — an outdoor field with trees, a shed and race gates, where the quad
 //           flies on the keyboard through its real flight controller.
-//   radar — a room where the sonar turret sweeps, and you move things in front
-//           of it (a ball, a cardboard person, a toy car, keys, a little drone)
+//   radar — an outpost yard where the sonar turret sweeps, and you move things in front
+//           of it (a ball, a crate, a cardboard person, an RC car, two drones)
 //           and watch them appear on the radar screen.
 // The circuit stays on the bench; the room only takes what the parts do.
 //
@@ -13,9 +13,9 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { makeBattery, makeBlock, makeDriver, makeFc, makeF450, makeGear, makeRx, makeSonar, makeTurret, makeUno, std, type Motor, type Quadframe, type Servo } from "./parts";
+import { makeBattery, makeBlock, makeDriver, makeFc, makeF450, makeGear, makeRx, makeSonar, canvasTex, makeTurret, makeUno, std, type Motor, type Quadframe, type Servo } from "./parts";
 import { QuadFlight, type Arm, type Out, type Sticks } from "./drone";
-import { GATE_BAR, GATE_BOTTOM, GATE_H, GATE_W, makeBall, makeGate, makeKeys, makeMiniDrone, makeShed, makeStandee, makeToyCar, makeTree, woodTexture, type Gate, type MiniDrone } from "./scenery";
+import { GATE_BAR, GATE_BOTTOM, GATE_H, GATE_W, groundTexture, makeBall, makeFence, makeFpvDrone, makeGate, makeMiniDrone, makeSandbag, makeShed, makeStandee, makeToyCar, makeTree, type Gate, type MiniDrone } from "./scenery";
 
 const ROOM_W = 2400, ROOM_D = 1600, WALL = 160;
 const BOX = 150; // the boxes are 15 cm cubes
@@ -26,13 +26,29 @@ const EYE_X = 150; // where the sensor's eyes are, ahead of the axle
 /** A TT gear motor on 4 × AA through an L298N: about 680 mm/s at 6 V across it. */
 const MM_PER_S_PER_VOLT = 680 / 6;
 
-// The radar room: 2.6 × 2.4 m, the turret near one wall looking across it.
-const RX = 1300, RZ = 1200;
-const TUR_X = -1050, TUR_Z = 0, STAND_H = 60;
+// The radar yard: an outpost with the turret on a concrete pad behind sandbags,
+// looking out over open ground. An HC-SR04 hears up to about 4 m, so that is
+// the yard's depth; past it nothing comes back.
+const AX0 = -1200, AX1 = 6500, AZ = 4500;
+const TUR_X = 0, TUR_Z = 0, STAND_H = 60;
 /** Height of the sensor's eyes above the floor, and how wide its sound spreads (up and down, each way). */
 const EYE_H = STAND_H + 35, SPREAD = Math.tan((15 * Math.PI) / 180);
 
 export type RoomMode = "car" | "drone" | "radar";
+
+/** A distance label painted on the ground. */
+const canvasLabel = (text: string) =>
+  canvasTex(256, 128, (c, w, h) => {
+    c.fillStyle = "rgba(20, 40, 28, 0.55)";
+    c.beginPath();
+    c.roundRect(8, 24, w - 16, h - 48, 30);
+    c.fill();
+    c.fillStyle = "#BFF5D2";
+    c.font = "bold 60px sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(text, w / 2, h / 2 + 2);
+  });
 /** orbit: turn around it with the mouse · chase: behind it · fpv: from its own eyes · top: from above. */
 export type CamMode = "orbit" | "chase" | "fpv" | "top";
 export const CAMS: CamMode[] = ["orbit", "chase", "fpv", "top"];
@@ -46,6 +62,17 @@ interface Box {
 /** Something on the radar room's floor: a circle seen from above, from y0 to y1 high. */
 interface Thing {
   name: string;
+  /** Where it starts (Put things back). */
+  home: [number, number];
+  /** It walks, drives or flies toward the turret when you press Approach, at this many mm/s. */
+  speed?: number;
+  /** How close to the turret it comes, mm. */
+  stop?: number;
+  /** A drone's flying height, mm. */
+  hover?: number;
+  /** The direction its model faces: 0 = +x, π = −x. */
+  face?: number;
+  props?: MiniDrone;
   group: THREE.Object3D;
   x: number;
   z: number;
@@ -90,7 +117,7 @@ export class TestRoom {
   private vr = 0;
   private targetL = 0;
   private targetR = 0;
-  private dragging: { set: (x: number, z: number) => void } | null = null;
+  private dragging: { set: (x: number, z: number) => void; thing?: Thing } | null = null;
   private ray = new THREE.Raycaster();
   private floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   mode: RoomMode = "car";
@@ -122,14 +149,13 @@ export class TestRoom {
   private turret: Servo | null = null;
   private turretAngle = 90;
   private things: Thing[] = [];
-  private mini: MiniDrone | null = null;
   private beam = new THREE.Group();
   private beamFan!: THREE.Mesh;
   private beamMat = new THREE.MeshBasicMaterial({ color: "#3FD07A", transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
   private seenMark!: THREE.Mesh;
-  /** The little drone flies a figure of eight by itself (until you grab it). */
-  miniFlies = true;
-  private miniT = 0;
+  /** The movers (the person, the RC car, the drones) come toward the turret. */
+  approach = false;
+  private radarT = 0;
   /** A line for the bar above the room. */
   onStatus: (text: string, tone: "ok" | "warn" | "bad") => void = () => {};
   /** Words for the states, in the lab's language. */
@@ -326,23 +352,50 @@ export class TestRoom {
 
   private buildRadarRoom() {
     const g = this.radarRoom;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * RX, 2 * RZ), new THREE.MeshStandardMaterial({ map: woodTexture(4, 6), roughness: 0.8 }));
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    g.add(floor);
-    // Distance rings on the floor around the turret, every 50 cm, like the radar screen.
-    for (const cm of [50, 100, 150, 200]) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(cm * 10 - 4, cm * 10 + 4, 96, 1, -Math.PI / 2, Math.PI), new THREE.MeshBasicMaterial({ color: "#3FD07A", transparent: true, opacity: 0.35 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), new THREE.MeshStandardMaterial({ map: groundTexture(60), roughness: 1 }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    g.add(ground);
+    // The concrete pad under the turret.
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(2400, 40, 2400), std("#A9ABA8", { roughness: 0.95 }));
+    pad.position.set(TUR_X - 300, -18, TUR_Z);
+    pad.receiveShadow = true;
+    g.add(pad);
+    // Distance marks on the ground, every 50 cm out to the sensor's 4 m, with a label each metre.
+    for (let cm = 50; cm <= 400; cm += 50) {
+      const metre = cm % 100 === 0;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(cm * 10 - (metre ? 8 : 4), cm * 10 + (metre ? 8 : 4), 128, 1, -Math.PI / 2, Math.PI), new THREE.MeshBasicMaterial({ color: "#3FD07A", transparent: true, opacity: metre ? 0.55 : 0.3 }));
       ring.rotation.x = -Math.PI / 2;
-      ring.position.set(TUR_X, 2, TUR_Z);
+      ring.position.set(TUR_X, 3, TUR_Z);
       g.add(ring);
+      if (metre) {
+        const tex = canvasLabel(`${cm / 100} m`);
+        const label = new THREE.Mesh(new THREE.PlaneGeometry(360, 180), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+        // Flat on the ground, read from the turret: the letters' "up" points away from it.
+        label.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)));
+        label.position.set(TUR_X + cm * 10 + 140, 4, TUR_Z);
+        g.add(label);
+      }
     }
-    const wallMat = new THREE.MeshStandardMaterial({ color: "#DCD6CB", roughness: 0.9 });
-    for (const [w, d, x, z] of [[2 * RX + 40, 20, 0, -RZ - 10], [2 * RX + 40, 20, 0, RZ + 10], [20, 2 * RZ, -RX - 10, 0], [20, 2 * RZ, RX + 10, 0]]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 300, d), wallMat);
-      m.position.set(x, 150, z);
-      m.castShadow = m.receiveShadow = true;
-      g.add(m);
+    // Sandbags in an arc behind the turret, three rows.
+    for (let row = 0; row < 3; row++)
+      for (let i = 0; i < 9; i++) {
+        const th = Math.PI * 0.55 + ((i + (row % 2) * 0.5) / 8.5) * Math.PI * 0.9, r = 1150;
+        const bag = makeSandbag();
+        bag.position.set(TUR_X + Math.cos(th) * r, 60 + row * 125, TUR_Z + Math.sin(th) * r);
+        bag.rotation.y = -Math.atan2(Math.cos(th), -Math.sin(th));
+        g.add(bag);
+      }
+    // A fence round the yard, a guard hut behind, trees beyond.
+    g.add(makeFence(7000, -5200, 7000, 5200), makeFence(-3500, -5200, 7000, -5200), makeFence(-3500, 5200, 7000, 5200));
+    const hut = makeShed();
+    hut.position.set(-3200, 0, -3400);
+    hut.rotation.y = Math.PI / 2;
+    g.add(hut);
+    for (let i = 0; i < 14; i++) {
+      const tree = makeTree(1 + (i % 3) * 0.2);
+      tree.position.set(9500 + (i % 4) * 1800, 0, -11000 + i * 1700);
+      g.add(tree);
     }
     // The turret on a small stand.
     const stand = new THREE.Mesh(new THREE.BoxGeometry(90, STAND_H, 90), std("#2B2F35", { roughness: 0.6 }));
@@ -364,30 +417,39 @@ export class TestRoom {
     g.add(this.beam);
     this.seenMark = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), new THREE.MeshBasicMaterial({ color: "#3FD07A", transparent: true, opacity: 0.9, depthWrite: false }));
     this.seenMark.rotation.x = -Math.PI / 2;
-    this.seenMark.position.y = 4;
+    this.seenMark.position.y = 5;
     this.seenMark.visible = false;
     g.add(this.seenMark);
-    // Things to move in front of it.
-    const add = (name: string, group: THREE.Object3D, x: number, z: number, r: number, y0: number, y1: number, small = false, rot = 0) => {
+    // Things to move in front of it. The movers start out past 2.5 m.
+    const add = (name: string, group: THREE.Object3D, x: number, z: number, r: number, y0: number, y1: number, o: Partial<Thing> = {}) => {
       group.position.set(x, 0, z);
-      group.rotation.y = rot;
       g.add(group);
-      this.things.push({ name, group, x, z, r, y0, y1, small });
+      const th: Thing = { name, group, x, z, r, y0, y1, home: [x, z], ...o };
+      this.things.push(th);
+      this.face(th);
     };
-    add("ball", makeBall(), -450, 320, 110, 0, 220);
-    add("person", makeStandee(), 150, -380, 190, 0, 1700, false, 0);
-    add("car", makeToyCar(), -380, -260, 150, 0, 150, false, 0.6);
-    const box = makeBlock();
-    box.scale.setScalar(6);
-    add("box", box, 350, 470, 130, 0, 240);
-    add("keys", makeKeys(), -720, 90, 40, 0, 10, true);
-    this.mini = makeMiniDrone();
-    add("drone", this.mini.group, -250, 0, 130, 120, 180);
+    add("ball", makeBall(), 1500, 900, 110, 0, 220);
+    const crate = makeBlock();
+    crate.scale.setScalar(6);
+    add("box", crate, 1900, -700, 130, 0, 240);
+    add("person", makeStandee(), 3400, 2600, 190, 0, 1700, { speed: 350, face: Math.PI, stop: 900 });
+    add("car", makeToyCar(), 2800, -2400, 150, 0, 150, { speed: 450, face: 0, stop: 650 });
+    const mini = makeMiniDrone();
+    add("drone", mini.group, 3200, 1500, 130, 140, 190, { speed: 400, hover: 165, face: 0, props: mini, stop: 480 });
+    const fpv = makeFpvDrone();
+    add("fpv", fpv.group, 3700, -1200, 130, 190, 260, { speed: 750, hover: 220, face: 0, props: fpv, stop: 320 });
     g.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && o !== floor) (o as THREE.Mesh).castShadow = true;
+      if ((o as THREE.Mesh).isMesh && o !== ground && o !== pad) (o as THREE.Mesh).castShadow = true;
     });
     g.visible = false;
     this.scene.add(g);
+  }
+
+  /** Turn a mover to face the turret. */
+  private face(t: Thing) {
+    if (t.face === undefined) return;
+    const h = Math.atan2(TUR_Z - t.z, TUR_X - t.x);
+    t.group.rotation.y = -(h - t.face);
   }
 
   private buildCar() {
@@ -459,15 +521,21 @@ export class TestRoom {
     for (const o of this.indoor) o.visible = mode === "car";
     this.field.visible = mode === "drone";
     this.radarRoom.visible = mode === "radar";
-    this.scene.background = new THREE.Color(mode === "drone" ? "#9CC7E8" : "#1A222E");
-    this.scene.fog = mode === "drone" ? new THREE.Fog("#9CC7E8", 18000, 42000) : null;
+    const outside = mode !== "car";
+    this.scene.background = new THREE.Color(outside ? "#9CC7E8" : "#1A222E");
+    this.scene.fog = outside ? new THREE.Fog("#9CC7E8", 18000, 42000) : null;
     const sc = this.sun.shadow.camera;
     if (mode === "drone") Object.assign(sc, { left: -6000, right: 6000, top: 6000, bottom: -6000 });
-    else if (mode === "radar") Object.assign(sc, { left: -1600, right: 1600, top: 1500, bottom: -1500 });
+    else if (mode === "radar") Object.assign(sc, { left: -6000, right: 6000, top: 6000, bottom: -6000 });
     else Object.assign(sc, { left: -1500, right: 1500, top: 1100, bottom: -1100 });
     sc.updateProjectionMatrix();
-    this.sun.position.set(-900, 2400, 1300);
-    this.sun.target.position.set(0, 0, 0);
+    if (mode === "radar") {
+      this.sun.position.set(-2000, 7000, 3000);
+      this.sun.target.position.set(2000, 0, 0);
+    } else {
+      this.sun.position.set(-900, 2400, 1300);
+      this.sun.target.position.set(0, 0, 0);
+    }
     if (changed || !this.last) this.setCam(mode === "drone" ? "chase" : "orbit", true);
   }
 
@@ -476,7 +544,7 @@ export class TestRoom {
   /** Where the camera looks: the car, the drone, or the middle of the radar room. */
   private focus(): THREE.Vector3 {
     if (this.mode === "drone") return this.drone.position.clone().add(new THREE.Vector3(0, 80, 0));
-    if (this.mode === "radar") return new THREE.Vector3(-300, 100, 0);
+    if (this.mode === "radar") return new THREE.Vector3(1600, 100, 0);
     return new THREE.Vector3(this.x, 60, this.z);
   }
 
@@ -490,7 +558,7 @@ export class TestRoom {
       if (home || this.camera.position.distanceTo(f) > 8000 || this.camera.position.distanceTo(f) < 200) {
         this.camera.position.copy(f).add(off);
         if (this.mode === "car") this.camera.position.set(-1250, 1050, 1350);
-        if (this.mode === "radar") this.camera.position.set(-2450, 1500, 1350);
+        if (this.mode === "radar") this.camera.position.set(-2300, 2600, 2600);
       }
       this.controls.target.copy(this.mode === "car" && home ? new THREE.Vector3(-250, 0, 100) : f);
       this.camera.up.set(0, 1, 0);
@@ -518,8 +586,8 @@ export class TestRoom {
         cam.lookAt(p.x + Math.cos(h) * 600, p.y + 100, p.z + Math.sin(h) * 600);
       } else if (this.mode === "radar") {
         // Behind the turret, looking where it looks.
-        cam.position.lerp(new THREE.Vector3(TUR_X - 650, 420, TUR_Z), k);
-        cam.lookAt(TUR_X + 900, 60, TUR_Z);
+        cam.position.lerp(new THREE.Vector3(TUR_X - 900, 650, TUR_Z), k);
+        cam.lookAt(TUR_X + 2000, 60, TUR_Z);
       } else {
         const back = new THREE.Vector3(this.x - Math.cos(this.heading) * 650, 420, this.z - Math.sin(this.heading) * 650);
         cam.position.lerp(back, k);
@@ -535,7 +603,7 @@ export class TestRoom {
         // From the sensor's eyes, turning with the servo.
         const [dx, dz] = this.beamDir();
         cam.position.set(TUR_X + dx * 40, EYE_H + 25, TUR_Z + dz * 40);
-        cam.lookAt(TUR_X + dx * 1500, EYE_H - 20, TUR_Z + dz * 1500);
+        cam.lookAt(TUR_X + dx * 3000, EYE_H - 20, TUR_Z + dz * 3000);
       } else {
         const h = this.heading, ex = this.x + Math.cos(h) * (EYE_X + 25), ez = this.z + Math.sin(h) * (EYE_X + 25);
         cam.position.set(ex, 95, ez);
@@ -543,8 +611,8 @@ export class TestRoom {
       }
     } else {
       // Straight down from above, +x to the right (the rooms are wider than deep).
-      const hgt = this.mode === "drone" ? this.drone.position.y + 9000 : this.mode === "radar" ? 3500 : 2350;
-      const c = this.mode === "radar" ? new THREE.Vector3(-200, 0, 0) : this.mode === "car" ? new THREE.Vector3(0, 0, 0) : f;
+      const hgt = this.mode === "drone" ? this.drone.position.y + 9000 : this.mode === "radar" ? 7500 : 2350;
+      const c = this.mode === "radar" ? new THREE.Vector3(2200, 0, 0) : this.mode === "car" ? new THREE.Vector3(0, 0, 0) : f;
       cam.position.lerp(new THREE.Vector3(c.x, hgt, c.z + 1), Math.min(1, k * 1.5));
       cam.up.set(0, 0, -1);
       cam.lookAt(c.x, 0, c.z);
@@ -720,13 +788,8 @@ export class TestRoom {
     this.vl = this.vr = 0;
     this.place();
     if (this.mode === "radar") {
-      const home: Record<string, [number, number]> = { ball: [-450, 320], person: [150, -380], car: [-380, -260], box: [350, 470], keys: [-720, 90], drone: [-250, 0] };
-      for (const t of this.things) {
-        [t.x, t.z] = home[t.name] ?? [t.x, t.z];
-        t.group.position.set(t.x, t.group.position.y, t.z);
-      }
-      this.miniFlies = true;
-      this.miniT = 0;
+      for (const t of this.things) this.moveThing(t.name, ...t.home);
+      this.approach = false;
     }
   }
 
@@ -825,22 +888,21 @@ export class TestRoom {
     // An HC-SR04 hears about 15° wide (its datasheet): five rays across that.
     for (const a of [-0.13, -0.065, 0, 0.065, 0.13]) {
       const c = Math.cos(a), s = Math.sin(a), dx = bx * c - bz * s, dz = bx * s + bz * c;
-      for (const [w, d, o] of [[RX, dx, ox], [-RX, dx, ox], [RZ, dz, oz], [-RZ, dz, oz]] as const) {
-        if (Math.abs(d) < 1e-9) continue;
-        const t = (w - o) / d;
-        if (t > 0 && t < best) (best = t), (seen = null);
-      }
       for (const th of this.things) {
-        if (th.small && Math.abs(a) > 0.07) continue;
         const fx = th.x - ox, fz = th.z - oz, along = fx * dx + fz * dz;
-        if (along <= 0) continue;
-        const side2 = fx * fx + fz * fz - along * along;
-        if (side2 > th.r * th.r) continue;
-        const t = along - Math.sqrt(th.r * th.r - side2);
-        if (t <= 0 || t >= best) continue;
+        const near2 = fx * fx + fz * fz;
+        // Pushed right up against the sensor: the shortest echo it can measure, 2 cm.
+        let t: number;
+        if (near2 <= th.r * th.r) t = 20;
+        else {
+          if (along <= 0) continue;
+          const side2 = near2 - along * along;
+          if (side2 > th.r * th.r) continue;
+          t = Math.max(20, along - Math.sqrt(th.r * th.r - side2));
+        }
+        if (t >= best) continue;
         // The sound spreads up and down as it goes: does it reach that high (or that low)?
         if (th.y1 < EYE_H - SPREAD * t || th.y0 > EYE_H + SPREAD * t) continue;
-        if (th.small && t > 300) continue;
         best = t;
         seen = th;
       }
@@ -857,44 +919,62 @@ export class TestRoom {
     return this.things.map((t) => ({ name: t.name, x: Math.round(t.x), z: Math.round(t.z) }));
   }
 
-  /** Move a thing (for checks and for the buttons). */
+  /** Move a thing (for checks and dragging), kept in the yard and off the turret. */
   moveThing(name: string, x: number, z: number) {
     const t = this.things.find((t) => t.name === name);
     if (!t) return;
-    if (name === "drone") this.miniFlies = false;
-    t.x = Math.max(-RX + t.r, Math.min(RX - t.r, x));
-    t.z = Math.max(-RZ + t.r, Math.min(RZ - t.r, z));
+    x = Math.max(AX0 + t.r, Math.min(AX1 - t.r, x));
+    z = Math.max(-AZ + t.r, Math.min(AZ - t.r, z));
+    const d = Math.hypot(x - TUR_X, z - TUR_Z), min = t.r + 60;
+    if (d < min) {
+      x = TUR_X + ((x - TUR_X) / (d || 1)) * min;
+      z = TUR_Z + ((z - TUR_Z) / (d || 1)) * min;
+    }
+    t.x = x;
+    t.z = z;
     t.group.position.set(t.x, t.group.position.y, t.z);
+    this.face(t);
   }
 
   private radarStep(dt: number) {
-    const m = this.mini, d = this.things.find((t) => t.name === "drone");
-    if (m && d) {
-      m.spin(dt);
-      this.miniT += dt;
-      if (this.miniFlies && this.dragging === null) {
-        d.x = -250 + 520 * Math.cos(this.miniT * 0.35);
-        d.z = 420 * Math.sin(this.miniT * 0.7);
-        m.group.rotation.y = -Math.atan2(420 * 0.7 * Math.cos(this.miniT * 0.7), -520 * 0.35 * Math.sin(this.miniT * 0.35));
+    this.radarT += dt;
+    for (const [i, t] of this.things.entries()) {
+      t.props?.spin(dt);
+      if (t.hover !== undefined) {
+        const y = t.hover + Math.sin(this.radarT * 2.1 + i) * 12;
+        t.y0 = y - 25;
+        t.y1 = y + 40;
+        t.group.position.y = y;
       }
-      const hover = 150 + Math.sin(this.miniT * 2.1) * 12;
-      d.y0 = hover - 20;
-      d.y1 = hover + 30;
-      m.group.position.set(d.x, hover, d.z);
+      // Approach: straight for the turret (the drones weave a little), stopping just short of it.
+      if (!this.approach || !t.speed || this.dragging?.thing === t) continue;
+      const dx = TUR_X - t.x, dz = TUR_Z - t.z, d = Math.hypot(dx, dz), stop = t.stop ?? t.r + 250;
+      if (d <= stop) continue;
+      let h = Math.atan2(dz, dx);
+      if (t.hover !== undefined) h += Math.sin(this.radarT * 1.7 + i * 2) * 0.35;
+      const step = Math.min(t.speed * dt, d - stop);
+      // Don't walk (or fly) into another thing at the same height: step round it.
+      for (const turn of [0, 0.9, -0.9, 1.6, -1.6]) {
+        const nx = t.x + Math.cos(h + turn) * step, nz = t.z + Math.sin(h + turn) * step;
+        const blocked = this.things.some((o) => o !== t && (o.hover !== undefined) === (t.hover !== undefined) && Math.hypot(o.x - nx, o.z - nz) < o.r + t.r && Math.hypot(o.x - nx, o.z - nz) < Math.hypot(o.x - t.x, o.z - t.z));
+        if (blocked) continue;
+        this.moveThing(t.name, nx, nz);
+        break;
+      }
     }
     const [bx, bz] = this.beamDir();
     const { mm, seen } = this.echo();
-    const len = Math.min(mm, 2200);
+    const len = Math.min(mm, 4000);
     this.beam.rotation.y = -Math.atan2(bz, bx);
     this.beamFan.scale.set(len, len, 1);
     this.beamMat.color.set(seen ? "#3FD07A" : "#8FB3C9");
     this.seenMark.visible = !!seen;
     if (seen) {
-      this.seenMark.position.set(seen.x, 4, seen.z);
+      this.seenMark.position.set(seen.x, 5, seen.z);
       this.seenMark.scale.setScalar(seen.r + 30);
     }
     const w = this.words;
-    this.onStatus(seen ? `${this.turretAngle}° · ${w[`thing.${seen.name}`] ?? seen.name} · ${Math.round(mm / 10)} cm` : `${this.turretAngle}° · ${mm === Infinity ? w.nothing ?? "nothing" : `${w.wall ?? "wall"} · ${Math.round(mm / 10)} cm`}`, seen ? "ok" : "warn");
+    this.onStatus(seen ? `${this.turretAngle}° · ${w[`thing.${seen.name}`] ?? seen.name} · ${Math.round(mm / 10)} cm` : `${this.turretAngle}° · ${w.nothing ?? "nothing"}`, seen ? "ok" : "warn");
   }
 
   // ─── Dragging things ────────────────────────────────────────────────────────
@@ -926,7 +1006,7 @@ export class TestRoom {
       if (!t) return;
       const p = this.floorAt(e);
       const dx = p ? t.x - p.x : 0, dz = p ? t.z - p.z : 0;
-      this.dragging = { set: (x, z) => this.moveThing(t.name, x + dx, z + dz) };
+      this.dragging = { set: (x, z) => this.moveThing(t.name, x + dx, z + dz), thing: t };
     } else return;
     this.controls.enabled = false;
   }

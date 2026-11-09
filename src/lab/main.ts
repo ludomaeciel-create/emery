@@ -1573,7 +1573,9 @@ function toggleRoom() {
     // Four cameras (keys 1–4): turn around it, behind it, from its own eyes, from above.
     const cams = h("div", { class: "lab-room-cams", role: "group", title: lt("lab.room.camKeys") },
       ...CAMS.map((c, i) => h("button", { class: "lab-chip", "data-cam": c, title: `${lt(`lab.room.cam.${c}` as LabKey)} (${i + 1})`, text: lt(`lab.room.cam.${c}` as LabKey), onclick: () => room?.setCam(c) })));
-    const mini = h("button", { class: "lab-chip on", id: "room-mini", text: lt("lab.room.miniFlies"), hidden: "", onclick: () => { if (!room) return; room.miniFlies = !room.miniFlies; mini.classList.toggle("on", room.miniFlies); } });
+    // Radar yard: send the movers (person, RC car, drones) toward the turret, or stop them.
+    const mini = h("button", { class: "lab-chip", id: "room-mini", text: lt("lab.room.approach"), hidden: "", onclick: () => { if (!room) return; room.approach = !room.approach; showApproach(); } });
+    const showApproach = () => { mini.classList.toggle("on", !!room?.approach); mini.textContent = lt(room?.approach ? "lab.room.stopApproach" : "lab.room.approach"); };
     const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), hidden: "", onclick: () => room?.toggleArm() });
     el.append(
       h("div", { class: "lab-room-bar" },
@@ -1584,7 +1586,7 @@ function toggleRoom() {
         arm,
         mini,
         cams,
-        h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), onclick: () => room?.reset() }),
+        h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), onclick: () => { room?.reset(); showApproach(); } }),
         h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
@@ -1592,7 +1594,7 @@ function toggleRoom() {
     room.words = {
       crashed: lt("lab.room.crashed"), noPower: lt("lab.room.noPower"), noRc: lt("lab.room.noRc"), disarmed: lt("lab.room.disarmed"), armed: lt("lab.room.armed"), flying: lt("lab.room.flying"),
       gate: lt("lab.room.gate"), lap: lt("lab.room.lap"), best: lt("lab.room.best"), nothing: lt("lab.room.nothing"), wall: lt("lab.room.wall"),
-      ...Object.fromEntries(["ball", "person", "car", "box", "keys", "drone"].map((t) => [`thing.${t}`, lt(`lab.room.thing.${t}` as LabKey)])),
+      ...Object.fromEntries(["ball", "person", "car", "box", "fpv", "drone"].map((t) => [`thing.${t}`, lt(`lab.room.thing.${t}` as LabKey)])),
     };
     room.onCam = (c) => { for (const b of cams.querySelectorAll<HTMLElement>("[data-cam]")) b.classList.toggle("on", b.dataset.cam === c); };
     let shown = "";
@@ -1619,7 +1621,8 @@ function configureRoom() {
   $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : "lab.room.hint");
   $("#room-arm").hidden = kind !== "drone";
   $("#room-mini").hidden = kind !== "radar";
-  $("#room-mini").classList.toggle("on", room.miniFlies);
+  $("#room-mini").classList.toggle("on", room.approach);
+  $("#room-mini").textContent = lt(room.approach ? "lab.room.stopApproach" : "lab.room.approach");
   $("#room-status").hidden = kind === "car";
   $("#room-reset").textContent = lt(kind === "drone" ? "lab.room.resetDrone" : kind === "radar" ? "lab.room.resetThings" : "lab.room.reset");
   // The radar screen stays in view over the radar room, set to see across it.
@@ -1674,7 +1677,7 @@ function renderRadar() {
   cv.width = RADAR_W * dpr;
   cv.height = RADAR_H * dpr;
   const range = h("select", { class: "lab-select", title: lt("lab.radar.range") }) as HTMLSelectElement;
-  for (const r of [20, 30, 50, 100, 200]) range.append(h("option", { value: String(r), text: `${r} cm`, selected: r === radar.range ? "" : undefined }));
+  for (const r of [20, 30, 50, 100, 200, 300, 400]) range.append(h("option", { value: String(r), text: `${r} cm`, selected: r === radar.range ? "" : undefined }));
   range.addEventListener("change", () => { radar.range = Number(range.value); renderRadar(); });
   el.append(cv, h("div", { class: "lab-radar-foot" }, h("span", { class: "lab-muted small", text: lt("lab.radar.hint") }), range));
   drawRadar();

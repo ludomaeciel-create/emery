@@ -433,6 +433,8 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 ### Test room: cameras, drone race field, radar room
 - [ ] Every room has 4 cameras in the bar (keys 1–4): **Orbit** (drag to turn around it; it follows), **Chase** (behind it), **FPV** (from its own eyes / the drone's nose camera), **Top** (from above).
 - [ ] Drone field: trees, a shed, cones by the pad and 5 race gates on a mown loop. Gate 1 is pink (next); fly through it and the timer starts, the badge shows "Gate 2/5 · 3.4 s"; through gate 5 it shows "Lap … s (best … s)". Hitting a gate frame, a tree or the shed crashes. Flying under a gate doesn't count.
-- [ ] Sonar radar → Test room: the radar room opens with the turret on a stand, the radar screen stays on top (set to 200 cm). The green fan shows where the sound goes; what it hits gets a green ring and its name in the badge ("62° · ball · 57 cm").
-- [ ] Drag the ball / person / toy car / box / drone: they move on the radar screen. "Drone flies" toggles the little drone's figure of eight. The keys on the floor are NOT seen (too small and too low), like the real sensor.
+- [ ] Sonar radar → Test room: an outdoor yard (concrete pad, sandbags behind the turret, fence, distance marks every 50 cm with labels at 1–4 m). The radar screen stays on top. Nothing comes back from the open ground, so only the things show.
+- [ ] Drag the ball or the crate right up to the sensor: the radar shows 2–4 cm (it used to show nothing).
+- [ ] Press **▶ Approach**: the person, the RC car, the little drone and the FPV drone come in from 3–4 m, step round each other and stop in front of the turret. With the screen on 200 cm they appear only once they're closer than 2 m. **■ Stop them** stops them; drag any of them anywhere.
+- [ ] Radar screen range now goes to 300 and 400 cm (the sensor's limit).
 - [ ] Put things back resets them.

@@ -179,24 +179,6 @@ export function makeToyCar(): THREE.Group {
   return g;
 }
 
-/** A bunch of keys lying on the floor: too small and too low for the sensor to see. */
-export function makeKeys(): THREE.Group {
-  const g = new THREE.Group();
-  const steel = std("#C9CDD2", { metalness: 0.9, roughness: 0.3 }), brass = std("#C9A24A", { metalness: 0.9, roughness: 0.35 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(16, 2, 8, 24), steel);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 3;
-  g.add(ring);
-  for (const [a, mat] of [[0.3, steel], [1.4, brass]] as const) {
-    const k = new THREE.Group();
-    k.add(mesh(new THREE.CylinderGeometry(12, 12, 3, 16), mat, 26, 3, 0));
-    k.add(mesh(new THREE.BoxGeometry(46, 3, 7), mat, 58, 3, 0));
-    k.rotation.y = a;
-    g.add(k);
-  }
-  return g;
-}
-
 export interface MiniDrone {
   group: THREE.Group;
   spin(dt: number): void;
@@ -225,4 +207,94 @@ export function makeMiniDrone(): MiniDrone {
       for (const [i, p] of props.entries()) p.rotation.y += (i % 2 ? -1 : 1) * dt * 60;
     },
   };
+}
+
+/** A 5-inch FPV quad: carbon X frame, three-blade props, a camera at the front, the battery strapped on top. Faces +x. */
+export function makeFpvDrone(): MiniDrone {
+  const g = new THREE.Group();
+  const carbon = std("#1C1E21", { roughness: 0.45, metalness: 0.2 });
+  // The X frame: two crossed arms and a stack plate.
+  for (const a of [Math.PI / 4, -Math.PI / 4]) {
+    const arm = mesh(new THREE.BoxGeometry(250, 5, 18), carbon);
+    arm.rotation.y = a;
+    g.add(arm);
+  }
+  g.add(mesh(new THREE.BoxGeometry(95, 5, 45), carbon, 0, 0, 0));
+  g.add(mesh(new THREE.BoxGeometry(60, 22, 36), std("#2A2D31"), -5, 16, 0));
+  // Camera between two side plates, tilted up.
+  for (const z of [-17, 17]) g.add(mesh(new THREE.BoxGeometry(30, 28, 3), carbon, 42, 18, z));
+  const cam = mesh(new THREE.BoxGeometry(20, 20, 20), std("#E8742A", { roughness: 0.5 }), 44, 18, 0);
+  cam.rotation.z = 0.35;
+  g.add(cam);
+  g.add(mesh(new THREE.CylinderGeometry(7, 7, 6, 14), new THREE.MeshPhysicalMaterial({ color: "#111", roughness: 0.05, metalness: 0.5 }), 56, 22, 0).rotateZ(Math.PI / 2 - 0.35));
+  // The battery on top, with its strap; the video antenna at the back.
+  g.add(mesh(new THREE.BoxGeometry(75, 32, 36), std("#D9B22B", { roughness: 0.6 }), -5, 44, 0));
+  g.add(mesh(new THREE.BoxGeometry(14, 34, 40), std("#C8312F"), -5, 45, 0));
+  g.add(mesh(new THREE.CylinderGeometry(2, 2, 60, 6), std("#111"), -55, 40, 0).rotateZ(0.6));
+  g.add(mesh(new THREE.SphereGeometry(7, 10, 8), std("#2B2F35"), -72, 64, 0));
+  const props: THREE.Mesh[] = [];
+  const blade = new THREE.MeshBasicMaterial({ color: "#6FA8DC", transparent: true, opacity: 0.4, depthWrite: false });
+  for (const [x, z] of [[88, 88], [88, -88], [-88, 88], [-88, -88]]) {
+    g.add(mesh(new THREE.CylinderGeometry(13, 13, 16, 14), std("#3A3D42", { metalness: 0.6 }), x, 10, z));
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(64, 64, 2, 24), blade);
+    p.position.set(x, 20, z);
+    g.add(p);
+    props.push(p);
+  }
+  return {
+    group: g,
+    spin(dt) {
+      for (const [i, p] of props.entries()) p.rotation.y += (i % 2 ? -1 : 1) * dt * 80;
+    },
+  };
+}
+
+/** Dry ground: packed earth with gravel. */
+export function groundTexture(repeat: number) {
+  const tex = canvasTex(256, 256, (c, w, h) => {
+    c.fillStyle = "#9C8A6A";
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 3000; i++) {
+      const v = Math.random();
+      c.fillStyle = v < 0.33 ? "#8C7A5B" : v < 0.66 ? "#AE9C7B" : "#7E6E52";
+      c.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 2, 2 + Math.random() * 2);
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  return tex;
+}
+
+/** A sandbag, about 50 × 25 cm, lying flat (long side along x). */
+export function makeSandbag(): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 8), std("#B5A57E", { roughness: 1 }));
+  m.scale.set(250, 70, 130);
+  m.castShadow = m.receiveShadow = true;
+  return m;
+}
+
+/** A stretch of chain-link fence from (x0, z0) to (x1, z1), 2 m high. */
+export function makeFence(x0: number, z0: number, x1: number, z1: number): THREE.Group {
+  const g = new THREE.Group();
+  const len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(len / 2500));
+  const post = std("#8E959C", { metalness: 0.7, roughness: 0.4 });
+  const net = canvasTex(64, 64, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    c.strokeStyle = "rgba(170,178,186,0.9)";
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h);
+    c.stroke();
+  });
+  net.wrapS = net.wrapT = THREE.RepeatWrapping;
+  net.repeat.set(len / 120, 2000 / 120);
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, 2000), new THREE.MeshStandardMaterial({ map: net, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  panel.position.set((x0 + x1) / 2, 1000, (z0 + z1) / 2);
+  panel.rotation.y = -Math.atan2(z1 - z0, x1 - x0);
+  g.add(panel);
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    g.add(mesh(new THREE.CylinderGeometry(30, 30, 2100, 10), post, x0 + (x1 - x0) * t, 1050, z0 + (z1 - z0) * t));
+  }
+  return g;
 }
