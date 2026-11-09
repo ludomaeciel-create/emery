@@ -28,7 +28,7 @@ import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
-import { TestRoom } from "./room";
+import { CAMS, TestRoom, type RoomMode } from "./room";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -169,12 +169,14 @@ function sonarCm(id: string): number {
   const p = partOf(id);
   if (!p) return 100;
   if (p.type === "turret") {
+    // In the radar room the turret looks across the room and its things.
+    if (room?.isOpen && room.mode === "radar") return Math.max(2, Math.min(400, room.radarMm() / 10));
     const b = turretBeam(p);
     const mm = beamHit(b.x, b.z, b.dx, b.dz);
     return Math.max(2, Math.min(400, mm / 10)); // nothing in range: the longest echo
   }
   // In the test room the sensor rides on the car's nose.
-  if (room?.isOpen) return Math.max(2, Math.min(400, room.sonarMm() / 10));
+  if (room?.isOpen && room.mode === "car") return Math.max(2, Math.min(400, room.sonarMm() / 10));
   const front = turn(new THREE.Vector3(0, 0, 1), p.rot), eye = turn(new THREE.Vector3(0, 0, 12), p.rot);
   const base = Math.max(2, Math.min(400, p.value ?? 100, beamHit(p.x + eye.x, p.z + eye.z, front.x, front.z) / 10));
   if (mode.kind !== "hand" || !hand.over) return base;
@@ -587,6 +589,7 @@ function updateServos() {
     if (servoAngle.get(id) !== deg) {
       servoAngle.set(id, deg);
       bench.setServo(id, deg);
+      if (room?.isOpen && room.mode === "radar" && partOf(id)?.type === "turret") room.setRadarAngle(deg);
       if (selected === id) renderRight();
     }
   }
@@ -1539,10 +1542,11 @@ function updateRoomQuad() {
   room.setQuad(q.map, q.powered && q.fcOk, q.rcOk);
 }
 
-/** What the Test room can test here: a car (two gear motors), a drone (F450 frame), or nothing. */
-function roomKind(): "car" | "drone" | null {
+/** What the Test room can test here: a car (two gear motors), a drone (F450 frame), a sonar turret, or nothing. */
+function roomKind(): RoomMode | null {
   if (circuit.parts.some((p) => p.type === "f450")) return "drone";
   if (circuit.parts.filter((p) => p.type === "gear").length >= 2) return "car";
+  if (circuit.parts.some((p) => p.type === "turret")) return "radar";
   return null;
 }
 
@@ -1551,6 +1555,7 @@ function toggleRoom() {
   if (room?.isOpen) {
     room.close();
     el.hidden = true;
+    $("#radar").classList.remove("over-room");
     renderRibbon();
     return;
   }
@@ -1565,7 +1570,10 @@ function toggleRoom() {
     const view = h("div", { class: "lab-room-view" });
     const bump = h("span", { class: "lab-room-bump", text: lt("lab.room.bump"), hidden: "" });
     const status = h("span", { class: "lab-room-status", id: "room-status", hidden: "" });
-    const follow = h("button", { class: "lab-chip", id: "room-follow", text: lt("lab.room.follow") }) as HTMLButtonElement;
+    // Four cameras (keys 1–4): turn around it, behind it, from its own eyes, from above.
+    const cams = h("div", { class: "lab-room-cams", role: "group", title: lt("lab.room.camKeys") },
+      ...CAMS.map((c, i) => h("button", { class: "lab-chip", "data-cam": c, title: `${lt(`lab.room.cam.${c}` as LabKey)} (${i + 1})`, text: lt(`lab.room.cam.${c}` as LabKey), onclick: () => room?.setCam(c) })));
+    const mini = h("button", { class: "lab-chip on", id: "room-mini", text: lt("lab.room.miniFlies"), hidden: "", onclick: () => { if (!room) return; room.miniFlies = !room.miniFlies; mini.classList.toggle("on", room.miniFlies); } });
     const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), hidden: "", onclick: () => room?.toggleArm() });
     el.append(
       h("div", { class: "lab-room-bar" },
@@ -1574,13 +1582,19 @@ function toggleRoom() {
         bump,
         status,
         arm,
-        follow,
+        mini,
+        cams,
         h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), onclick: () => room?.reset() }),
         h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
     room.onBump = (b) => { bump.hidden = !b; };
-    room.words = { crashed: lt("lab.room.crashed"), noPower: lt("lab.room.noPower"), noRc: lt("lab.room.noRc"), disarmed: lt("lab.room.disarmed"), armed: lt("lab.room.armed"), flying: lt("lab.room.flying") };
+    room.words = {
+      crashed: lt("lab.room.crashed"), noPower: lt("lab.room.noPower"), noRc: lt("lab.room.noRc"), disarmed: lt("lab.room.disarmed"), armed: lt("lab.room.armed"), flying: lt("lab.room.flying"),
+      gate: lt("lab.room.gate"), lap: lt("lab.room.lap"), best: lt("lab.room.best"), nothing: lt("lab.room.nothing"), wall: lt("lab.room.wall"),
+      ...Object.fromEntries(["ball", "person", "car", "box", "keys", "drone"].map((t) => [`thing.${t}`, lt(`lab.room.thing.${t}` as LabKey)])),
+    };
+    room.onCam = (c) => { for (const b of cams.querySelectorAll<HTMLElement>("[data-cam]")) b.classList.toggle("on", b.dataset.cam === c); };
     let shown = "";
     room.onStatus = (text, tone) => {
       if (text === shown) return;
@@ -1589,10 +1603,6 @@ function toggleRoom() {
       status.textContent = text;
       status.className = `lab-room-status ${tone}`;
     };
-    follow.addEventListener("click", () => {
-      room!.follow = !room!.follow;
-      follow.classList.toggle("on", room!.follow);
-    });
   }
   configureRoom();
   room.open();
@@ -1604,14 +1614,22 @@ function toggleRoom() {
 function configureRoom() {
   if (!room) return;
   roomClock = chip.time;
-  const drone = roomKind() === "drone";
-  room.setMode(drone ? "drone" : "car");
-  $("#room-hint").textContent = lt(drone ? "lab.room.droneHint" : "lab.room.hint");
-  $("#room-arm").hidden = !drone;
-  $("#room-status").hidden = !drone;
-  $("#room-follow").classList.toggle("on", room.follow);
-  $("#room-follow").textContent = lt(drone ? "lab.room.followDrone" : "lab.room.follow");
-  $("#room-reset").textContent = lt(drone ? "lab.room.resetDrone" : "lab.room.reset");
+  const kind = roomKind() ?? "car";
+  room.setMode(kind);
+  $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : "lab.room.hint");
+  $("#room-arm").hidden = kind !== "drone";
+  $("#room-mini").hidden = kind !== "radar";
+  $("#room-mini").classList.toggle("on", room.miniFlies);
+  $("#room-status").hidden = kind === "car";
+  $("#room-reset").textContent = lt(kind === "drone" ? "lab.room.resetDrone" : kind === "radar" ? "lab.room.resetThings" : "lab.room.reset");
+  // The radar screen stays in view over the radar room, set to see across it.
+  $("#radar").classList.toggle("over-room", kind === "radar");
+  if (kind === "radar") {
+    if (radar.range < 200) radar.range = 200;
+    renderRadar();
+    const t = circuit.parts.find((p) => p.type === "turret");
+    room.setRadarAngle(t ? servoAngle.get(t.id) ?? 90 : 90);
+  }
   updateRoomWheels();
   updateRoomQuad();
 }
@@ -3699,6 +3717,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     chipInfo: (pin: number) => ({ t: chip.time, duty: chip.duty(pin), mode: chip.mode(pin), pulsing: chip.isPulsing(pin), us: chip.pulseUs(pin) }),
     runFor: (sec: number) => chip.runUntil(chip.time + sec),
     freq: (pin: number) => chip.freq(pin),
+    roomApi: () => room,
+    radarEcho: () => (room?.isOpen && room.mode === "radar" ? room.radarMm() : null),
     send: (text: string) => chip.send(text),
     updatePiezos: () => { updatePiezos(); return document.getElementById("piezo-note")?.textContent ?? null; },
     radar: () => [...radar.pts].map(([a, p]) => [a, p.cm]),

@@ -428,3 +428,6 @@ body.focus .lab-rail { display: none !important; }
 .lab-serial-row { display: flex; gap: 6px; padding: 6px 10px; border-top: 1px solid rgba(255,255,255,0.08); }
 .lab-serial-in { flex: 1 1 auto; min-width: 0; background: #0d1219; border: 1px solid #2a3442; border-radius: 6px; color: #e6edf5; font: 12px/1.4 var(--mono); padding: 5px 8px; }
 .lab-serial-in:focus { outline: none; border-color: #3A8DDE; }
+.lab-room-cams { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(255,255,255,0.06); }
+.lab-room-cams .lab-chip { border-radius: 999px; }
+.lab-radar.over-room { z-index: 6; top: 64px; }
