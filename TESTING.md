@@ -438,3 +438,9 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Press **▶ Approach**: the person, the RC car, the little drone and the FPV drone come in from 3–4 m, step round each other and stop in front of the turret. With the screen on 200 cm they appear only once they're closer than 2 m. **■ Stop them** stops them; drag any of them anywhere.
 - [ ] Radar screen range now goes to 300 and 400 cm (the sensor's limit).
 - [ ] Put things back resets them.
+
+### Test room: city park, living room, street
+- [ ] Quadcopter → Test room: a city park (lawn, paths, plaza with a landing pad, round trees, lamps, benches, parked cars, buildings all round, sky). Five striped hoops on a loop; the next one is pink. Flying through the middle counts; the ring and its pole are solid.
+- [ ] Robot car → Test room: a 5 × 4 m living room (sofa, armchair, coffee table — only its legs are in the way —, bookshelf, TV, plant, rug) and 5 coloured toy boxes to drag. The car drives round it and its sensor sees the furniture.
+- [ ] Traffic light (or Pedestrian crossing) → Test room: a street with a zebra crossing; its lights follow your LEDs. **▶ Send cars**: 5 cars one way, 3 the other; they stop at the line on red (and on yellow if they can), queue 2 m apart, go on green. People wait at the kerb, cross while the cars have red, and cars never drive into them.
+- [ ] Pedestrian crossing: people press the button themselves (the bench button goes down for a moment) and the serial says "Red: you can cross". Notice the cars get very little green if people keep pressing: a real crossing has a minimum green time — try adding one in the code.

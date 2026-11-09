@@ -422,6 +422,7 @@ function resolve() {
   for (const p of circuit.parts) if (p.type === "gear") { const v = solved.motorVolts.get(p.id) ?? 0; bench.setMotor(p.id, Math.abs(v) < 1 ? 0 : (v / 6) * 3.3); }
   updateRoomWheels();
   updateRoomQuad();
+  updateRoomStreet();
   const uno = circuit.parts.some((p) => p.type === "uno");
   bench.setBoardLeds(running && uno, running && uno && chip.isHigh(13));
   renderRight();
@@ -1547,7 +1548,48 @@ function roomKind(): RoomMode | null {
   if (circuit.parts.some((p) => p.type === "f450")) return "drone";
   if (circuit.parts.filter((p) => p.type === "gear").length >= 2) return "car";
   if (circuit.parts.some((p) => p.type === "turret")) return "radar";
+  if (trafficLeds()) return "street";
   return null;
+}
+
+/** A traffic light on the bench: a red, a yellow and a green LED (by their colour). */
+function trafficLeds(): { r: string; y: string; g: string } | null {
+  const hue = (hex: string) => {
+    const c = new THREE.Color(hex), hsl = { h: 0, s: 0, l: 0 };
+    c.getHSL(hsl);
+    return hsl.h * 360;
+  };
+  let r = "", y = "", g = "";
+  for (const p of circuit.parts) {
+    if (p.type !== "led" || !p.color) continue;
+    const h = hue(p.color);
+    if ((h < 18 || h > 340) && !r) r = p.id;
+    else if (h >= 30 && h <= 65 && !y) y = p.id;
+    else if (h >= 85 && h <= 170 && !g) g = p.id;
+  }
+  return r && y && g ? { r, y, g } : null;
+}
+
+/** The street's lights follow the bench's LEDs. */
+function updateRoomStreet() {
+  const t = trafficLeds();
+  if (!room || !t) return;
+  const lit = (id: string) => running && (solved?.leds.get(id)?.level ?? 0) > 0.3;
+  room.setStreetLights(lit(t.r), lit(t.y), lit(t.g));
+}
+
+/** People in the street press the crossing button: press the bench's button for a moment. */
+function pressCrossingButton() {
+  const b = circuit.parts.find((p) => p.type === "button");
+  if (!b || !running || pressed.has(b.id)) return;
+  pressed.add(b.id);
+  bench.setPressed(b.id, true);
+  resolve();
+  setTimeout(() => {
+    pressed.delete(b.id);
+    bench.setPressed(b.id, false);
+    resolve();
+  }, 350);
 }
 
 function toggleRoom() {
@@ -1574,8 +1616,14 @@ function toggleRoom() {
     const cams = h("div", { class: "lab-room-cams", role: "group", title: lt("lab.room.camKeys") },
       ...CAMS.map((c, i) => h("button", { class: "lab-chip", "data-cam": c, title: `${lt(`lab.room.cam.${c}` as LabKey)} (${i + 1})`, text: lt(`lab.room.cam.${c}` as LabKey), onclick: () => room?.setCam(c) })));
     // Radar yard: send the movers (person, RC car, drones) toward the turret, or stop them.
-    const mini = h("button", { class: "lab-chip", id: "room-mini", text: lt("lab.room.approach"), hidden: "", onclick: () => { if (!room) return; room.approach = !room.approach; showApproach(); } });
-    const showApproach = () => { mini.classList.toggle("on", !!room?.approach); mini.textContent = lt(room?.approach ? "lab.room.stopApproach" : "lab.room.approach"); };
+    const mini = h("button", { class: "lab-chip", id: "room-mini", text: lt("lab.room.approach"), hidden: "", onclick: () => {
+      if (!room) return;
+      // In the street, each press sends another queue of cars.
+      if (room.mode === "street") return void room.street.approach();
+      room.approach = !room.approach;
+      showApproach();
+    } });
+    const showApproach = () => { if (room?.mode === "street") return; mini.classList.toggle("on", !!room?.approach); mini.textContent = lt(room?.approach ? "lab.room.stopApproach" : "lab.room.approach"); };
     const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), hidden: "", onclick: () => room?.toggleArm() });
     el.append(
       h("div", { class: "lab-room-bar" },
@@ -1590,9 +1638,11 @@ function toggleRoom() {
         h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
+    room.street.onButton = pressCrossingButton;
     room.onBump = (b) => { bump.hidden = !b; };
     room.words = {
       crashed: lt("lab.room.crashed"), noPower: lt("lab.room.noPower"), noRc: lt("lab.room.noRc"), disarmed: lt("lab.room.disarmed"), armed: lt("lab.room.armed"), flying: lt("lab.room.flying"),
+      cars: lt("lab.room.cars"), waiting: lt("lab.room.waiting"), through: lt("lab.room.through"), crossingNow: lt("lab.room.crossingNow"),
       gate: lt("lab.room.gate"), lap: lt("lab.room.lap"), best: lt("lab.room.best"), nothing: lt("lab.room.nothing"), wall: lt("lab.room.wall"),
       ...Object.fromEntries(["ball", "person", "car", "box", "fpv", "drone"].map((t) => [`thing.${t}`, lt(`lab.room.thing.${t}` as LabKey)])),
     };
@@ -1618,13 +1668,14 @@ function configureRoom() {
   roomClock = chip.time;
   const kind = roomKind() ?? "car";
   room.setMode(kind);
-  $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : "lab.room.hint");
+  $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : kind === "street" ? "lab.room.streetHint" : "lab.room.hint");
   $("#room-arm").hidden = kind !== "drone";
-  $("#room-mini").hidden = kind !== "radar";
-  $("#room-mini").classList.toggle("on", room.approach);
-  $("#room-mini").textContent = lt(room.approach ? "lab.room.stopApproach" : "lab.room.approach");
+  $("#room-mini").hidden = kind !== "radar" && kind !== "street";
+  $("#room-mini").classList.toggle("on", kind === "radar" && room.approach);
+  $("#room-mini").textContent = lt(kind === "radar" && room.approach ? "lab.room.stopApproach" : kind === "street" ? "lab.room.sendCars" : "lab.room.approach");
+  updateRoomStreet();
   $("#room-status").hidden = kind === "car";
-  $("#room-reset").textContent = lt(kind === "drone" ? "lab.room.resetDrone" : kind === "radar" ? "lab.room.resetThings" : "lab.room.reset");
+  $("#room-reset").textContent = lt(kind === "drone" ? "lab.room.resetDrone" : kind === "radar" || kind === "street" ? "lab.room.resetThings" : "lab.room.reset");
   // The radar screen stays in view over the radar room, set to see across it.
   $("#radar").classList.toggle("over-room", kind === "radar");
   if (kind === "radar") {

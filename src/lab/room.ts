@@ -15,9 +15,12 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { makeBattery, makeBlock, makeDriver, makeFc, makeF450, makeGear, makeRx, makeSonar, canvasTex, makeTurret, makeUno, std, type Motor, type Quadframe, type Servo } from "./parts";
 import { QuadFlight, type Arm, type Out, type Sticks } from "./drone";
-import { GATE_BAR, GATE_BOTTOM, GATE_H, GATE_W, groundTexture, makeBall, makeFence, makeFpvDrone, makeGate, makeMiniDrone, makeSandbag, makeShed, makeStandee, makeToyCar, makeTree, type Gate, type MiniDrone } from "./scenery";
+import { groundTexture, makeBall, makeFence, makeFpvDrone, makeMiniDrone, makeSandbag, makeShed, makeStandee, makeToyCar, makeTree, type MiniDrone } from "./scenery";
+import { asphalt, environment, HOOP_R, HOOP_TUBE, HOOP_Y, lawn, makeBench, makeBuilding, makeCar, makeHoop, makeLamp, makePlant, makeRoundTree, makeRug, makeShelf, makeSky, makeSofa, makeTable, paving, parquet, type Hoop } from "./city";
+import { Street } from "./street";
 
-const ROOM_W = 2400, ROOM_D = 1600, WALL = 160;
+// The car's living room: 5 × 4 m, walls cut away low so you can see in.
+const ROOM_W = 5000, ROOM_D = 4000, WALL = 900;
 const BOX = 150; // the boxes are 15 cm cubes
 const TRACK = 156; // wheel to wheel
 const BODY_R = 100; // the car seen from above, as a circle around its middle
@@ -34,7 +37,7 @@ const TUR_X = 0, TUR_Z = 0, STAND_H = 60;
 /** Height of the sensor's eyes above the floor, and how wide its sound spreads (up and down, each way). */
 const EYE_H = STAND_H + 35, SPREAD = Math.tan((15 * Math.PI) / 180);
 
-export type RoomMode = "car" | "drone" | "radar";
+export type RoomMode = "car" | "drone" | "radar" | "street";
 
 /** A distance label painted on the ground. */
 const canvasLabel = (text: string) =>
@@ -84,7 +87,7 @@ interface Thing {
 }
 
 interface GateAt {
-  gate: Gate;
+  gate: Hoop;
   /** Middle, metres; the way through (n) and across (u). */
   x: number;
   z: number;
@@ -109,6 +112,11 @@ export class TestRoom {
   private indoor: THREE.Object3D[] = [];
   private field = new THREE.Group();
   private radarRoom = new THREE.Group();
+  /** The street for the traffic lights. */
+  readonly street = new Street();
+  private sky!: THREE.Mesh;
+  /** Furniture the car can't drive through (and its sensor sees): x0, x1, z0, z1. */
+  private statics: [number, number, number, number][] = [];
   private raf = 0;
   private x = -700;
   private z = 300;
@@ -174,7 +182,7 @@ export class TestRoom {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.append(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(42, 1, 10, 60000);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 10, 200000);
     this.camera.position.set(-1250, 1050, 1350);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(-250, 0, 100);
@@ -202,6 +210,12 @@ export class TestRoom {
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, { left: -1500, right: 1500, top: 1100, bottom: -1100, near: 100, far: 9000 });
     s.add(sun, sun.target);
+    s.environment = environment(this.renderer);
+    s.environmentIntensity = 0.35;
+    this.sky = makeSky();
+    s.add(this.sky);
+    this.street.group.visible = false;
+    s.add(this.street.group);
     this.buildCarRoom();
     this.buildField();
     this.buildRadarRoom();
@@ -214,123 +228,187 @@ export class TestRoom {
 
   private buildCarRoom() {
     const s = this.scene;
-    // A tiled floor, 20 cm tiles, so you can see how far the car goes.
-    const tile = document.createElement("canvas");
-    tile.width = tile.height = 128;
-    const g = tile.getContext("2d")!;
-    g.fillStyle = "#C9CED4";
-    g.fillRect(0, 0, 128, 128);
-    g.strokeStyle = "#AEB4BB";
-    g.lineWidth = 3;
-    g.strokeRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(tile);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(ROOM_W / 200, ROOM_D / 200);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+    const add = (o: THREE.Object3D) => {
+      s.add(o);
+      this.indoor.push(o);
+      return o;
+    };
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D), new THREE.MeshStandardMaterial({ map: parquet(ROOM_W / 1000, ROOM_D / 1000), roughness: 0.55 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
-    s.add(floor);
-    this.indoor.push(floor);
-    const wallMat = new THREE.MeshStandardMaterial({ color: "#E9E4DA", roughness: 0.85 });
-    for (const [w, d, x, z] of [[ROOM_W + 40, 20, 0, -ROOM_D / 2 - 10], [ROOM_W + 40, 20, 0, ROOM_D / 2 + 10], [20, ROOM_D, -ROOM_W / 2 - 10, 0], [20, ROOM_D, ROOM_W / 2 + 10, 0]]) {
+    add(floor);
+    // Low walls (the room is cut away so you can see in), with a skirting board.
+    const wallMat = new THREE.MeshStandardMaterial({ color: "#E9E4DA", roughness: 0.9 }), skirt = new THREE.MeshStandardMaterial({ color: "#FFFFFF", roughness: 0.6 });
+    for (const [w, d, x, z] of [[ROOM_W + 120, 60, 0, -ROOM_D / 2 - 30], [ROOM_W + 120, 60, 0, ROOM_D / 2 + 30], [60, ROOM_D, -ROOM_W / 2 - 30, 0], [60, ROOM_D, ROOM_W / 2 + 30, 0]]) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, WALL, d), wallMat);
       m.position.set(x, WALL / 2, z);
       m.castShadow = m.receiveShadow = true;
-      s.add(m);
-      this.indoor.push(m);
+      add(m);
+      const k = new THREE.Mesh(new THREE.BoxGeometry(w + (d < 100 ? 0 : 20), 90, d + 20), skirt);
+      k.position.set(x, 45, z);
+      add(k);
     }
-    const card = new THREE.MeshStandardMaterial({ color: "#C49A6C", roughness: 0.9 });
-    for (const [x, z] of [[-150, -350], [450, 250], [750, -450], [-500, 520]]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(BOX, BOX, BOX), card);
+    add(makeRug(2600, 1800)).position.set(-600, 3, -600);
+    // Furniture, and the boxes it puts in the car's way (x0, x1, z0, z1).
+    const sofa = makeSofa(2200);
+    sofa.position.set(-600, 0, -1550);
+    add(sofa);
+    this.statics.push([-1700, 500, -1975, -1125]);
+    const chair = makeSofa(900, "#A0624A");
+    chair.position.set(1600, 0, -1500);
+    add(chair);
+    this.statics.push([1150, 2050, -1925, -1075]);
+    const table = makeTable(1100, 600);
+    table.position.set(-600, 0, -450);
+    add(table);
+    for (const x of [-1125, -125]) for (const z of [-725, -225]) this.statics.push([x, x + 50, z, z + 50]);
+    const shelf = makeShelf(1200, 1800, 350);
+    shelf.rotation.y = -Math.PI / 2;
+    shelf.position.set(2325, 0, 900);
+    add(shelf);
+    this.statics.push([2150, 2500, 300, 1500]);
+    const tv = new THREE.Group();
+    const wood = new THREE.MeshStandardMaterial({ color: "#3B2E25", roughness: 0.6 });
+    const stand = new THREE.Mesh(new THREE.BoxGeometry(1600, 450, 450), wood);
+    stand.position.y = 225;
+    const screen = new THREE.Mesh(new THREE.BoxGeometry(1300, 750, 40), new THREE.MeshPhysicalMaterial({ color: "#0B0D10", roughness: 0.1, metalness: 0.4 }));
+    screen.position.set(0, 450 + 420, 0);
+    tv.add(stand, screen);
+    tv.position.set(-300, 0, 1775);
+    tv.traverse((o) => ((o as THREE.Mesh).castShadow = true));
+    add(tv);
+    this.statics.push([-1100, 500, 1550, 2000]);
+    const plant = makePlant();
+    plant.position.set(-2200, 0, 1700);
+    add(plant);
+    this.statics.push([-2400, -2000, 1500, 1900]);
+    // Toy boxes you can drag around.
+    const colors = ["#C49A6C", "#D9A441", "#5E8BC9", "#C8574A", "#6BA35A"];
+    for (const [i, [x, z]] of [[300, 400], [1200, 300], [-1600, -400], [800, -500], [1500, 1200]].entries()) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(BOX, BOX, BOX), new THREE.MeshStandardMaterial({ color: colors[i], roughness: 0.8 }));
       m.position.set(x, BOX / 2, z);
       m.castShadow = m.receiveShadow = true;
-      s.add(m);
-      this.indoor.push(m);
+      add(m);
       this.boxes.push({ mesh: m, x, z });
     }
   }
 
-  // ─── The drone field ────────────────────────────────────────────────────────
+  // ─── The drone field: a city park ───────────────────────────────────────────
 
   private buildField() {
-    // A 40 m grass field with a landing pad, trees, a shed and five race gates.
-    const grass = document.createElement("canvas");
-    grass.width = grass.height = 256;
-    const gg = grass.getContext("2d")!;
-    gg.fillStyle = "#5E8F3E";
-    gg.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 2600; i++) {
-      gg.fillStyle = Math.random() < 0.5 ? "#6B9C47" : "#527F35";
-      gg.fillRect(Math.random() * 256, Math.random() * 256, 2, 3);
+    const f = this.field;
+    // Asphalt everywhere, a park in the middle, pavements round it, buildings beyond.
+    const road = new THREE.Mesh(new THREE.PlaneGeometry(120000, 120000), new THREE.MeshStandardMaterial({ map: asphalt(60, 60), roughness: 0.95 }));
+    road.rotation.x = -Math.PI / 2;
+    road.receiveShadow = true;
+    f.add(road);
+    const pave = new THREE.Mesh(new THREE.BoxGeometry(32000, 120, 32000), new THREE.MeshStandardMaterial({ map: paving(32, 32), roughness: 0.9 }));
+    pave.position.y = 60;
+    pave.receiveShadow = true;
+    f.add(pave);
+    const grass = new THREE.Mesh(new THREE.BoxGeometry(26000, 140, 26000), new THREE.MeshStandardMaterial({ map: lawn(20, 20), roughness: 1 }));
+    grass.position.y = 70;
+    grass.receiveShadow = true;
+    f.add(grass);
+    // Paths across the park and a round plaza with the landing pad.
+    const pathMat = new THREE.MeshStandardMaterial({ map: paving(13, 1.5), roughness: 0.9 });
+    for (const rot of [0, Math.PI / 2]) {
+      const pth = new THREE.Mesh(new THREE.BoxGeometry(26000, 150, 2600), pathMat);
+      pth.position.y = 76;
+      pth.rotation.y = rot;
+      pth.receiveShadow = true;
+      f.add(pth);
     }
-    const gt = new THREE.CanvasTexture(grass);
-    gt.wrapS = gt.wrapT = THREE.RepeatWrapping;
-    gt.repeat.set(80, 80);
-    gt.colorSpace = THREE.SRGBColorSpace;
-    const lawn = new THREE.Mesh(new THREE.PlaneGeometry(80000, 80000), new THREE.MeshStandardMaterial({ map: gt, roughness: 1 }));
-    lawn.rotation.x = -Math.PI / 2;
-    lawn.receiveShadow = true;
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(600, 48), new THREE.MeshStandardMaterial({ color: "#E9E4DA", roughness: 0.8 }));
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(4200, 4200, 160, 64), new THREE.MeshStandardMaterial({ map: paving(4, 4), roughness: 0.9 }));
+    plaza.position.y = 80;
+    plaza.receiveShadow = true;
+    f.add(plaza);
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(700, 48), new THREE.MeshStandardMaterial({ color: "#2F3338", roughness: 0.8 }));
     pad.rotation.x = -Math.PI / 2;
-    pad.position.y = 2;
+    pad.position.y = 162;
     pad.receiveShadow = true;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(420, 470, 48), new THREE.MeshBasicMaterial({ color: "#C8312F" }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(520, 580, 48), new THREE.MeshBasicMaterial({ color: "#F2C230" }));
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 3;
-    const h = new THREE.Mesh(new THREE.PlaneGeometry(260, 60), new THREE.MeshBasicMaterial({ color: "#C8312F" }));
-    h.rotation.x = -Math.PI / 2;
-    h.position.y = 3;
-    const h2 = h.clone();
-    h2.rotation.z = Math.PI / 2;
-    h2.scale.set(1.2, 1, 1);
-    this.field.add(lawn, pad, ring, h, h2);
-    // A mown race track: the gates sit on an oval loop around a tree.
-    const cx = 8, cz = 0, a = 9, b = 6.5;
-    const track = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.07, 96), new THREE.MeshStandardMaterial({ color: "#7DAA55", roughness: 1 }));
-    track.rotation.x = -Math.PI / 2;
-    track.scale.set(a * 1000, b * 1000, 1);
-    track.position.set(cx * 1000, 1, cz * 1000);
-    track.receiveShadow = true;
-    this.field.add(track);
+    ring.position.y = 164;
+    const hBar = new THREE.Mesh(new THREE.PlaneGeometry(60, 420), new THREE.MeshBasicMaterial({ color: "#F2C230" }));
+    hBar.rotation.x = -Math.PI / 2;
+    for (const z of [-130, 130]) {
+      const b = hBar.clone();
+      b.position.set(0, 164, z);
+      b.rotation.z = Math.PI / 2;
+      f.add(b);
+    }
+    const mid = new THREE.Mesh(new THREE.PlaneGeometry(260, 60), new THREE.MeshBasicMaterial({ color: "#F2C230" }));
+    mid.rotation.x = -Math.PI / 2;
+    mid.rotation.z = Math.PI / 2;
+    mid.position.y = 164;
+    f.add(pad, ring, mid);
+    // Five racing hoops on a loop round the plaza.
+    const a = 8.5, b = 7;
     for (let k = 0; k < 5; k++) {
-      const t = Math.PI + 0.75 + (k * 2 * Math.PI) / 5;
-      const x = cx + a * Math.cos(t), z = cz + b * Math.sin(t);
+      const t = Math.PI + 0.9 + (k * 2 * Math.PI) / 5;
+      const x = a * Math.cos(t), z = b * Math.sin(t);
       const tx = -a * Math.sin(t), tz = b * Math.cos(t), tl = Math.hypot(tx, tz);
-      const gate = makeGate(k + 1);
-      gate.group.position.set(x * 1000, 0, z * 1000);
+      const gate = makeHoop(k + 1);
+      gate.group.position.set(x * 1000, 140, z * 1000);
       gate.group.rotation.y = -Math.atan2(tz, tx);
-      this.field.add(gate.group);
+      f.add(gate.group);
       this.gates.push({ gate, x, z, nx: tx / tl, nz: tz / tl });
     }
-    // Trees: one in the middle of the loop, others around the field.
-    for (const [x, z, sc] of [[8, 0, 1], [-6, 8, 1.1], [-8, -6, 0.9], [21, 9, 1.2], [22, -8, 1], [12, 13, 0.95], [3, -12, 1.1], [-13, 1, 1]]) {
-      const tree = makeTree(sc);
-      tree.position.set(x * 1000, 0, z * 1000);
-      tree.rotation.y = x * 1.7;
-      this.field.add(tree);
-      this.solids.push({ kind: "cyl", x, z, r: 0.3 * sc, y0: 0, y1: 2.3 * sc });
-      this.solids.push({ kind: "cyl", x, z, r: 1.15 * sc, y0: 1.4 * sc, y1: 5.2 * sc });
+    // Trees round the edge of the lawn, lamps and benches by the paths.
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + 0.2;
+      if (Math.abs(Math.sin(ang * 2)) < 0.18) continue; // leave the paths free
+      const r = 11.3 + (i % 3) * 0.3, x = Math.cos(ang) * r, z = Math.sin(ang) * r, sc = 0.85 + (i % 4) * 0.08;
+      const tree = makeRoundTree(sc, i);
+      tree.position.set(x * 1000, 140, z * 1000);
+      f.add(tree);
+      this.solids.push({ kind: "cyl", x, z, r: 0.3 * sc, y0: 0, y1: 2.8 * sc });
+      this.solids.push({ kind: "cyl", x, z, r: 1.6 * sc, y0: 2.2 * sc, y1: 5.9 * sc });
     }
-    const shed = makeShed();
-    shed.position.set(-7000, 0, -12500);
-    this.field.add(shed);
-    this.solids.push({ kind: "box", x0: -9.1, x1: -4.9, z0: -14.1, z1: -10.9, y1: 3.7 });
-    // Cones by the pad, and a far ring of trees so the field has an edge.
-    for (const [x, z] of [[2, 2], [2, -2], [-2, 2], [-2, -2]]) {
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(150, 400, 20), new THREE.MeshStandardMaterial({ color: "#F08A24", roughness: 0.6 }));
-      cone.position.set(x * 1000, 200, z * 1000);
-      cone.castShadow = true;
-      this.field.add(cone);
-      this.solids.push({ kind: "cyl", x, z, r: 0.25, y0: 0, y1: 0.45 });
+    for (const [x, z, rot] of [[5.2, 1.9, 0], [-5.2, -1.9, Math.PI], [1.9, -5.2, -Math.PI / 2], [-1.9, 5.2, Math.PI / 2]]) {
+      const lamp = makeLamp();
+      lamp.position.set(x * 1000, 150, z * 1000);
+      lamp.rotation.y = rot + Math.PI;
+      f.add(lamp);
+      this.solids.push({ kind: "cyl", x, z, r: 0.15, y0: 0, y1: 5.1 });
+      // The lamp's arm reaches 1.2 m over the path.
+      const ax = x - Math.cos(rot) * 0.95, az = z + Math.sin(rot) * 0.95;
+      this.solids.push({ kind: "cyl", x: ax, z: az, r: 0.5, y0: 4.6, y1: 5.1 });
     }
-    for (let i = 0; i < 46; i++) {
-      const ang = (i / 46) * Math.PI * 2, r = 27000 + ((i * 3779) % 6000);
-      const tree = makeTree(1.2 + ((i * 7) % 5) / 6);
-      tree.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
-      tree.traverse((o) => ((o as THREE.Mesh).castShadow = false));
-      this.field.add(tree);
+    for (const [x, z, rot] of [[3.2, 2.6, Math.PI], [-3.2, -2.6, 0], [2.6, -3.2, Math.PI / 2], [-2.6, 3.2, -Math.PI / 2]]) {
+      const bench = makeBench();
+      bench.position.set(x * 1000, 160, z * 1000);
+      bench.rotation.y = rot;
+      f.add(bench);
+      this.solids.push({ kind: "cyl", x, z, r: 1, y0: 0, y1: 1 });
     }
+    // Parked cars on the roads round the park, and the buildings.
+    for (let i = 0; i < 10; i++) {
+      const side = i % 4, along = -12 + ((i * 5) % 24);
+      const car = makeCar(i + 2);
+      const x = side === 0 ? along : side === 1 ? 17.6 : side === 2 ? -along : -17.6;
+      const z = side === 0 ? 17.6 : side === 1 ? along : side === 2 ? -17.6 : -along;
+      car.position.set(x * 1000, 0, z * 1000);
+      car.rotation.y = side % 2 ? Math.PI / 2 : 0;
+      f.add(car);
+      this.solids.push({ kind: "box", x0: x - (side % 2 ? 1 : 2.2), x1: x + (side % 2 ? 1 : 2.2), z0: z - (side % 2 ? 2.2 : 1), z1: z + (side % 2 ? 2.2 : 1), y1: 1.6 });
+    }
+    for (let i = 0; i < 20; i++) {
+      const side = i % 4, along = -30 + Math.floor(i / 4) * 14;
+      const w = 10 + ((i * 7) % 6), h = 14 + ((i * 13) % 34);
+      const bld = makeBuilding(w * 1000, 11000, h * 1000, i);
+      const off = 21 + 5.5;
+      const x = side === 0 ? along : side === 1 ? off : side === 2 ? -along : -off;
+      const z = side === 0 ? off : side === 1 ? along : side === 2 ? -off : -along;
+      bld.position.set(x * 1000, 0, z * 1000);
+      bld.rotation.y = side % 2 ? Math.PI / 2 : 0;
+      f.add(bld);
+    }
+    f.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m !== road && m !== pave && m !== grass) m.castShadow = true;
+    });
     // The drone's shadow, a soft spot under it, so you can judge its height.
     const spot = document.createElement("canvas");
     spot.width = spot.height = 64;
@@ -342,10 +420,10 @@ export class TestRoom {
     sg.fillRect(0, 0, 64, 64);
     this.blob = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(spot), transparent: true, depthWrite: false }));
     this.blob.rotation.x = -Math.PI / 2;
-    this.blob.position.y = 6;
-    this.field.add(this.blob);
-    this.field.visible = false;
-    this.scene.add(this.field);
+    this.blob.position.y = 170;
+    f.add(this.blob);
+    f.visible = false;
+    this.scene.add(f);
   }
 
   // ─── The radar room ─────────────────────────────────────────────────────────
@@ -521,22 +599,45 @@ export class TestRoom {
     for (const o of this.indoor) o.visible = mode === "car";
     this.field.visible = mode === "drone";
     this.radarRoom.visible = mode === "radar";
+    this.street.group.visible = mode === "street";
     const outside = mode !== "car";
-    this.scene.background = new THREE.Color(outside ? "#9CC7E8" : "#1A222E");
-    this.scene.fog = outside ? new THREE.Fog("#9CC7E8", 18000, 42000) : null;
+    this.sky.visible = outside;
+    this.scene.background = new THREE.Color(outside ? "#D6E4EE" : "#1A222E");
+    this.scene.fog = outside ? new THREE.Fog("#D6E4EE", mode === "street" ? 40000 : 30000, 85000) : null;
     const sc = this.sun.shadow.camera;
     if (mode === "drone") Object.assign(sc, { left: -6000, right: 6000, top: 6000, bottom: -6000 });
     else if (mode === "radar") Object.assign(sc, { left: -6000, right: 6000, top: 6000, bottom: -6000 });
-    else Object.assign(sc, { left: -1500, right: 1500, top: 1100, bottom: -1100 });
+    else if (mode === "street") Object.assign(sc, { left: -16000, right: 16000, top: 16000, bottom: -16000, far: 60000 });
+    else Object.assign(sc, { left: -3000, right: 3000, top: 2600, bottom: -2600 });
     sc.updateProjectionMatrix();
     if (mode === "radar") {
       this.sun.position.set(-2000, 7000, 3000);
       this.sun.target.position.set(2000, 0, 0);
+    } else if (mode === "street") {
+      this.sun.position.set(-8000, 22000, 9000);
+      this.sun.target.position.set(0, 0, 0);
     } else {
-      this.sun.position.set(-900, 2400, 1300);
+      this.sun.position.set(-1500, 4500, 2200);
       this.sun.target.position.set(0, 0, 0);
     }
+    this.sun.shadow.camera.far = mode === "street" ? 60000 : 12000;
+    sc.updateProjectionMatrix();
     if (changed || !this.last) this.setCam(mode === "drone" ? "chase" : "orbit", true);
+  }
+
+  // ─── The street ─────────────────────────────────────────────────────────────
+
+  /** The traffic light on the bench (red, yellow, green LEDs lit). */
+  setStreetLights(red: boolean, yellow: boolean, green: boolean) {
+    this.street.setLights(red, yellow, green);
+  }
+
+  private streetStep(dt: number) {
+    this.street.step(dt);
+    const st = this.street.state(), w = this.words;
+    const parts = [`${w.cars ?? "Cars"}: ${st.waiting} ${w.waiting ?? "waiting"} · ${st.passed} ${w.through ?? "through"}`];
+    if (st.crossing) parts.push(`${st.crossing} ${w.crossingNow ?? "crossing"}`);
+    this.onStatus(parts.join(" · "), st.crossing ? "warn" : "ok");
   }
 
   // ─── Cameras ────────────────────────────────────────────────────────────────
@@ -545,6 +646,7 @@ export class TestRoom {
   private focus(): THREE.Vector3 {
     if (this.mode === "drone") return this.drone.position.clone().add(new THREE.Vector3(0, 80, 0));
     if (this.mode === "radar") return new THREE.Vector3(1600, 100, 0);
+    if (this.mode === "street") return new THREE.Vector3(-3000, 600, 0);
     return new THREE.Vector3(this.x, 60, this.z);
   }
 
@@ -554,13 +656,14 @@ export class TestRoom {
     this.controls.enabled = cam === "orbit";
     const f = this.focus();
     if (cam === "orbit") {
-      const off = this.mode === "drone" ? new THREE.Vector3(-2600, 1500, 2600) : this.mode === "radar" ? new THREE.Vector3(-1500, 1500, 1500) : new THREE.Vector3(-1000, 1050, 1250);
+      const off = this.mode === "street" ? new THREE.Vector3(-12000, 9000, 4300) : this.mode === "drone" ? new THREE.Vector3(-2600, 1500, 2600) : this.mode === "radar" ? new THREE.Vector3(-1500, 1500, 1500) : new THREE.Vector3(-1000, 1050, 1250);
       if (home || this.camera.position.distanceTo(f) > 8000 || this.camera.position.distanceTo(f) < 200) {
         this.camera.position.copy(f).add(off);
-        if (this.mode === "car") this.camera.position.set(-1250, 1050, 1350);
+        if (this.mode === "car") this.camera.position.set(-3600, 3300, 4300);
         if (this.mode === "radar") this.camera.position.set(-2300, 2600, 2600);
+        if (this.mode === "street") this.camera.position.set(-15000, 9500, 4300);
       }
-      this.controls.target.copy(this.mode === "car" && home ? new THREE.Vector3(-250, 0, 100) : f);
+      this.controls.target.copy(this.mode === "car" && home ? new THREE.Vector3(0, 0, 0) : f);
       this.camera.up.set(0, 1, 0);
     }
     this.lastFocus.copy(f);
@@ -584,6 +687,11 @@ export class TestRoom {
         const h = this.flight.attitude().heading, p = this.drone.position;
         cam.position.lerp(new THREE.Vector3(p.x - Math.cos(h) * 1500, p.y + 800, p.z - Math.sin(h) * 1500), k * 0.8);
         cam.lookAt(p.x + Math.cos(h) * 600, p.y + 100, p.z + Math.sin(h) * 600);
+      } else if (this.mode === "street") {
+        // Behind the first car of the queue (or the waiting line), at a driver's height.
+        const c = this.street.leadCar() ?? { x: -9000, z: 1600 };
+        cam.position.lerp(new THREE.Vector3(c.x - 9000, 3200, c.z + 1200), k);
+        cam.lookAt(c.x + 6000, 600, c.z - 600);
       } else if (this.mode === "radar") {
         // Behind the turret, looking where it looks.
         cam.position.lerp(new THREE.Vector3(TUR_X - 900, 650, TUR_Z), k);
@@ -599,6 +707,16 @@ export class TestRoom {
         const q = this.flight.q;
         cam.position.copy(this.drone.position).add(new THREE.Vector3(210, 120, 0).applyQuaternion(q));
         cam.quaternion.copy(q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -Math.PI / 2, 0))).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(0.35, 0, 0)));
+      } else if (this.mode === "street") {
+        // The driver's seat of the first car, or a pedestrian at the kerb.
+        const c = this.street.leadCar();
+        if (c) {
+          cam.position.set(c.x + 200, 1250, c.z - 350);
+          cam.lookAt(c.x + 12000, 1500, c.z - 600);
+        } else {
+          cam.position.set(-2000, 1650, -4400);
+          cam.lookAt(1500, 1300, 4000);
+        }
       } else if (this.mode === "radar") {
         // From the sensor's eyes, turning with the servo.
         const [dx, dz] = this.beamDir();
@@ -611,8 +729,8 @@ export class TestRoom {
       }
     } else {
       // Straight down from above, +x to the right (the rooms are wider than deep).
-      const hgt = this.mode === "drone" ? this.drone.position.y + 9000 : this.mode === "radar" ? 7500 : 2350;
-      const c = this.mode === "radar" ? new THREE.Vector3(2200, 0, 0) : this.mode === "car" ? new THREE.Vector3(0, 0, 0) : f;
+      const hgt = this.mode === "drone" ? this.drone.position.y + 9000 : this.mode === "radar" ? 7500 : this.mode === "street" ? 34000 : 5600;
+      const c = this.mode === "street" ? new THREE.Vector3(-4000, 0, 0) : this.mode === "radar" ? new THREE.Vector3(2200, 0, 0) : this.mode === "car" ? new THREE.Vector3(0, 0, 0) : f;
       cam.position.lerp(new THREE.Vector3(c.x, hgt, c.z + 1), Math.min(1, k * 1.5));
       cam.up.set(0, 0, -1);
       cam.lookAt(c.x, 0, c.z);
@@ -667,37 +785,36 @@ export class TestRoom {
     return { climb: axis("ArrowUp", "ArrowDown"), forward: axis("w", "s"), right: axis("d", "a"), turn: axis("e", "q") };
   }
 
-  /** Is this point (metres) inside a tree, the shed, a cone or a gate's frame? Past 19 m it has flown away. */
+  /** Is this point (metres) inside a tree, a lamp, a bench, a parked car or a hoop? Past 21 m it hit a building. */
   private droneBlocked = (x: number, y: number, z: number) => {
-    if (Math.abs(x) > 19 || Math.abs(z) > 19 || y > 60) return true;
+    if (Math.abs(x) > 21 || Math.abs(z) > 21 || y > 60) return true;
     const m = 0.2; // the props stick out about this far
     for (const s of this.solids) {
       if (s.kind === "cyl") {
         if (y > s.y0 - m && y < s.y1 + m && Math.hypot(x - s.x, z - s.z) < s.r + m) return true;
       } else if (x > s.x0 - m && x < s.x1 + m && z > s.z0 - m && z < s.z1 + m && y < s.y1 + m) return true;
     }
-    // A gate: the frame and its two legs. Its opening and the space under it are free.
-    const W = GATE_W / 2000, B = GATE_BAR / 1000, bot = GATE_BOTTOM / 1000, top = bot + GATE_H / 1000;
+    // A hoop: its ring and its pole. Through the middle is free.
+    const R = HOOP_R / 1000, T = HOOP_TUBE / 1000, cy = HOOP_Y / 1000 + 0.14;
     for (const g of this.gates) {
       const along = (x - g.x) * g.nx + (z - g.z) * g.nz;
-      if (Math.abs(along) > B / 2 + m) continue;
-      const side = Math.abs((x - g.x) * -g.nz + (z - g.z) * g.nx);
-      const inSide = side > W - m && side < W + B + m;
-      if (inSide && y < top + B + m) return true; // a side bar or a leg
-      if (side < W + B + m && ((y > top - m && y < top + B + m) || (y > bot - B - m && y < bot + m))) return true; // top or bottom bar
+      if (Math.abs(along) > T + m) continue;
+      const side = (x - g.x) * -g.nz + (z - g.z) * g.nx, up = y - cy;
+      if (Math.abs(Math.hypot(side, up) - R) < T + m) return true;
+      if (Math.abs(side) < 0.04 + m && y < cy - R) return true;
     }
     return false;
   };
 
-  /** Did the drone go through a gate between `a` and `b` (metres)? */
+  /** Did the drone go through a hoop between `a` and `b` (metres)? */
   private gateCrossed(a: THREE.Vector3, b: THREE.Vector3): number {
-    const W = GATE_W / 2000, bot = GATE_BOTTOM / 1000, top = bot + GATE_H / 1000;
+    const R = HOOP_R / 1000, cy = HOOP_Y / 1000 + 0.14;
     for (const [i, g] of this.gates.entries()) {
       const s0 = (a.x - g.x) * g.nx + (a.z - g.z) * g.nz, s1 = (b.x - g.x) * g.nx + (b.z - g.z) * g.nz;
       if (s0 === s1 || Math.sign(s0) === Math.sign(s1)) continue;
       const t = s0 / (s0 - s1), p = a.clone().lerp(b, t);
-      const side = Math.abs((p.x - g.x) * -g.nz + (p.z - g.z) * g.nx);
-      if (side < W && p.y > bot && p.y < top) return i;
+      const side = (p.x - g.x) * -g.nz + (p.z - g.z) * g.nx;
+      if (Math.hypot(side, p.y - cy) < R - 0.05) return i;
     }
     return -1;
   }
@@ -730,10 +847,10 @@ export class TestRoom {
       this.nextGate = 0;
       this.showGates();
     }
-    const p = this.drone.position.set(f.pos.x * 1000, f.pos.y * 1000, f.pos.z * 1000);
+    const p = this.drone.position.set(f.pos.x * 1000, f.pos.y * 1000 + 160, f.pos.z * 1000); // the plaza is 16 cm up
     this.drone.quaternion.copy(f.q);
-    this.blob.position.set(p.x, 6, p.z);
-    const k = Math.min(1, p.y / 8000);
+    this.blob.position.set(p.x, 170, p.z);
+    const k = Math.min(1, (p.y - 160) / 8000);
     this.blob.scale.setScalar(1 + k * 1.5);
     (this.blob.material as THREE.MeshBasicMaterial).opacity = 1 - k * 0.85;
     // The sun's shadows follow the drone around the field.
@@ -787,6 +904,7 @@ export class TestRoom {
     this.heading = -0.35;
     this.vl = this.vr = 0;
     this.place();
+    if (this.mode === "street") this.street.reset();
     if (this.mode === "radar") {
       for (const t of this.things) this.moveThing(t.name, ...t.home);
       this.approach = false;
@@ -806,6 +924,10 @@ export class TestRoom {
     if (Math.abs(cx) > ROOM_W / 2 - BODY_R || Math.abs(cz) > ROOM_D / 2 - BODY_R) return true;
     for (const b of this.boxes) {
       const dx = Math.max(Math.abs(cx - b.x) - BOX / 2, 0), dz = Math.max(Math.abs(cz - b.z) - BOX / 2, 0);
+      if (dx * dx + dz * dz < BODY_R * BODY_R) return true;
+    }
+    for (const [x0, x1, z0, z1] of this.statics) {
+      const dx = Math.max(x0 - cx, cx - x1, 0), dz = Math.max(z0 - cz, cz - z1, 0);
       if (dx * dx + dz * dz < BODY_R * BODY_R) return true;
     }
     return false;
@@ -850,14 +972,15 @@ export class TestRoom {
       // The four walls.
       for (const [w, d] of [[ROOM_W / 2, dx], [-ROOM_W / 2, dx]] as const) if (Math.abs(d) > 1e-9) { const t = (w - ox) / d; if (t > 0) best = Math.min(best, t); }
       for (const [w, d] of [[ROOM_D / 2, dz], [-ROOM_D / 2, dz]] as const) if (Math.abs(d) > 1e-9) { const t = (w - oz) / d; if (t > 0) best = Math.min(best, t); }
-      for (const b of this.boxes) {
+      const slabs: [number, number, number, number][] = [...this.boxes.map((b) => [b.x - BOX / 2, b.x + BOX / 2, b.z - BOX / 2, b.z + BOX / 2] as [number, number, number, number]), ...this.statics];
+      for (const [x0, x1, z0, z1] of slabs) {
         let t0 = 0, t1 = Infinity;
-        for (const [o, d, c] of [[ox, dx, b.x], [oz, dz, b.z]] as const) {
+        for (const [o, d, lo, hi] of [[ox, dx, x0, x1], [oz, dz, z0, z1]] as const) {
           if (Math.abs(d) < 1e-9) {
-            if (Math.abs(o - c) > BOX / 2) t0 = Infinity;
+            if (o < lo || o > hi) t0 = Infinity;
             continue;
           }
-          const p = (c - BOX / 2 - o) / d, q = (c + BOX / 2 - o) / d;
+          const p = (lo - o) / d, q = (hi - o) / d;
           t0 = Math.max(t0, Math.min(p, q));
           t1 = Math.min(t1, Math.max(p, q));
         }
@@ -1039,6 +1162,7 @@ export class TestRoom {
       this.last = now;
       if (this.mode === "drone") this.droneStep(dt);
       else if (this.mode === "radar") this.radarStep(dt);
+      else if (this.mode === "street") this.streetStep(dt);
       this.cameraStep();
       this.renderer.render(this.scene, this.camera);
     };
