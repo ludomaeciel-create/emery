@@ -424,3 +424,8 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Projects → **Talk to the board** → Open, Run, open the code panel: type 1 then Enter (LED on), - (dimmer), 0 (off), b (blinks 3 times), x ("Unknown command"). Typing while stopped says "Press Run first".
 - [ ] Your own code with `#include "pitches.h"` and `tone(8, NOTE_A4)` compiles and plays an A (440 Hz).
 - [ ] A DHT11 with `DHT dht(pin, DHT11);` reads whole numbers; with DHT22 in the code the numbers are wrong (like the real thing).
+
+### Test room fixes
+- [ ] Robot car → Test room (without pressing Run): the code starts by itself and the car drives.
+- [ ] With the Test room open, open Night light: the room closes. Clicking Test room on Night light / Traffic light shows a message (the room is for the car and the drones) instead of opening the car.
+- [ ] With the room open on the car, open Quadcopter: the room turns into the drone field; back to Robot car: the car room again, car at the start, driving.

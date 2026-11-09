@@ -355,6 +355,14 @@ function setCircuit(c: Circuit, animate: boolean) {
   circuit = c;
   ensureProgram();
   refresh(animate);
+  // Another project: the Test room must follow it (or close if it has nothing that moves).
+  if (room?.isOpen) {
+    if (roomKind()) {
+      configureRoom();
+      room.reset();
+      if (!running && circuit.parts.some((p) => p.type === "uno")) setRunning(true);
+    } else toggleRoom();
+  }
 }
 
 function refresh(animate: boolean) {
@@ -1323,7 +1331,7 @@ function renderRibbon() {
         tool("lab.tool.meter", ICONS.meter, () => setMode(mode.kind === "meter" ? { kind: "pick" } : { kind: "meter" }), mode.kind === "meter", "J"),
         tool("lab.tool.scope", ICONS.scope, openScope, false),
         tool("lab.tool.hand", ICONS.hand, () => setMode(mode.kind === "hand" ? { kind: "pick" } : { kind: "hand" }), mode.kind === "hand", "G")),
-      group("lab.g.test", tool("lab.tool.room", ICONS.room, toggleRoom, !!room?.isOpen, "T")),
+      group("lab.g.test", tool("lab.tool.room", ICONS.room, toggleRoom, !!room?.isOpen)),
       group("lab.g.learn", tool("lab.tool.charts", ICONS.charts, chartsDialog, false, "K"), tool("lab.tool.pcb", ICONS.pcb, pcbDialog, false, "P"), tool("lab.sch.title", ICONS.schematic, schematicDialog, false, "E")),
     );
   } else if (ui.tab === "view") {
@@ -1531,12 +1539,24 @@ function updateRoomQuad() {
   room.setQuad(q.map, q.powered && q.fcOk, q.rcOk);
 }
 
+/** What the Test room can test here: a car (two gear motors), a drone (F450 frame), or nothing. */
+function roomKind(): "car" | "drone" | null {
+  if (circuit.parts.some((p) => p.type === "f450")) return "drone";
+  if (circuit.parts.filter((p) => p.type === "gear").length >= 2) return "car";
+  return null;
+}
+
 function toggleRoom() {
   const el = $("#room");
   if (room?.isOpen) {
     room.close();
     el.hidden = true;
     renderRibbon();
+    return;
+  }
+  // Lights, sensors and screens are tested on the bench; the room is for things that move.
+  if (!roomKind()) {
+    toast(lt("lab.room.none"));
     return;
   }
   el.hidden = false;
@@ -1574,8 +1594,17 @@ function toggleRoom() {
       follow.classList.toggle("on", room!.follow);
     });
   }
+  configureRoom();
+  room.open();
+  // The car drives on the code, so the code must run: start it rather than show a car that never moves.
+  if (!running && circuit.parts.some((p) => p.type === "uno")) setRunning(true);
+  renderRibbon();
+}
+
+function configureRoom() {
+  if (!room) return;
   roomClock = chip.time;
-  const drone = circuit.parts.some((p) => p.type === "f450");
+  const drone = roomKind() === "drone";
   room.setMode(drone ? "drone" : "car");
   $("#room-hint").textContent = lt(drone ? "lab.room.droneHint" : "lab.room.hint");
   $("#room-arm").hidden = !drone;
@@ -1585,8 +1614,6 @@ function toggleRoom() {
   $("#room-reset").textContent = lt(drone ? "lab.room.resetDrone" : "lab.room.reset");
   updateRoomWheels();
   updateRoomQuad();
-  room.open();
-  renderRibbon();
 }
 
 // ─── Radar screen: draws the "angle,distance" lines the Arduino prints ───────────
@@ -3615,7 +3642,8 @@ async function start() {
   chip.onTick = () => {
     updatePiezos();
     if (room?.isOpen) {
-      room.advance(running ? chip.time - roomClock : 0);
+      // Run restarts the chip's clock at 0: never step the room backwards.
+      room.advance(running ? Math.max(0, Math.min(0.1, chip.time - roomClock)) : 0);
       roomClock = chip.time;
     }
     pwmEnded();
