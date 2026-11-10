@@ -1503,7 +1503,9 @@ export function makeResistor(a: THREE.Vector3, b: THREE.Vector3, ohms = 220): TH
   body.position.copy(mid);
   body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
   g.add(body);
-  return shadowed(g);
+  shadowed(g);
+  g.add(grabZone(curve, 2.4));
+  return g;
 }
 
 // ─── Jumper wire ────────────────────────────────────────────────────────────────
@@ -1514,7 +1516,18 @@ export function makeWire(points: THREE.Vector3[], color: string): THREE.Group {
   g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 120, 0.75, 12), std(color, { roughness: 0.35 })));
   const tip = std("#2a2d31");
   for (const p of [points[0], points[points.length - 1]]) cyl(g, 0.85, 2.2, tip, p.x, p.y + 0.6, p.z, 12);
-  return shadowed(g);
+  shadowed(g);
+  g.add(grabZone(curve, 2.6));
+  return g;
+}
+
+/** An invisible fat tube round a wire or a resistor, so it's easy to click (and to tap). */
+const GRAB = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+export function grabZone(curve: THREE.Curve<THREE.Vector3>, r: number): THREE.Mesh {
+  const m = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, r, 6), GRAB);
+  m.castShadow = m.receiveShadow = false;
+  m.userData.grab = true;
+  return m;
 }
 
 /** A wire arching from a header pin to a breadboard hole. */

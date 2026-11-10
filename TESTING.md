@@ -461,3 +461,9 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] Any ready project: **📷 Picture** in the mission card shows the same picture and list; **I'll build it myself** switches to building it yourself from that step.
 - [ ] Burning out: Traffic light (its green LED has no resistor) → Run: when green comes on, the LED flashes, pops, smokes and turns black; a card explains (about 88 mA, an LED takes about 20 mA) and how to fix it. It stays dead until **🔧 Replace it with a new one**.
 - [ ] While the code runs on a project with a Test room (car, drone, radar, traffic lights), a pill at the bottom offers **🧪 Try it in the Test room**.
+
+### Moving and removing wires
+- [ ] Click a wire (easy now: it has a wide invisible grab zone): pink dots appear on both ends, and the panel says how to move or remove it.
+- [ ] Drag a wire's end (or a resistor's leg) to another hole or pin: the target turns green; let go and it's plugged there ("Plugged into c13"). Let go on nothing: it stays where it was. Undo works.
+- [ ] Two wires on the same hole: click the one you want first; dragging from that hole moves the selected one (otherwise the newest).
+- [ ] Right-click a wire or a resistor: it's pulled out ("Undo puts it back"). Delete / the "Pull this wire out" button do the same.

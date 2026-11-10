@@ -1104,6 +1104,37 @@ function linkClick(e: { clientX: number; clientY: number }) {
 let down: { x: number; y: number; id: string | null } | null = null;
 let drag: { id: string; offset: THREE.Vector3; moved: boolean; base: Circuit } | null = null;
 let pressing: string | null = null;
+/** Dragging one end of a wire (or a resistor) to another hole or pin. */
+let endDrag: { link: string; end: "a" | "b"; base: Circuit; moved: boolean; target: PinRef | null } | null = null;
+
+/** The wire end under the pointer: the selected wire's first, then the newest wire's. */
+function linkEndAt(e: { clientX: number; clientY: number }): { link: Linked; end: "a" | "b"; d: number } | null {
+  let best: { link: Linked; end: "a" | "b"; d: number; rank: number } | null = null;
+  for (const [i, l] of circuit.links.entries()) {
+    for (const end of ["a", "b"] as const) {
+      const w = pinWorld(circuit, l[end]);
+      if (!w) continue;
+      const s = bench.screen(w), d = Math.hypot(s.x - e.clientX, s.y - e.clientY);
+      if (d > 14) continue;
+      // The nearest end wins; ends on the same pin (within 3 px): the selected wire, then the one put down last.
+      const rank = (l.id === selected ? 1000 : 0) + i;
+      if (!best || d < best.d - 3 || (Math.abs(d - best.d) <= 3 && rank > best.rank)) best = { link: l, end, d, rank };
+    }
+  }
+  return best ? { link: best.link, end: best.end, d: best.d } : null;
+}
+
+/** Show handles on both ends of the selected wire, so you can see where to grab. */
+function showEndHandles() {
+  if (mode.kind !== "pick") return;
+  const l = selected ? linkOf(selected) : undefined;
+  const marks: { pos: THREE.Vector3; color: number }[] = [];
+  if (l) for (const end of [l.a, l.b]) {
+    const w = pinWorld(circuit, end);
+    if (w) marks.push({ pos: w, color: 0xff6f86 });
+  }
+  bench.showMarkers(marks);
+}
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
@@ -1124,6 +1155,16 @@ function onPointerDown(e: PointerEvent) {
     bench.controls.enabled = false;
     putLampDown();
     return;
+  }
+  if (mode.kind === "pick") {
+    const end = linkEndAt(e);
+    // A wire end wins over the breadboard, the Uno or the wire itself; over a part only if that wire is selected.
+    // Right on a wire end (within ~9 px) it's always the wire, even next to an LED.
+    if (end && (end.d < 9 || !p || p.type === "breadboard" || p.type === "uno" || end.link.id === selected)) {
+      endDrag = { link: end.link.id, end: end.end, base: clone(circuit), moved: false, target: null };
+      bench.controls.enabled = false;
+      return;
+    }
   }
   if (p && mode.kind === "pick") {
     const g = aim(e, p.type) ?? new THREE.Vector3();
@@ -1181,6 +1222,24 @@ function onPointerMove(e: PointerEvent) {
     bench.canvas.title = hit ? hit.ref.pin : "";
     return;
   }
+  if (endDrag && down) {
+    if (!endDrag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
+    endDrag.moved = true;
+    const l = endDrag.base.links.find((x) => x.id === endDrag!.link);
+    const hit = overBench ? nearestPin(e) : null;
+    const ok = hit && l && !(l.type === "resistor" && partOf(hit.ref.part)?.type !== "breadboard");
+    endDrag.target = ok ? hit.ref : null;
+    const other = l ? pinWorld(circuit, l[endDrag.end === "a" ? "b" : "a"]) : null;
+    const marks: { pos: THREE.Vector3; color: number }[] = [];
+    if (other) marks.push({ pos: other, color: 0xff6f86 });
+    if (hit) marks.push({ pos: hit.pos, color: ok ? 0x22c07a : 0xe53935 });
+    bench.showMarkers(marks);
+    bench.canvas.style.cursor = "grabbing";
+    bench.canvas.title = hit ? `${label(hit.ref.part)} · ${hit.ref.pin}` : "";
+    return;
+  }
+  // Over a wire end: show it can be grabbed.
+  if (mode.kind === "pick" && !drag && overBench && e.target === bench.canvas) bench.canvas.style.cursor = linkEndAt(e) ? "grab" : "";
   if (!drag || !down) return;
   if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
   const g = aim(e, partOf(drag.id)?.type ?? "uno");
@@ -1218,6 +1277,27 @@ function onPointerUp(e: PointerEvent) {
   }
   const onCanvas = e.target === bench.canvas;
   const click = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
+  if (endDrag) {
+    const was = endDrag;
+    endDrag = null;
+    bench.canvas.style.cursor = "";
+    if (!was.moved) select(was.link);
+    else if (was.target) {
+      // Plug that end in its new place (change() keeps the undo step).
+      const t = was.target;
+      change((c) => {
+        const l = c.links.find((x) => x.id === was.link);
+        if (l) l[was.end] = { ...t };
+      });
+      select(was.link);
+      toast(lt("lab.wire.moved", { pin: t.pin }));
+    } else {
+      toast(lt("lab.wire.dropOnPin"));
+      showEndHandles();
+    }
+    down = null;
+    return;
+  }
   if (cardDrag && mode.kind === "place") {
     const movedFromCard = Math.hypot(e.clientX - cardDrag.x, e.clientY - cardDrag.y) > 8;
     cardDrag = null;
@@ -1305,6 +1385,7 @@ function onKey(e: KeyboardEvent) {
 }
 
 function select(id: string | null) {
+  queueMicrotask(showEndHandles);
   selected = id;
   bench.select(id);
   renderBrowser();
@@ -2912,7 +2993,8 @@ function partBox(): HTMLElement {
       sel.addEventListener("change", () => change((c) => { const q = c.links.find((x) => x.id === l.id); if (q) q.ohms = Number(sel.value); }));
       box.append(h("span", { class: "lab-muted small", text: lt("lab.value") }), sel);
     } else box.append(h("span", { class: "lab-muted small", text: lt("lab.color") }), swatches(WIRE_COLORS, l.color, (c) => change((cc) => { const q = cc.links.find((x) => x.id === l.id); if (q) q.color = c; })));
-    box.append(h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: lt("lab.tool.delete"), onclick: deleteSelected })));
+    box.append(h("p", { class: "lab-tipline", text: lt("lab.wire.howMove") }));
+    box.append(h("div", { class: "lab-row" }, h("button", { class: "lab-chip pink", text: lt(l.type === "resistor" ? "lab.wire.removeRes" : "lab.wire.remove"), onclick: deleteSelected })));
   }
   box.append(h("span", { class: "lab-soon small", text: lt("lab.video") }));
   return box;
@@ -4166,6 +4248,20 @@ async function start() {
   bench.onFrame = placeNotes;
 
   bench.canvas.addEventListener("pointerdown", onPointerDown, true);
+  // Right-click a wire or a resistor: pull it out (Undo puts it back).
+  bench.canvas.addEventListener("contextmenu", (e) => {
+    if (mode.kind !== "pick") return;
+    const end = linkEndAt(e);
+    const id = end?.link.id ?? bench.pick(e);
+    const l = id ? linkOf(id) : undefined;
+    if (!l) return;
+    e.preventDefault();
+    change((c) => {
+      c.links = c.links.filter((x) => x.id !== l.id);
+    });
+    if (selected === l.id) select(null);
+    toast(lt("lab.wire.removed"));
+  });
   window.addEventListener("pointermove", onPointerMove);
   window.addEventListener("pointerup", onPointerUp);
   window.addEventListener("keydown", onKey);
@@ -4223,6 +4319,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     roomApi: () => room,
     importPlan: (plan: Plan) => importDialog(plan),
     checkImport: () => checkImport(),
+    selectId: (id: string | null) => select(id),
+    endAt: (x: number, y: number) => { const r = linkEndAt({ clientX: x, clientY: y }); return r ? { id: r.link.id, end: r.end, d: r.d, pick: bench.pick({ clientX: x, clientY: y }), top: document.elementFromPoint(x, y)?.className } : { pick: bench.pick({ clientX: x, clientY: y }), top: document.elementFromPoint(x, y)?.className }; },
     addToBench: (part?: Placed, link?: Linked) => change((c) => { if (part) c.parts.push(part); if (link) c.links.push(link); }),
     openChat: () => { chat.open = true; renderChat(); },
     mission: () => document.querySelector("#mission")?.textContent ?? "",
