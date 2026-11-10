@@ -58,6 +58,156 @@ let interview: Interview | null = null;
 const haveNow = new Map<string, boolean>();
 
 const root = document.getElementById("builder-root")!;
+
+// ── Memory: the conversation survives closing the window; past projects stay listed ──
+
+interface Saved {
+  id: string;
+  at: number;
+  title: string;
+  turns: Turn[];
+  plan: Plan | null;
+  done: number[];
+  have: [string, boolean][];
+}
+const CURRENT = "emery.builder.current", PROJECTS = "emery.builder.projects";
+let sessionId = `p${Date.now().toString(36)}`;
+
+function snapshot(): Saved {
+  return { id: sessionId, at: Date.now(), title: plan?.title || turns.find((x) => x.role === "user")?.text.slice(0, 60) || t("b.untitled"), turns: [...turns], plan, done: [...done], have: [...haveNow] };
+}
+
+function readProjects(): Saved[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(PROJECTS) ?? "[]") as Saved[];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keep the conversation now (after every answer, every tick on the plan). */
+function remember() {
+  if (!turns.length) return;
+  const snap = snapshot();
+  try {
+    localStorage.setItem(CURRENT, JSON.stringify(snap));
+    // Every project with a conversation is in the list, newest first (up to 40).
+    const list = [snap, ...readProjects().filter((x) => x.id !== snap.id)].slice(0, 40);
+    localStorage.setItem(PROJECTS, JSON.stringify(list));
+  } catch {
+    /* storage full: the conversation still works, it just isn't kept */
+  }
+  drawProjectsButton();
+}
+
+/** Bring a saved conversation back on screen. */
+function restore(saved: Saved) {
+  sessionId = saved.id;
+  turns.length = 0;
+  turns.push(...saved.turns);
+  plan = saved.plan ? normalize(saved.plan) : null;
+  done.clear();
+  for (const i of saved.done ?? []) done.add(i);
+  haveNow.clear();
+  for (const [k, v] of saved.have ?? []) haveNow.set(k, v);
+  clear(log);
+  log.append(bubble({ role: "model", text: t("b.hello"), images: [] }));
+  for (const turn of turns) log.append(bubble({ ...turn, text: turn.role === "model" ? turn.text.replace(/\n\(Plan: [\s\S]*\)$/, "") : turn.text }));
+  interview?.setVisible(turns.length === 0);
+  check.disabled = !plan;
+  drawPlan();
+  log.scrollTop = log.scrollHeight;
+  try {
+    localStorage.setItem(CURRENT, JSON.stringify(snapshot()));
+  } catch {
+    /* fine */
+  }
+}
+
+function newProject() {
+  remember();
+  sessionId = `p${Date.now().toString(36)}`;
+  turns.length = 0;
+  plan = null;
+  done.clear();
+  haveNow.clear();
+  pending = [];
+  void drawThumbs();
+  input.value = "";
+  status.textContent = "";
+  clear(log);
+  log.append(bubble({ role: "model", text: t("b.hello"), images: [] }));
+  interview?.setVisible(true);
+  check.disabled = true;
+  drawPlan();
+  try {
+    localStorage.removeItem(CURRENT);
+  } catch {
+    /* fine */
+  }
+  drawProjectsButton();
+}
+
+const projectsBtn = h("button", { class: "b-btn" }) as HTMLButtonElement;
+const newBtn = h("button", { class: "b-btn", text: t("b.newProject") }) as HTMLButtonElement;
+const projectsPanel = h("div", { class: "b-projects", hidden: "" });
+newBtn.addEventListener("click", () => {
+  if (busy) return;
+  newProject();
+  projectsPanel.hidden = true;
+});
+projectsBtn.addEventListener("click", () => {
+  projectsPanel.hidden = !projectsPanel.hidden;
+  if (!projectsPanel.hidden) drawProjects();
+});
+
+function drawProjectsButton() {
+  projectsBtn.textContent = t("b.myProjects", { n: readProjects().length });
+}
+
+function drawProjects() {
+  clear(projectsPanel);
+  const list = readProjects();
+  projectsPanel.append(h("div", { class: "b-projects-head" }, h("b", { text: t("b.myProjectsTitle") }), h("button", { class: "b-thumb-x", text: "×", onclick: () => (projectsPanel.hidden = true) })));
+  if (!list.length) projectsPanel.append(h("p", { class: "b-hint", text: t("b.noProjects") }));
+  for (const item of list) {
+    const when = new Date(item.at).toLocaleString(lang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const open = h("button", { class: "b-btn primary", text: t("b.openProject") });
+    open.addEventListener("click", () => {
+      if (busy) return;
+      remember();
+      restore(item);
+      projectsPanel.hidden = true;
+    });
+    const reuse = h("button", { class: "b-btn", text: t("b.reuseProject") });
+    reuse.title = t("b.reuseHint");
+    reuse.addEventListener("click", () => {
+      if (busy) return;
+      remember();
+      // A copy to change: same conversation and plan, a new project in the list.
+      restore({ ...item, id: `p${Date.now().toString(36)}` });
+      remember();
+      projectsPanel.hidden = true;
+    });
+    const del = h("button", { class: "b-btn ghost", text: "🗑" });
+    del.title = t("b.deleteProject");
+    del.addEventListener("click", () => {
+      if (!confirm(t("b.deleteConfirm", { title: item.title }))) return;
+      try {
+        localStorage.setItem(PROJECTS, JSON.stringify(readProjects().filter((x) => x.id !== item.id)));
+        if (item.id === sessionId) localStorage.removeItem(CURRENT);
+      } catch {
+        /* fine */
+      }
+      drawProjects();
+      drawProjectsButton();
+    });
+    projectsPanel.append(h("div", { class: `b-project${item.id === sessionId ? " current" : ""}` },
+      h("div", { class: "b-project-text" }, h("b", { text: item.title }), h("span", { text: `${when} · ${t("b.projectMsgs", { n: item.turns.filter((x) => x.role === "user").length })}${item.plan ? " · " + t("b.hasPlan") : ""}` })),
+      h("div", { class: "b-row" }, open, reuse, del)));
+  }
+}
 const PHOTO = /\.(jpe?g|png|webp|heic)$/i;
 
 function errText(err: unknown): string {
@@ -164,9 +314,15 @@ async function ask(mode: "plan" | "check") {
       drawPlan();
     }
     input.value = "";
+    try {
+      localStorage.removeItem("emery.builder.draft");
+    } catch {
+      /* fine */
+    }
     pending = [];
     await drawThumbs();
     status.textContent = "";
+    remember();
   } catch (err) {
     log.lastElementChild?.remove();
     status.textContent = errText(err);
@@ -194,6 +350,14 @@ function normalize(p: Plan): Plan {
 }
 
 send.addEventListener("click", () => void ask("plan"));
+// What you're typing is kept too, so a closed window doesn't lose it.
+input.addEventListener("input", () => {
+  try {
+    localStorage.setItem("emery.builder.draft", input.value);
+  } catch {
+    /* fine */
+  }
+});
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void ask("plan");
 });
@@ -259,6 +423,7 @@ function drawPlan() {
       const yes = has(part);
       const mark = (v: boolean) => {
         haveNow.set(part.id, v);
+        remember();
         drawPlan();
       };
       const haveBtn = h("button", { class: `b-opt${yes ? " on" : ""}`, text: t("b.iHave") }) as HTMLButtonElement;
@@ -298,6 +463,7 @@ function drawPlan() {
         box.addEventListener("change", () => {
           if (box.checked) done.add(i);
           else done.delete(i);
+          remember();
           li.classList.toggle("done", box.checked);
         });
         const li = h("li", { class: done.has(i) ? "done" : "" }, h("label", {}, box, h("span", { text: s })));
@@ -419,7 +585,8 @@ async function main() {
   root.append(
     h("div", { class: "b-layout" },
       h("div", { class: "b-left" },
-        h("h1", {}, h("span", { text: "🐙 " }), h("span", { text: t("b.window") })),
+        h("div", { class: "b-top" }, h("h1", {}, h("span", { text: "🐙 " }), h("span", { text: t("b.window") })), h("div", { class: "b-row" }, projectsBtn, newBtn)),
+        projectsPanel,
         h("p", { class: "b-intro", text: t("b.intro") }),
         interview.el,
         log,
@@ -430,6 +597,19 @@ async function main() {
   );
   drawPlan();
   log.append(bubble({ role: "model", text: t("b.hello"), images: [] }));
+  drawProjectsButton();
+  try {
+    input.value = localStorage.getItem("emery.builder.draft") ?? "";
+  } catch {
+    /* fine */
+  }
+  // Back where you left off: the conversation and plan from last time.
+  try {
+    const last = JSON.parse(localStorage.getItem(CURRENT) ?? "null") as Saved | null;
+    if (last?.turns?.length) restore(last);
+  } catch {
+    /* nothing kept */
+  }
 
   // This window is made when Emery starts and stays open (hidden), so it has
   // to follow Settings: a new language or level applies at once. With no

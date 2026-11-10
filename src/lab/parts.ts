@@ -291,6 +291,8 @@ export interface Led {
   group: THREE.Group;
   /** 0 = off, 1 = normal, above 1 = too much current. */
   setLevel(level: number): void;
+  /** Burnt out: blackened, cracked, and it won't light again. */
+  setBurnt(burnt: boolean): void;
 }
 
 const glowTextures = new Map<string, THREE.Texture>();
@@ -345,14 +347,28 @@ export function makeLed(color: string): Led {
   glow.visible = false;
   glow.raycast = () => {};
   g.add(glow);
+  const fresh = { color: body.color.clone(), opacity: body.opacity };
+  let burnt = false;
   return {
     group: g,
     setLevel(level) {
-      const k = Math.min(level, 1.8);
+      const k = burnt ? 0 : Math.min(level, 1.8);
       body.emissiveIntensity = k * 2.6;
       light.intensity = k * 900;
       glow.visible = k > 0.02;
       glow.scale.setScalar(18 + k * 10);
+    },
+    setBurnt(b) {
+      burnt = b;
+      body.color.copy(b ? new THREE.Color("#2B1D15") : fresh.color);
+      body.opacity = b ? 1 : fresh.opacity;
+      body.roughness = b ? 0.8 : 0.08;
+      body.clearcoat = b ? 0 : 1;
+      if (b) {
+        body.emissiveIntensity = 0;
+        light.intensity = 0;
+        glow.visible = false;
+      }
     },
   };
 }

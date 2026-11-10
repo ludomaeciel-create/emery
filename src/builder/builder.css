@@ -508,3 +508,15 @@ body {
   color: var(--b-ink);
   line-height: 1.6;
 }
+
+/* Memory: the projects kept on this PC. */
+.b-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.b-top h1 { margin: 0; }
+.b-projects { flex: 0 0 auto; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 8px; max-height: 50vh; overflow: auto; background: rgba(0,0,0,0.25); }
+.b-projects-head { display: flex; justify-content: space-between; align-items: center; }
+.b-project { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 8px; border-radius: 10px; background: rgba(255,255,255,0.04); }
+.b-project.current { outline: 1px solid rgba(255, 93, 122, 0.6); }
+.b-project-text { display: flex; flex-direction: column; min-width: 0; flex: 1 1 200px; }
+.b-project-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-project-text span { font-size: 12px; opacity: 0.7; }
+.b-btn.ghost { background: transparent; }

@@ -128,7 +128,7 @@ class Union {
 }
 
 /** The node key of a pin before nets are joined. */
-function nodeKey(c: Circuit, ref: PinRef): string {
+export function nodeKey(c: Circuit, ref: PinRef): string {
   const p = c.parts.find((q) => q.id === ref.part);
   if (!p) return `?${ref.part}:${ref.pin}`;
   if (p.type === "breadboard") {

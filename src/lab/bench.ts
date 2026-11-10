@@ -387,6 +387,75 @@ export class Bench {
     this.drawn.get(id)?.led?.setLevel(level);
   }
 
+  setBurnt(id: string, burnt: boolean) {
+    this.drawn.get(id)?.led?.setBurnt(burnt);
+  }
+
+  // ─── Smoke: a part that burns out puffs for a few seconds ───────────────────
+  private puffs: { sprite: THREE.Sprite; t0: number; life: number; vx: number; vz: number }[] = [];
+  private smokeTex: THREE.Texture | null = null;
+  private flash: { sprite: THREE.Sprite; t0: number } | null = null;
+
+  /** A pop of light and a plume of smoke rising from part `id`. */
+  smoke(id: string) {
+    const d = this.drawn.get(id);
+    if (!d) return;
+    const at = new THREE.Vector3();
+    d.group.getWorldPosition(at);
+    at.y += 8;
+    if (!this.smokeTex) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d")!;
+      const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0, "rgba(255,255,255,0.9)");
+      grad.addColorStop(0.5, "rgba(255,255,255,0.35)");
+      grad.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      this.smokeTex = new THREE.CanvasTexture(c);
+    }
+    const now = performance.now();
+    const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, color: "#FFD27A", blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    flash.position.copy(at);
+    flash.scale.setScalar(40);
+    this.scene.add(flash);
+    if (this.flash) this.scene.remove(this.flash.sprite);
+    this.flash = { sprite: flash, t0: now };
+    for (let i = 0; i < 26; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, color: i % 3 ? "#5A5A5A" : "#8A8A8A", depthWrite: false, transparent: true, opacity: 0 }));
+      sp.position.copy(at);
+      this.scene.add(sp);
+      this.puffs.push({ sprite: sp, t0: now + i * 110, life: 2200 + Math.random() * 900, vx: (Math.random() - 0.5) * 6, vz: (Math.random() - 0.5) * 6 });
+    }
+  }
+
+  private smokeStep(now: number) {
+    if (this.flash) {
+      const k = (now - this.flash.t0) / 350;
+      (this.flash.sprite.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - k);
+      this.flash.sprite.scale.setScalar(40 + k * 30);
+      if (k >= 1) (this.scene.remove(this.flash.sprite), (this.flash = null));
+    }
+    if (!this.puffs.length) return;
+    this.puffs = this.puffs.filter((p) => {
+      const k = (now - p.t0) / p.life;
+      if (k < 0) return true;
+      if (k >= 1) {
+        this.scene.remove(p.sprite);
+        p.sprite.material.dispose();
+        return false;
+      }
+      const s = p.sprite;
+      s.position.y += 0.35;
+      s.position.x += p.vx * 0.016;
+      s.position.z += p.vz * 0.016;
+      s.scale.setScalar(6 + k * 26);
+      (s.material as THREE.SpriteMaterial).opacity = (k < 0.15 ? k / 0.15 : 1 - k) * 0.55;
+      return true;
+    });
+  }
+
   /**
    * The Hand tool on the bench: a hand (or a flashlight) hovering at `height` mm
    * over (x, z), or hidden when `kind` is null.
@@ -633,6 +702,7 @@ export class Bench {
   }
 
   private frame(now: number) {
+    this.smokeStep(now);
     if (this.tween) {
       const k = Math.min(1, (now - this.tween.t0) / 650);
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;

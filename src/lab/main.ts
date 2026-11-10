@@ -30,6 +30,7 @@ import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
 import { CAMS, TestRoom, type RoomMode } from "./room";
 import { placePlan, type Placement, type Plan } from "./placer";
+import { checkStep, stepInstructions, stepPicture } from "./guide";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -37,7 +38,7 @@ import { Uno, parseHex, type PinChange } from "./sim";
 
 // ─── State ──────────────────────────────────────────────────────────────────────
 
-type Project = { kind: "ready"; ready: ReadyProject; step: number; fixed: boolean } | { kind: "free"; name: string | null };
+type Project = { kind: "ready"; ready: ReadyProject; step: number; fixed: boolean; diy?: boolean } | { kind: "free"; name: string | null };
 type Mode =
   | { kind: "pick" }
   | { kind: "place"; ghost: Placed }
@@ -66,6 +67,10 @@ const ui = {
   partsQuery: "",
   partsCat: "all" as "all" | "recent" | Category,
   missionFolded: false,
+  /** The step picture and its "take this, put it there" list. */
+  guideOpen: false,
+  /** What the last "Check my work" said, for the step it checked. */
+  guideCheck: null as null | { step: number; ok: boolean; issues: string[] },
   compassFolded: false,
   hintOpen: false,
   serial: [] as string[],
@@ -356,6 +361,7 @@ function redo() {
 
 function setCircuit(c: Circuit, animate: boolean) {
   circuit = c;
+  for (const id of [...burnt]) if (!c.parts.some((p) => p.id === id)) burnt.delete(id);
   ensureProgram();
   refresh(animate);
   // Another project: the Test room must follow it (or close if it has nothing that moves).
@@ -372,6 +378,7 @@ function refresh(animate: boolean) {
   for (const id of [...browser.hidden]) if (!partOf(id) && !linkOf(id)) browser.hidden.delete(id);
   bench.setHidden(browser.hidden);
   bench.sync(circuit, animate);
+  for (const id of burnt) bench.setBurnt(id, true);
   if (selected && !circuit.parts.some((p) => p.id === selected) && !circuit.links.some((l) => l.id === selected)) selected = null;
   bench.select(selected);
   resolve();
@@ -379,6 +386,7 @@ function refresh(animate: boolean) {
   renderRadar();
   renderTop();
   renderMission();
+  renderRoomOffer();
   renderStatus();
   renderRibbon();
   renderNotes();
@@ -410,7 +418,7 @@ function resolve() {
     for (const [ch, v] of solved.analog) chip.setAnalog(ch, v);
   }
   for (const p of circuit.parts) if (p.type === "ldr" || p.type === "pir" || p.type === "mic") bench.setSensor(p.id, solved.activeSensors.has(p.id));
-  for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, solved.leds.get(p.id)?.level ?? 0);
+  for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, burnt.has(p.id) ? 0 : solved.leds.get(p.id)?.level ?? 0);
   for (const p of circuit.parts) if (p.type === "buzzer" && p.kind !== "piezo") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
   updatePiezos();
   for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
@@ -433,6 +441,73 @@ function resolve() {
 
 // One soft tone while any buzzer sounds (a real active buzzer is about 2.3 kHz).
 let buzzCtx: AudioContext | null = null;
+
+// ─── Burning out: too much current for too long, and the part is gone ────────────
+/** LEDs that burned out (they stay dark until replaced). */
+const burnt = new Set<string>();
+/** When each LED started taking too much current. */
+const overSince = new Map<string, number>();
+/** What burned last, for the card on the right. */
+let burnNote: { id: string; mA: number } | null = null;
+const BURN_MA = 45; // a 5 mm LED is rated 20 mA, and dies within moments above ~40 mA
+
+function watchBurns() {
+  if (!running || !solved) return;
+  const now = performance.now();
+  for (const p of circuit.parts) {
+    if (p.type !== "led" || burnt.has(p.id)) continue;
+    const mA = solved.leds.get(p.id)?.mA ?? 0;
+    if (mA <= BURN_MA) {
+      overSince.delete(p.id);
+      continue;
+    }
+    const t0 = overSince.get(p.id) ?? now;
+    overSince.set(p.id, t0);
+    if (now - t0 > 600) burnOut(p.id, mA);
+  }
+}
+
+function burnOut(id: string, mA: number) {
+  burnt.add(id);
+  overSince.delete(id);
+  bench.setBurnt(id, true);
+  bench.setLed(id, 0);
+  bench.smoke(id);
+  popSound();
+  burnNote = { id, mA };
+  renderRight();
+}
+
+function replacePart(id: string) {
+  burnt.delete(id);
+  bench.setBurnt(id, false);
+  if (burnNote?.id === id) burnNote = null;
+  resolve();
+  renderRight();
+  toast(lt("lab.burn.replaced", { part: label(id) }));
+}
+
+/** A small pop: a burst of noise, quickly fading. */
+function popSound() {
+  try {
+    buzzCtx ??= new AudioContext();
+    const ctx = buzzCtx, len = Math.floor(ctx.sampleRate * 0.25);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.12));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 1800;
+    const g = ctx.createGain();
+    g.gain.value = 0.25;
+    src.connect(f).connect(g).connect(ctx.destination);
+    src.start();
+  } catch {
+    /* no sound */
+  }
+}
 let buzzOsc: OscillatorNode | null = null;
 function buzzSound(on: boolean) {
   if (on === !!buzzOsc) return;
@@ -618,6 +693,7 @@ function setRunning(on: boolean) {
   }
   renderTop();
   renderMission();
+  renderRoomOffer();
   resolve();
   drawTimeline();
 }
@@ -632,6 +708,17 @@ function linkOf(id: string): Linked | undefined {
 }
 
 const LED_NAMES: Record<string, LabKey> = { "#FF3B4E": "lab.c.red", "#FFC21A": "lab.c.yellow", "#22D36F": "lab.c.green", "#3A8DDE": "lab.c.blue", "#F4F4F4": "lab.c.white" };
+
+/** A part's name, for one that may not be on the bench (the target of a guided step). */
+function nameIn(c: Circuit) {
+  return (id: string) => {
+    const p = c.parts.find((q) => q.id === id);
+    if (!p) return label(id);
+    if (p.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
+    if (p.type === "battery") return lt("lab.part.battery", { v: p.volts ?? 9 });
+    return lt(`lab.part.${p.kind ?? p.type}` as LabKey);
+  };
+}
 
 function label(id: string): string {
   const p = partOf(id);
@@ -1609,6 +1696,7 @@ function toggleRoom() {
     el.hidden = true;
     $("#radar").classList.remove("over-room");
     renderRibbon();
+    renderRoomOffer();
     return;
   }
   // Lights, sensors and screens are tested on the bench; the room is for things that move.
@@ -1675,6 +1763,7 @@ function toggleRoom() {
   // The car drives on the code, so the code must run: start it rather than show a car that never moves.
   if (!running && circuit.parts.some((p) => p.type === "uno")) setRunning(true);
   renderRibbon();
+  renderRoomOffer();
 }
 
 function configureRoom() {
@@ -2503,8 +2592,18 @@ function renderMission() {
   if (ui.hintOpen && step > 0) m.append(h("p", { class: "lab-hint", text: key("h", Math.min(step, total)) }));
   const go = (to: number) => {
     if (running) setRunning(false);
+    const pr = project as Extract<Project, { kind: "ready" }>;
+    ui.guideCheck = null;
+    // Building it yourself: the bench stays as you made it; only the step moves on.
+    if (pr.diy && to > 0) {
+      project = { ...pr, step: to };
+      ui.guideOpen = true;
+      renderMission();
+      renderGuide();
+      return;
+    }
     history.push(clone(circuit));
-    project = { ...(project as Extract<Project, { kind: "ready" }>), step: to };
+    project = { ...pr, step: to };
     // A plan's steps say where each wire goes: keep that open while guiding.
     ui.hintOpen = !!r.texts;
     setCircuit(circuitAt(r, to, (project as Extract<Project, { kind: "ready" }>).fixed), to > step);
@@ -2516,8 +2615,101 @@ function renderMission() {
   if (!done) row.append(h("button", { class: "lab-chip pink", text: step === 0 ? lt("lab.start") : lt("lab.next"), onclick: () => go(step + 1) }));
   if (step > 0) row.append(h("button", { class: "lab-chip", text: ui.hintOpen ? lt("lab.hideHint") : lt("lab.hint"), onclick: () => { ui.hintOpen = !ui.hintOpen; renderMission(); } }));
   if (step > 0 && r.steps[step - 1]) row.append(h("button", { class: "lab-chip", text: lt("lab.showMe"), onclick: () => bench.focus(r.steps[Math.min(step, total) - 1].focus) }));
+  if (step > 0) row.append(h("button", { class: `lab-chip${ui.guideOpen ? " on" : ""}`, text: lt("lab.g.picture"), onclick: () => { ui.guideOpen = !ui.guideOpen; renderMission(); renderGuide(); } }));
   m.append(row);
+  renderGuide();
   if (done) m.append(h("button", { class: "lab-link", text: lt("lab.mission.again"), onclick: () => go(0) }));
+}
+
+// ─── "Try it in the Test room": offered while the code runs, when there is one ──
+
+function renderRoomOffer() {
+  let el = document.getElementById("room-offer");
+  const kind = roomKind();
+  const show = running && !!kind && !room?.isOpen;
+  if (!show || !kind) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = h("button", { class: "lab-room-offer", id: "room-offer", onclick: () => toggleRoom() });
+    $("#bench").append(el);
+  }
+  clear(el);
+  el.append(h("span", { text: "🧪" }), h("span", {}, h("b", { text: lt("lab.offer.title") }), h("span", { text: lt(`lab.offer.${kind}` as LabKey) })));
+}
+
+// ─── The step picture: take this, put it there; check my work ──────────────────
+
+function renderGuide() {
+  let g = document.getElementById("guide");
+  const pr = project.kind === "ready" ? project : null;
+  const show = !!pr && pr.step > 0 && pr.step <= pr.ready.steps.length && ui.guideOpen && !running;
+  if (!show || !pr) {
+    g?.remove();
+    return;
+  }
+  if (!g) {
+    g = h("div", { class: "lab-guide", id: "guide" });
+    $("#bench").append(g);
+  }
+  clear(g);
+  const r = pr.ready, step = pr.step;
+  const before = circuitAt(r, step - 1, pr.fixed), after = circuitAt(r, step, pr.fixed);
+  const say = (k: string, v?: Record<string, string | number>) => lt(k as LabKey, v);
+  const name = nameIn(after);
+  const lines = stepInstructions(before, after, name, say);
+  const fresh = new Set(r.steps[step - 1]?.add ?? []);
+  const pic = h("div", { class: "lab-guide-pic" });
+  pic.innerHTML = stepPicture(after, fresh, name);
+  pic.title = lt("lab.g.bigger");
+  // Click: the picture full size, to see every hole.
+  pic.addEventListener("click", () => {
+    const big = h("div", { class: "lab-guide-big" });
+    big.innerHTML = pic.innerHTML;
+    modal(big, h("ol", { class: "lab-guide-list" }, ...lines.map((x) => h("li", { text: x }))), h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })));
+  });
+  const check = ui.guideCheck?.step === step ? ui.guideCheck : null;
+  const result = check
+    ? h("div", { class: `lab-guide-result ${check.ok ? "ok" : "bad"}` }, h("b", { text: check.ok ? lt("lab.g.ok") : lt("lab.g.notYet") }), ...check.issues.map((x) => h("p", { text: `• ${x}` })))
+    : null;
+  const last = step >= r.steps.length;
+  g.append(
+    h("div", { class: "lab-guide-head" }, h("span", { class: "lab-kicker", text: lt("lab.mission.step", { n: step, total: r.steps.length }) }),
+      h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-fold", text: "×", title: lt("lab.shop.close"), onclick: () => { ui.guideOpen = false; renderGuide(); renderMission(); } })),
+    pic,
+    h("ol", { class: "lab-guide-list" }, ...lines.map((x) => h("li", { text: x }))),
+    ...(result ? [result] : []),
+    h("div", { class: "lab-row" },
+      ...(pr.diy ? [h("button", { class: "lab-chip pink", text: lt("lab.g.checkWork"), onclick: () => {
+        ui.guideCheck = { step, ...checkStep(after, circuit, name, say) };
+        renderGuide();
+      } })] : []),
+      h("button", { class: "lab-chip", text: pr.diy ? lt("lab.g.doIt") : lt("lab.g.buildSelf"), onclick: () => {
+        if (pr.diy) {
+          // Do this step for me: the bench becomes exactly what the step shows.
+          history.push(clone(circuit));
+          setCircuit(after, true);
+          ui.guideCheck = { step, ok: true, issues: [] };
+        } else {
+          project = { ...pr, diy: true, step };
+          // Building it yourself from here: the bench goes back to before this step.
+          history.push(clone(circuit));
+          setCircuit(before, false);
+          ui.guideCheck = null;
+        }
+        renderMission();
+        renderGuide();
+      } }),
+      ...(pr.diy && check?.ok && !last ? [h("button", { class: "lab-chip pink", text: lt("lab.next"), onclick: () => {
+        project = { ...pr, step: step + 1 };
+        ui.guideCheck = null;
+        renderMission();
+        renderGuide();
+      } })] : []),
+    ),
+  );
 }
 
 // ─── Right: this part, safety check, Emery ─────────────────────────────────────
@@ -2539,6 +2731,18 @@ function renderRight() {
   r.append(partBox());
 
   const problems = solved?.problems ?? [];
+  // Something burned out: what happened, and how to come back from it.
+  const gone = [...burnt].filter((id) => partOf(id));
+  if (gone.length) {
+    const id = burnNote && gone.includes(burnNote.id) ? burnNote.id : gone[0];
+    r.append(h("div", { class: "lab-burn" },
+      h("b", { text: lt("lab.burn.title", { part: label(id) }) }),
+      h("p", { text: lt("lab.burn.why", { mA: Math.round(burnNote?.id === id ? burnNote.mA : BURN_MA) }) }),
+      h("p", { text: lt("lab.burn.fix") }),
+      h("div", { class: "lab-row" },
+        h("button", { class: "lab-chip pink", text: lt("lab.burn.replace"), onclick: () => replacePart(id) }),
+        h("button", { class: "lab-chip", text: lt("lab.showMe"), onclick: () => bench.focus(id) }))));
+  }
   r.append(h("span", { class: "lab-kicker grey", text: lt("lab.safety") }));
   if (!circuit.parts.length) r.append(h("div", { class: "lab-ok" }, h("i"), lt("lab.safety.empty")));
   else if (!problems.length) r.append(h("div", { class: "lab-ok" }, h("i"), lt("lab.safety.ok")));
@@ -3571,7 +3775,8 @@ function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
   if (running) setRunning(false);
   history.push(clone(circuit));
   const step = mode === "build" ? ready.steps.length : 0;
-  project = { kind: "ready", ready, step, fixed: false };
+  project = { kind: "ready", ready, step, fixed: false, diy: mode === "guide" };
+  ui.guideOpen = mode === "guide";
   dirty = true;
   selected = null;
   ui.missionFolded = false;
@@ -3946,6 +4151,7 @@ async function start() {
   };
   chip.onTick = () => {
     updatePiezos();
+    watchBurns();
     if (room?.isOpen) {
       // Run restarts the chip's clock at 0: never step the room backwards.
       room.advance(running ? Math.max(0, Math.min(0.1, chip.time - roomClock)) : 0);
@@ -4017,6 +4223,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     roomApi: () => room,
     importPlan: (plan: Plan) => importDialog(plan),
     checkImport: () => checkImport(),
+    addToBench: (part?: Placed, link?: Linked) => change((c) => { if (part) c.parts.push(part); if (link) c.links.push(link); }),
     openChat: () => { chat.open = true; renderChat(); },
     mission: () => document.querySelector("#mission")?.textContent ?? "",
     radarEcho: () => (room?.isOpen && room.mode === "radar" ? room.radarMm() : null),

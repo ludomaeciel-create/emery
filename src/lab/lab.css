@@ -472,3 +472,30 @@ body.focus .lab-rail { display: none !important; }
 .lab-chat-send { display: flex; gap: 6px; align-items: flex-end; }
 .lab-chat-in { flex: 1; resize: none; min-height: 40px; max-height: 120px; background: #15111a; border: 1px solid #4a3442; border-radius: 10px; color: #f1e8ee; font: 13px/1.4 inherit; padding: 8px 10px; }
 .lab-chat-in:focus { outline: none; border-color: #FF5D7A; }
+/* Guide me: the step picture and what to do. */
+.lab-guide { position: absolute; top: 14px; left: 338px; width: min(420px, calc(100% - 360px)); max-height: calc(100% - 28px); overflow: auto; z-index: 3; padding: 12px; border-radius: 14px; background: rgba(24, 33, 46, 0.96); box-shadow: 0 8px 24px rgba(0,0,0,0.35); display: flex; flex-direction: column; gap: 8px; color: #E8EDF3; }
+.lab-guide-head { display: flex; align-items: center; }
+.lab-guide-pic { background: #F7F8FA; border-radius: 10px; padding: 6px; }
+.lab-guide-pic svg { display: block; width: 100%; height: auto; }
+.lab-guide-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.45; }
+.lab-guide-result { border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.lab-guide-result p { margin: 3px 0 0; }
+.lab-guide-result.ok { background: rgba(47, 179, 107, 0.18); color: #7BE3A6; }
+.lab-guide-result.bad { background: rgba(255, 178, 0, 0.14); color: #FFD27A; }
+@media (max-width: 1100px) { .lab-guide { left: 14px; top: auto; bottom: 14px; width: calc(100% - 28px); max-height: 55%; } }
+.lab-guide-pic { cursor: zoom-in; }
+.lab-guide-big { background: #F7F8FA; border-radius: 12px; padding: 8px; width: min(88vw, 1100px); }
+.lab-guide-big svg { display: block; width: 100%; height: auto; max-height: 70vh; }
+.lab-modal:has(.lab-guide-big) { width: min(1140px, calc(100% - 32px)); max-height: 94vh; }
+/* A part that burned out. */
+.lab-burn { border-radius: 12px; padding: 10px 12px; background: linear-gradient(160deg, rgba(255, 90, 40, 0.22), rgba(120, 30, 20, 0.25)); border: 1px solid rgba(255, 120, 60, 0.5); display: flex; flex-direction: column; gap: 6px; }
+.lab-burn b { color: #FFB38A; font-size: 14.5px; }
+.lab-burn p { margin: 0; font-size: 12.5px; line-height: 1.45; color: #F3D9CC; }
+/* "Try it in the Test room", while the code runs. */
+.lab-room-offer { position: absolute; left: 50%; bottom: 54px; transform: translateX(-50%); z-index: 3; display: flex; gap: 10px; align-items: center; padding: 9px 16px 9px 12px; border-radius: 999px; border: 1px solid rgba(255, 93, 122, 0.6); background: rgba(30, 20, 30, 0.92); color: #F4E9EF; cursor: pointer; font: inherit; box-shadow: 0 8px 24px rgba(0,0,0,0.35); animation: lab-offer-in 0.35s ease-out; }
+.lab-room-offer > span:first-child { font-size: 22px; }
+.lab-room-offer > span:last-child { display: flex; flex-direction: column; text-align: left; }
+.lab-room-offer b { font-size: 13.5px; }
+.lab-room-offer span span { font-size: 12px; color: #d8c4cf; }
+.lab-room-offer:hover { border-color: #FF5D7A; }
+@keyframes lab-offer-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
