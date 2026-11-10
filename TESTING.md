@@ -355,6 +355,21 @@ Open it: tray icon → **Emery Lab…**, or 🔬 in the chat. It opens full scre
 - [ ] **Multimeter, checked against hand maths**: Blink D13→GND 4.69 V; resistor 2.70 V, 12.3 mA; mA on the D13 wire 12.3 mA (new); Ω on a resistor 220 Ω; two empty holes OL (was 1000 MΩ); pressed button 0 Ω and beep, released OL. A coloured ring shows which pin the next probe will touch. The panel no longer rebuilds while the code runs, so its buttons don't miss clicks.
 - [ ] **File menu** (next to "Emery Lab"): New project, Open my projects, Start from a ready project (list), Save, Save as a copy, Import a project file, Export → Project file (goes to Documents\Emery Lab\*.emerylab.json), Save picture, Make PCB, Shopping list, Recent projects, Test Bench, Charts, Shortcuts, Lab settings (language, mat, shadows). Export a project, New project, then Import that file: the circuit comes back. Esc or a click outside closes the menu.
 
+## 20. Emery Lab on a phone (new)
+
+On the PC, in the emery folder: `npm run lab:phone`. It prints a "Network" address such as `http://192.168.1.20:5174/`. Open that address on a phone on the same Wi-Fi.
+
+- [ ] **Layout**: top bar shows the octopus, File, the project name, Run and ⋯. A bar at the bottom has Parts, Bench, This part, Code.
+- [ ] **Parts**: tap Parts, the list slides in. Tap a part: the list closes and a message says to tap the bench. Tap the bench: the part is placed.
+- [ ] **This part**: after selecting a part, a pink dot shows on This part. Tap it: the part's panel and Emery slide in from the right. Tap the dark area to close.
+- [ ] **Projects**: Parts → Projects → Open: the project opens and the list closes.
+- [ ] **Wires**: Wire tool, tap a pin, tap another pin. Pins are easier to hit with a finger than with a mouse. Long-press a wire to remove it.
+- [ ] **Code**: tap Code: the code and serial monitor open as a sheet. It says changing and building code needs the Emery app on a PC; the ready programs run.
+- [ ] **Test room, drone** (Quadcopter project → Lab tools → Test room): two thumb pads and an Arm button. Arm, hold the left ▲: it climbs. Right pad: forward, back, sideways. Left ⟲ ⟳: turn.
+- [ ] **Offline**: only works from an https address (see below), not from the Wi-Fi address. Open it once online, turn on airplane mode, reload: the lab still opens.
+
+To put it online for everyone (and get offline mode): `npm run lab:web` makes the folder `dist-web`. Any static host works (Netlify, Cloudflare Pages, GitHub Pages on a public repo). On the phone, browser menu → "Add to Home screen" gives it an icon.
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

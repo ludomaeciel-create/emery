@@ -12,7 +12,9 @@
     "tauri": "tauri",
     "predev": "cargo build --release -p emery-hook",
     "prebuild": "cargo build --release -p emery-hook",
-    "pack": "tauri build && node scripts/pack.mjs"
+    "pack": "tauri build && node scripts/pack.mjs",
+    "lab:web": "vite build --config vite.web.config.ts",
+    "lab:phone": "vite build --config vite.web.config.ts && vite preview --config vite.web.config.ts --host --port 5174"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

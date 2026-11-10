@@ -19,6 +19,9 @@ import { groundTexture, makeBall, makeFence, makeFpvDrone, makeMiniDrone, makeSa
 import { asphalt, environment, HOOP_R, HOOP_TUBE, HOOP_Y, lawn, makeBench, makeBuilding, makeCar, makeHoop, makeLamp, makePlant, makeRoundTree, makeRug, makeShelf, makeSky, makeSofa, makeTable, paving, parquet, type Hoop } from "./city";
 import { Street } from "./street";
 
+/** Phones and tablets: fewer pixels and smaller shadows, so the 3D stays smooth. */
+const LIGHT = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+
 // The car's living room: 5 × 4 m, walls cut away low so you can see in.
 const ROOM_W = 5000, ROOM_D = 4000, WALL = 900;
 const BOX = 150; // the boxes are 15 cm cubes
@@ -175,7 +178,7 @@ export class TestRoom {
   constructor(host: HTMLElement) {
     this.el = host;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(Math.min(LIGHT ? 1.5 : 2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
@@ -207,7 +210,7 @@ export class TestRoom {
     this.sun = sun;
     sun.position.set(-900, 2400, 1300);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(LIGHT ? 1024 : 2048, LIGHT ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -1500, right: 1500, top: 1100, bottom: -1100, near: 100, far: 9000 });
     s.add(sun, sun.target);
     s.environment = environment(this.renderer);
@@ -776,6 +779,12 @@ export class TestRoom {
     if (this.flight.armed) return void this.flight.arm(false);
     if (!this.canArm || !this.hasRc) return;
     this.flight.arm(true);
+  }
+
+  /** On-screen sticks (phones): hold a key down from a touch button. */
+  press(key: "w" | "a" | "s" | "d" | "q" | "e" | "ArrowUp" | "ArrowDown", down: boolean) {
+    if (down) this.keys.add(key);
+    else this.keys.delete(key);
   }
 
   private sticks(): Sticks {

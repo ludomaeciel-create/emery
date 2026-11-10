@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { markReady } from "../errlog";
-import { Bridge } from "../core/bridge";
+import { IS_TAURI, Bridge } from "../core/bridge";
 import { forReader } from "../core/level";
 import { DEFAULT_SETTINGS, State } from "../core/state";
 import { setLanguage } from "../core/i18n";
@@ -71,7 +71,7 @@ const ui = {
   guideOpen: false,
   /** What the last "Check my work" said, for the step it checked. */
   guideCheck: null as null | { step: number; ok: boolean; issues: string[] },
-  compassFolded: false,
+  compassFolded: window.matchMedia("(max-width: 760px)").matches,
   hintOpen: false,
   serial: [] as string[],
   history: [] as PinChange[],
@@ -789,13 +789,46 @@ function skeleton() {
       h("button", { class: "lab-rail lab-rail-right", id: "right-rail", onclick: () => toggle("right") }),
     ),
     h("footer", { class: "lab-status", id: "status" }),
+    h("div", { class: "lab-scrim", onclick: () => phonePanel(null) }),
+    h("nav", { class: "lab-phonenav", id: "phonenav" }),
     h("div", { class: "lab-modal-back", id: "modal" }),
   );
 }
 
 function toggle(side: "left" | "right") {
+  if (PHONE.matches) return phonePanel(side);
   document.body.classList.toggle(`fold-${side}`);
 }
+
+// ─── Phones: the side panels slide over the bench, a bar at the bottom opens them ───
+
+const PHONE = window.matchMedia("(max-width: 760px)");
+const COARSE = window.matchMedia("(pointer: coarse)");
+
+function phonePanel(side: "left" | "right" | null) {
+  const cur = document.body.classList.contains("ph-left") ? "left" : document.body.classList.contains("ph-right") ? "right" : null;
+  const next = side === cur ? null : side;
+  document.body.classList.toggle("ph-left", next === "left");
+  document.body.classList.toggle("ph-right", next === "right");
+  renderPhoneNav();
+}
+
+function renderPhoneNav() {
+  const nav = document.getElementById("phonenav");
+  if (!nav) return;
+  clear(nav);
+  const b = document.body.classList;
+  const panel = b.contains("ph-left") ? "left" : b.contains("ph-right") ? "right" : null;
+  const item = (on: boolean, d: string, text: string, onclick: () => void, dot = false) =>
+    h("button", { class: `lab-ph-btn${on ? " on" : ""}`, onclick }, icon(d, 20), h("span", { text }), dot ? h("i", { class: "lab-ph-dot" }) : null);
+  nav.append(
+    item(panel === "left", `<rect x="2.5" y="2.5" width="5.5" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="10" y="2.5" width="5.5" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.5" fill="none"/><rect x="2.5" y="10" width="5.5" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M12.75 10.5v4.5M10.5 12.75h4.5" stroke="currentColor" stroke-width="1.5"/>`, lt("lab.ph.parts"), () => phonePanel("left")),
+    item(!panel && !ui.codeOpen, `<path d="M2 12.5h14M3.5 12.5V8.5h11v4M5 15.5h8" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linejoin="round"/>`, lt("lab.ph.bench"), () => { phonePanel(null); if (ui.codeOpen) { ui.codeOpen = false; renderCode(); } renderPhoneNav(); }),
+    item(panel === "right", `<circle cx="9" cy="9" r="6.5" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M9 8v4.5M9 5.5v0.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`, lt("lab.ph.part"), () => phonePanel("right"), !!selected && panel !== "right"),
+    item(!panel && ui.codeOpen, `<path d="M6 5L2 9l4 4M12 5l4 4-4 4" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`, lt("lab.ph.code"), () => { phonePanel(null); ui.codeOpen = !ui.codeOpen; renderCode(); renderPhoneNav(); }),
+  );
+}
+PHONE.addEventListener("change", () => phonePanel(null));
 
 let toastTimer = 0;
 function toast(text: string) {
@@ -822,6 +855,7 @@ function renderAll() {
   renderHandBar();
   renderBrowser();
   renderRadar();
+  renderPhoneNav();
 }
 
 // ─── Top bar ────────────────────────────────────────────────────────────────────
@@ -993,6 +1027,10 @@ let cardDrag: { x: number; y: number } | null = null;
 function startFromCard(it: CatalogItem, e: PointerEvent) {
   e.preventDefault();
   rememberRecent(it.id);
+  if (PHONE.matches) {
+    phonePanel(null);
+    toast(lt("lab.ph.tapPlace"));
+  }
   if (it.type === "wire" || it.type === "resistor") {
     setMode({ kind: "link", type: it.type as LinkedType, start: null, ohms: it.ohms });
     return;
@@ -1059,7 +1097,7 @@ function nearestPin(e: { clientX: number; clientY: number }): { ref: PinRef; pos
   for (const p of allPins(circuit)) {
     const s = bench.screen(p.pos);
     const d = Math.hypot(s.x - e.clientX, s.y - e.clientY);
-    if (d < 16 && (!best || d < best.d)) best = { ...p, d };
+    if (d < (COARSE.matches ? 26 : 16) && (!best || d < best.d)) best = { ...p, d };
   }
   return best;
 }
@@ -1392,6 +1430,7 @@ function select(id: string | null) {
   emeryText = "";
   renderRight();
   renderRibbon();
+  renderPhoneNav();
 }
 
 function turnSelected() {
@@ -1817,6 +1856,24 @@ function toggleRoom() {
         h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
+    // Phones have no keyboard: two thumb pads, like a real radio. Left: up/down and turn. Right: fly forward, back and sideways.
+    const hold = (key: Parameters<TestRoom["press"]>[0], d: string) => {
+      const b = h("button", { class: "lab-pad-btn", "aria-label": key }, icon(d, 22));
+      const on = (e: PointerEvent) => { e.preventDefault(); b.setPointerCapture?.(e.pointerId); b.classList.add("on"); room?.press(key, true); };
+      const off = () => { b.classList.remove("on"); room?.press(key, false); };
+      b.addEventListener("pointerdown", on);
+      for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) b.addEventListener(t, off);
+      b.addEventListener("contextmenu", (e) => e.preventDefault());
+      return b;
+    };
+    const up = `<path d="M9 4l5 7H4z" fill="currentColor"/>`, dn = `<path d="M9 14l5-7H4z" fill="currentColor"/>`;
+    const lf = `<path d="M4 9l7-5v10z" fill="currentColor"/>`, rt = `<path d="M14 9l-7-5v10z" fill="currentColor"/>`;
+    const turnR = `<path d="M13 6a5 5 0 1 0 1 6" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M10 3l4 3-4 2z" fill="currentColor"/>`;
+    const turnL = `<path d="M5 6a5 5 0 1 1-1 6" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M8 3L4 6l4 2z" fill="currentColor"/>`;
+    view.append(h("div", { class: "lab-pads", id: "room-pads", hidden: "" },
+      h("div", { class: "lab-pad" }, h("i"), hold("ArrowUp", up), h("i"), hold("q", turnL), h("i"), hold("e", turnR), h("i"), hold("ArrowDown", dn), h("i")),
+      h("button", { class: "lab-pad-arm", text: lt("lab.room.arm"), onclick: () => room?.toggleArm() }),
+      h("div", { class: "lab-pad" }, h("i"), hold("w", up), h("i"), hold("a", lf), h("i"), hold("d", rt), h("i"), hold("s", dn), h("i"))));
     // The street's "what's happening" card: the light now, and what it means for cars and people.
     view.append(h("div", { class: "lab-room-light", id: "room-light", hidden: "" },
       h("div", { class: "lab-tl" }, h("i", { class: "r" }), h("i", { class: "y" }), h("i", { class: "g" })),
@@ -1854,6 +1911,7 @@ function configureRoom() {
   room.setMode(kind);
   $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : kind === "street" ? "lab.room.streetHint" : "lab.room.hint");
   $("#room-arm").hidden = kind !== "drone";
+  $("#room-pads").hidden = kind !== "drone" || !COARSE.matches;
   $("#room-mini").hidden = kind !== "radar" && kind !== "street";
   $("#room-mini").classList.toggle("on", kind === "radar" && room.approach);
   $("#room-mini").textContent = lt(kind === "radar" && room.approach ? "lab.room.stopApproach" : kind === "street" ? "lab.room.sendCars" : "lab.room.approach");
@@ -3877,6 +3935,7 @@ function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
 }
 
 function openReady(r: ReadyProject) {
+  if (PHONE.matches) phonePanel(null);
   if (running) setRunning(false);
   history.push(clone(circuit));
   project = { kind: "ready", ready: r, step: r.steps.length, fixed: false };
@@ -3940,6 +3999,7 @@ function saveDialog(asNew = false) {
 }
 
 async function openSaved(name: string) {
+  if (PHONE.matches) phonePanel(null);
   try {
     const raw = await Bridge.labLoad(name);
     const data = JSON.parse(raw) as { circuit?: Circuit };
@@ -4292,8 +4352,9 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
   // After a reload (F5, or the dev server updating the page) the window is
   // already open, so neither event comes again: ask the window itself, and start
   // as soon as someone moves the mouse over it.
-  if (document.hasFocus()) void start();
-  void getCurrentWindow().isVisible().then((v) => { if (v) void start(); }).catch(() => {});
+  if (document.hasFocus() || !IS_TAURI) void start();
+  // (Only the Emery app has a window to ask; in a phone's browser this would throw.)
+  if (IS_TAURI) void getCurrentWindow().isVisible().then((v) => { if (v) void start(); }).catch(() => {});
   window.addEventListener("pointermove", () => void start(), { once: true });
   window.addEventListener("keydown", () => void start(), { once: true });
 } else {
@@ -4350,3 +4411,9 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     roomStep: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { chip.runUntil(chip.time + 0.05); chip.onTick(); } return room!.state(); },
   };
 }
+// On a phone or tablet (no Emery app): keep every file for offline use. Only
+// the built web version has sw.js (not the dev server).
+if (!IS_TAURI && import.meta.env.PROD && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+

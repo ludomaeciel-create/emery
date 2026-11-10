@@ -7,6 +7,9 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeF450, makeFc, makeRx, type Quadframe, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 
+/** Phones and tablets: fewer pixels and smaller shadows, so the 3D stays smooth. */
+const LIGHT = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+
 export type View = "home" | "top" | "n" | "e" | "s" | "w" | "eye";
 
 /** Azimuth (0 = from the south/front, 90 = east), elevation. */
@@ -64,7 +67,7 @@ export class Bench {
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIGHT ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -79,7 +82,7 @@ export class Bench {
     const sun = (this.sun = new THREE.DirectionalLight("#FFF1DE", 2.4));
     sun.position.set(-80, 220, 140);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(LIGHT ? 1024 : 2048, LIGHT ? 1024 : 2048);
     Object.assign(sun.shadow.camera, { left: -220, right: 220, top: 220, bottom: -220, near: 10, far: 700 });
     sun.shadow.bias = -0.0004;
     this.scene.add(sun);

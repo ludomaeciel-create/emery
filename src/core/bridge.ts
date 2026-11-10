@@ -172,13 +172,14 @@ export const Bridge = {
   builderOpen: (path: string, folder: boolean) => callOrThrow<void>("builder_open", { path, folder }),
   openBuilderWindow: () => call<void>("open_builder_window"),
   openLabWindow: () => call<void>("open_lab_window"),
-  labList: () => callOrThrow<{ name: string; saved_at: number }[]>("lab_list"),
-  labSave: (name: string, data: string) => callOrThrow<string>("lab_save", { name, data }),
-  labLoad: (name: string) => callOrThrow<string>("lab_load", { name }),
-  labDelete: (name: string) => callOrThrow<void>("lab_delete", { name }),
-  labSaveImage: (name: string, png: number[]) => callOrThrow<string>("lab_save_image", { name, png }),
-  labExport: (name: string, data: string) => callOrThrow<string>("lab_export", { name, data }),
-  labSaveText: (name: string, ext: "svg" | "csv", data: string) => callOrThrow<string>("lab_save_text", { name, ext, data }),
+  // In a plain browser (the lab on a phone) projects are kept in the browser, and files are downloads.
+  labList: () => (IS_TAURI ? callOrThrow<{ name: string; saved_at: number }[]>("lab_list") : Promise.resolve(webSaves.list())),
+  labSave: (name: string, data: string) => (IS_TAURI ? callOrThrow<string>("lab_save", { name, data }) : Promise.resolve(webSaves.save(name, data))),
+  labLoad: (name: string) => (IS_TAURI ? callOrThrow<string>("lab_load", { name }) : webSaves.load(name)),
+  labDelete: (name: string) => (IS_TAURI ? callOrThrow<void>("lab_delete", { name }) : Promise.resolve(webSaves.remove(name))),
+  labSaveImage: (name: string, png: number[]) => (IS_TAURI ? callOrThrow<string>("lab_save_image", { name, png }) : Promise.resolve(download(`${name}.png`, new Uint8Array(png), "image/png"))),
+  labExport: (name: string, data: string) => (IS_TAURI ? callOrThrow<string>("lab_export", { name, data }) : Promise.resolve(download(`${name}.emerylab`, data, "application/json"))),
+  labSaveText: (name: string, ext: "svg" | "csv", data: string) => (IS_TAURI ? callOrThrow<string>("lab_save_text", { name, ext, data }) : Promise.resolve(download(`${name}.${ext}`, data, ext === "svg" ? "image/svg+xml" : "text/csv"))),
   labCompilerStatus: () => callOrThrow<{ found: boolean; source: "emery" | "arduino" | "path" | null; download_mb: number }>("lab_compiler_status"),
   labCompilerInstall: () => callOrThrow<void>("lab_compiler_install"),
   labCompile: (source: string, prototypes: string) =>
@@ -289,6 +290,49 @@ export interface HookPreview {
 }
 
 /** Same as `call`, but surfaces the error so the UI can show what went wrong. */
+// ─── The lab in a plain browser: saves in the browser's storage, files as downloads ──
+const WEB_SAVES = "emery.lab.saves";
+const webSaves = {
+  all(): Record<string, { data: string; saved_at: number }> {
+    try {
+      return JSON.parse(localStorage.getItem(WEB_SAVES) ?? "{}");
+    } catch {
+      return {};
+    }
+  },
+  list() {
+    return Object.entries(this.all()).map(([name, v]) => ({ name, saved_at: v.saved_at })).sort((a, b) => b.saved_at - a.saved_at);
+  },
+  save(name: string, data: string) {
+    const all = this.all();
+    all[name] = { data, saved_at: Date.now() };
+    localStorage.setItem(WEB_SAVES, JSON.stringify(all));
+    return name;
+  },
+  async load(name: string) {
+    const v = this.all()[name];
+    if (!v) throw new Error("not found");
+    return v.data;
+  },
+  remove(name: string) {
+    const all = this.all();
+    delete all[name];
+    localStorage.setItem(WEB_SAVES, JSON.stringify(all));
+  },
+};
+
+function download(file: string, data: string | Uint8Array, type: string) {
+  const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return file;
+}
+
 async function callOrThrow<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!IS_TAURI) throw new Error("not running inside Emery");
   return invoke<T>(cmd, args);

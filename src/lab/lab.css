@@ -500,3 +500,70 @@ body.focus .lab-rail { display: none !important; }
 .lab-room-offer:hover { border-color: #FF5D7A; }
 @keyframes lab-offer-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .lab-tipline { margin: 0; font-size: 12.5px; line-height: 1.45; color: #b9c4cf; }
+
+/* ─── Phones (the web version opened on a phone) ─────────────────────────────── */
+.lab-phonenav, .lab-scrim { display: none; }
+@media (max-width: 760px) {
+  #lab-root { height: 100dvh; }
+  /* Top bar: logo, File, project name, Run. The rest lives in the File and ⋯ menus. */
+  .lab-top { height: 50px; gap: 8px; padding: 0 10px; padding-top: env(safe-area-inset-top); }
+  .lab-brand b, .lab-top .lab-btn.real, .lab-top .lab-btn:not(.more):not(.real), .lab-offline, .lab-proj span { display: none; }
+  .lab-proj { min-width: 0; flex: 1 1 auto; padding: 6px 10px; }
+  .lab-proj b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+  .lab-top .lab-grow { display: none; }
+  .lab-filebtn { padding: 6px 10px; }
+  .lab-run { padding: 8px 16px; font-size: 14px; }
+  /* Ribbon: one short row that scrolls sideways. */
+  .lab-ribbon-tabs { padding: 2px 8px 0; overflow-x: auto; }
+  .lab-rtab { padding: 6px 12px; flex: 0 0 auto; }
+  .lab-ribbon-row { min-height: 0; padding: 4px 8px; gap: 2px; scrollbar-width: none; }
+  .lab-group { padding: 0 4px; }
+  .lab-group-name { display: none; }
+  .lab-ribbon .lab-tool { min-width: 52px; padding: 6px; }
+  /* The side panels slide over the bench. */
+  .lab-rail { display: none !important; }
+  .lab-left, .lab-right { display: flex !important; position: fixed; z-index: 40; top: 0; bottom: calc(58px + env(safe-area-inset-bottom)); width: min(88vw, 360px); box-shadow: 0 0 40px rgba(0, 0, 0, 0.5); transition: transform 0.22s ease; }
+  .lab-left { left: 0; transform: translateX(-105%); }
+  .lab-right { right: 0; transform: translateX(105%); }
+  body.ph-left .lab-left, body.ph-right .lab-right { transform: none; }
+  body.ph-left .lab-scrim, body.ph-right .lab-scrim { display: block; position: fixed; inset: 0; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 39; background: rgba(5, 8, 12, 0.5); }
+  .lab-tabs .lab-fold { display: none; }
+  /* The bar at the bottom. */
+  .lab-status { display: none; }
+  .lab-phonenav { display: flex; flex: 0 0 auto; height: 58px; padding-bottom: env(safe-area-inset-bottom); background: var(--panel); border-top: 1px solid var(--line); z-index: 41; }
+  .lab-ph-btn { position: relative; flex: 1 1 0; border: 0; background: transparent; color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; }
+  .lab-ph-btn.on { color: #fff; box-shadow: inset 0 2px 0 var(--pink); }
+  .lab-ph-dot { position: absolute; top: 8px; left: calc(50% + 10px); width: 8px; height: 8px; border-radius: 50%; background: var(--pink); }
+  /* Things floating over the bench: smaller, and out of each other's way. */
+  .lab-mission:not(.folded) { top: 8px; left: 8px; width: calc(100% - 16px); padding: 10px 12px; max-height: 40%; overflow: auto; box-sizing: border-box; }
+  .lab-mission-text { font-size: 14px; }
+  .lab-compass, .lab-compass:not(.folded) { right: 8px; bottom: 8px; transform: scale(0.72); transform-origin: bottom right; }
+  .lab-help { display: none; }
+  .lab-browser { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 45%; }
+  .lab-radar { top: auto; bottom: 8px; right: 8px; width: calc(100% - 16px); max-height: 50%; }
+  .lab-handbar { top: 8px; right: 8px; left: 8px; max-width: none; }
+  .lab-meter { left: 8px; bottom: 8px; width: min(268px, calc(100% - 16px)); box-sizing: border-box; }
+  .lab-guide { left: 8px; bottom: 8px; width: calc(100% - 16px); max-height: 60%; }
+  .lab-toast { top: 12px; max-width: calc(100% - 32px); text-align: center; }
+  /* Code: a sheet over the bench, editor above the serial monitor. */
+  .lab-code.open { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); height: 62dvh; z-index: 38; flex-direction: column; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5); }
+  .lab-code.open .lab-code-left { border-right: 0; border-bottom: 1px solid var(--line); flex: 3 1 0; min-height: 0; }
+  .lab-code.open .lab-code-right { flex: 2 1 0; min-height: 0; }
+  .lab-code:not(.open) { display: none; }
+  /* Test room bar wraps; dialogs fill the width. */
+  .lab-room-bar { gap: 6px; padding: 6px 8px; }
+  .lab-room-bar .lab-muted { min-width: 100%; order: 9; font-size: 12px; }
+  .lab-modal { width: calc(100% - 16px); max-height: 88dvh; }
+}
+@media (max-width: 760px) { .lab-browser { display: none !important; } }
+/* Thumb pads for flying the drone on a touch screen */
+.lab-pads { position: absolute; left: 10px; right: 10px; bottom: 12px; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; z-index: 6; pointer-events: none; }
+.lab-pads[hidden] { display: none; }
+.lab-pad { display: grid; grid-template-columns: repeat(3, 48px); grid-template-rows: repeat(3, 48px); gap: 4px; pointer-events: auto; }
+.lab-pad-btn { border: 0; border-radius: 14px; background: rgba(24, 33, 46, 0.78); color: #fff; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lab-pad-btn.on { background: var(--pink); }
+.lab-pad-arm { pointer-events: auto; border: 0; border-radius: 999px; padding: 10px 14px; background: rgba(24, 33, 46, 0.85); color: #fff; font-weight: 700; font-size: 13px; }
+@media (pointer: coarse) {
+  /* The thumb pads replace the keyboard hint and the Arm chip. */
+  .lab-room:has(.lab-pads:not([hidden])) #room-hint, .lab-room:has(.lab-pads:not([hidden])) #room-arm { display: none; }
+}
