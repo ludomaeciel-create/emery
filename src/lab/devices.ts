@@ -200,3 +200,107 @@ export class Tm1637s {
     if (list) for (const t of list) t.edge(pin, high);
   }
 }
+
+// ─── MAX7219: LED matrix / 7-segment driver (DIN, CLK, CS) ───────────────────
+//
+// While CS is LOW, each rising CLK shifts DIN into a 16-bit register (most
+// significant bit first); chained chips pass their oldest bit on to the next.
+// CS rising: every chip takes the word it holds, 4 bits of register and 8 of
+// data. Registers: 1–8 rows (digits), 9 decode, 10 intensity, 11 scan limit,
+// 12 shutdown (1 = on), 15 display test. A chip starts asleep (shutdown).
+
+export interface Max7219State {
+  /** 8 rows per chip, chip 0 (nearest the Arduino) first; bit 7 = column 0. */
+  rows: number[];
+  on: boolean[];
+  /** 0–15 per chip. */
+  intensity: number[];
+  test: boolean[];
+  /** Rows scanned per chip (scan limit + 1). */
+  scan: number[];
+}
+
+class Max7219 {
+  state: Max7219State;
+  private words: number[];
+  private selected = false;
+  constructor(readonly id: string, readonly din: number, readonly clk: number, readonly cs: number, n: number, private level: Level, private changed: () => void) {
+    this.words = new Array(n).fill(0);
+    this.state = { rows: new Array(n * 8).fill(0), on: new Array(n).fill(false), intensity: new Array(n).fill(0), test: new Array(n).fill(false), scan: new Array(n).fill(8) };
+  }
+
+  edge(pin: number, high: boolean) {
+    if (pin === this.cs) {
+      if (!high) {
+        this.selected = true;
+        return;
+      }
+      if (this.selected) this.latch();
+      this.selected = false;
+      return;
+    }
+    if (pin !== this.clk || !high || !this.selected) return;
+    let carry = this.level(this.din) ? 1 : 0;
+    for (let i = 0; i < this.words.length; i++) {
+      const out = (this.words[i] >> 15) & 1;
+      this.words[i] = ((this.words[i] << 1) | carry) & 0xffff;
+      carry = out;
+    }
+  }
+
+  private latch() {
+    const s = this.state;
+    let changed = false;
+    this.words.forEach((w, i) => {
+      const reg = (w >> 8) & 0x0f, data = w & 0xff;
+      const set = <T>(arr: T[], k: number, v: T) => {
+        if (arr[k] !== v) (arr[k] = v), (changed = true);
+      };
+      if (reg >= 1 && reg <= 8) set(s.rows, i * 8 + reg - 1, data);
+      else if (reg === 10) set(s.intensity, i, data & 0x0f);
+      else if (reg === 11) set(s.scan, i, (data & 0x07) + 1);
+      else if (reg === 12) set(s.on, i, !!(data & 1));
+      else if (reg === 15) set(s.test, i, !!(data & 1));
+    });
+    if (changed) this.changed();
+  }
+}
+
+/** All the MAX7219 modules on the bench. */
+export class Max7219s {
+  readonly state = new Map<string, Max7219State>();
+  onShow: (id: string, s: Max7219State) => void = () => {};
+  private byPin = new Map<number, Max7219[]>();
+  private sig = "";
+  constructor(private level: Level, private chipsIn: (id: string) => number) {}
+
+  configure(buses: Bus[]) {
+    const list = buses.filter((b) => b.chip === "max7219" && ["DIN", "CLK", "CS"].every((k) => typeof b.pins[k] === "number"));
+    const sig = JSON.stringify(list);
+    if (sig === this.sig) return;
+    this.sig = sig;
+    this.byPin.clear();
+    for (const id of [...this.state.keys()]) if (!list.some((b) => b.id === id)) this.state.delete(id);
+    for (const b of list) {
+      const m = new Max7219(b.id, b.pins.DIN as number, b.pins.CLK as number, b.pins.CS as number, this.chipsIn(b.id), this.level, () => this.onShow(b.id, m.state));
+      const old = this.state.get(b.id);
+      if (old && old.on.length === m.state.on.length) m.state = old;
+      this.state.set(b.id, m.state);
+      for (const pin of [m.din, m.clk, m.cs]) this.byPin.set(pin, [...(this.byPin.get(pin) ?? []), m]);
+    }
+  }
+
+  reset() {
+    for (const [id, s] of this.state) {
+      s.rows.fill(0);
+      s.on.fill(false);
+      s.test.fill(false);
+      this.onShow(id, s);
+    }
+  }
+
+  edge(pin: number, high: boolean) {
+    const list = this.byPin.get(pin);
+    if (list) for (const m of list) m.edge(pin, high);
+  }
+}

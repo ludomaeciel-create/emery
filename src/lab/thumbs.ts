@@ -78,7 +78,7 @@ function model(it: CatalogItem): THREE.Object3D {
       if (!def) return makeBlock();
       const m = makeModule(def);
       // Show outputs lit, so the shelf picture says what they do.
-      m.set(true, def.look === "laser" ? [0] : def.look === "seg7" ? [1, 1, 1, 1, 1, 1, 1, 0] : def.look === "tm1637" ? [1, 0x06, 0x5b | 0x80, 0x4f, 0x66] : [1, 1, 1]);
+      m.set(true, def.look === "laser" ? [0] : def.look === "seg7" ? [1, 1, 1, 1, 1, 1, 1, 0] : def.look === "tm1637" ? [1, 0x06, 0x5b | 0x80, 0x4f, 0x66] : def.look === "matrix" ? matrixPicture(def.chips ?? 1) : [1, 1, 1]);
       m.tick?.(1200);
       return m.group;
     }
@@ -96,6 +96,12 @@ function model(it: CatalogItem): THREE.Object3D {
       return makeWire(pts, "#E2464F");
     }
   }
+}
+
+/** A heart on each matrix, for the shelf picture. */
+function matrixPicture(n: number): number[] {
+  const heart = [0x00, 0x66, 0xff, 0xff, 0x7e, 0x3c, 0x18, 0x00];
+  return [...new Array(n).fill(1), ...new Array(n).fill(heart).flat()];
 }
 
 function dispose(o: THREE.Object3D) {

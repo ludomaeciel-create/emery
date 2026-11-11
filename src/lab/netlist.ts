@@ -164,7 +164,10 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const ins = new Map(c.parts.map((p) => [p.id, insertion(c, p)] as const));
 
   // A plugged-in leg is the hole it sits in.
+  // A wired module (too big for the breadboard) takes wires on its own pins.
+  const wired = new Set(c.parts.filter((p) => p.type === "mod" && moduleDef(p.kind)?.wired).map((p) => p.id));
   const legNode = (part: string, leg: string): string | null => {
+    if (wired.has(part)) return `${part}:${leg}`;
     const i = ins.get(part);
     return i && i[leg] ? nodeKey(c, i[leg]) : null;
   };

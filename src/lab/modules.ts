@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637";
+  | "dip" | "seg7" | "tm1637" | "matrix";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,13 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7" | "tm1637";
+  chip?: "595" | "seg7" | "tm1637" | "max7219";
+  /** How many chips in one part (a "4 in 1" LED matrix has 4). */
+  chips?: number;
+  /** Where the header row sits along the board (mm from its centre). */
+  headerX?: number;
+  /** Too big for the breadboard: it sits on the mat and its pins take jumper wires directly. */
+  wired?: boolean;
   /** Inputs the code drives with fast pulses (the simulator feeds these chips every pin change). */
   bus?: string[];
   /** Text printed on a chip. */
@@ -98,6 +104,26 @@ export const MODULES: ModuleDef[] = [
       "Four digits and a clock colon, driven by a TM1637 chip over two wires. #include <TM1637Display.h>, TM1637Display display(CLK, DIO); then display.setBrightness(7); display.showNumberDec(1234); display.showNumberDecEx(1230, 0b01000000) lights the colon. Pins: CLK, DIO, VCC, GND.",
       "Quatre chiffres et les deux-points d'horloge, pilotés par une puce TM1637 sur deux fils. #include <TM1637Display.h>, TM1637Display display(CLK, DIO); puis display.setBrightness(7); display.showNumberDec(1234); display.showNumberDecEx(1230, 0b01000000) allume les deux-points. Broches : CLK, DIO, VCC, GND.",
       "Namba nne na nukta mbili za saa, zinazoendeshwa na chipu TM1637 kwa waya mbili. #include <TM1637Display.h>, TM1637Display display(CLK, DIO); kisha display.setBrightness(7); display.showNumberDec(1234); display.showNumberDecEx(1230, 0b01000000) huwasha nukta mbili. Pini: CLK, DIO, VCC, GND.",
+    ],
+  },
+  {
+    kind: "max7219", look: "matrix", chip: "max7219", chips: 1, bus: ["DIN", "CS", "CLK"], pcb: "#1D5FA8", w: 32, d: 44, pins: ["VCC", "GND", "DIN", "CS", "CLK"], powered: true, price: 2,
+    search: "MAX7219 8x8 LED dot matrix module", tags: "max7219 8x8 led matrix matrice points dot ledcontrol display afficheur emoji heart coeur moyo",
+    name: ["LED matrix 8×8 (MAX7219)", "Matrice LED 8×8 (MAX7219)", "Matriki ya LED 8×8 (MAX7219)"],
+    about: [
+      "64 red dots in 8 rows and 8 columns, driven by a MAX7219 chip. #include <LedControl.h>, LedControl lc(DIN, CLK, CS, 1); in setup lc.shutdown(0, false) (it starts asleep!), lc.setIntensity(0, 8); then lc.setLed(0, row, col, true) or lc.setRow(0, row, 0b10100101). Pins: VCC, GND, DIN, CS, CLK.",
+      "64 points rouges en 8 lignes et 8 colonnes, pilotés par une puce MAX7219. #include <LedControl.h>, LedControl lc(DIN, CLK, CS, 1); dans setup lc.shutdown(0, false) (elle démarre éteinte !), lc.setIntensity(0, 8); puis lc.setLed(0, ligne, colonne, true) ou lc.setRow(0, ligne, 0b10100101). Broches : VCC, GND, DIN, CS, CLK.",
+      "Nukta 64 nyekundu katika safu 8 na nguzo 8, zinazoendeshwa na chipu MAX7219. #include <LedControl.h>, LedControl lc(DIN, CLK, CS, 1); ndani ya setup lc.shutdown(0, false) (huanza ikiwa imelala!), lc.setIntensity(0, 8); kisha lc.setLed(0, safu, nguzo, true) au lc.setRow(0, safu, 0b10100101). Pini: VCC, GND, DIN, CS, CLK.",
+    ],
+  },
+  {
+    kind: "max7219x4", look: "matrix", chip: "max7219", chips: 4, wired: true, bus: ["DIN", "CS", "CLK"], pcb: "#1D5FA8", w: 128, d: 38, headerX: 54, pins: ["VCC", "GND", "DIN", "CS", "CLK"], powered: true, price: 5,
+    search: "MAX7219 4 in 1 dot matrix module FC-16", tags: "max7219 4 in 1 32x8 led matrix matrice scrolling text texte défilant ujumbe fc-16 ledcontrol",
+    name: ["LED matrix 32×8 (4 × MAX7219)", "Matrice LED 32×8 (4 × MAX7219)", "Matriki ya LED 32×8 (4 × MAX7219)"],
+    about: [
+      "Four 8×8 matrices in a row, four MAX7219 chips in a chain: room for scrolling text. LedControl lc(DIN, CLK, CS, 4); matrix 0 is the one next to the pins (on the right), 3 the far left. Wake each one: lc.shutdown(n, false). Pins: VCC, GND, DIN, CS, CLK.",
+      "Quatre matrices 8×8 en ligne, quatre puces MAX7219 enchaînées : de quoi faire défiler du texte. LedControl lc(DIN, CLK, CS, 4); la matrice 0 est celle à côté des broches (à droite), la 3 tout à gauche. Réveille chacune : lc.shutdown(n, false). Broches : VCC, GND, DIN, CS, CLK.",
+      "Matriki nne za 8×8 kwa mstari, chipu nne za MAX7219 zilizounganishwa: nafasi ya maandishi yanayotembea. LedControl lc(DIN, CLK, CS, 4); matriki 0 ni ile iliyo karibu na pini (kulia), 3 iko kushoto kabisa. Amsha kila moja: lc.shutdown(n, false). Pini: VCC, GND, DIN, CS, CLK.",
     ],
   },
   {
@@ -306,6 +332,7 @@ export function moduleDef(kind: string | undefined): ModuleDef | undefined {
 /** Local positions of the header pins (x along the row, z = 0). */
 export function moduleLegs(def: ModuleDef): Record<string, [number, number]> {
   const n = def.pins.length;
+  const hx = def.headerX ?? 0;
   if (def.dip) {
     // Pins 1…N/2 along row f (left to right), then back along row e (right to left).
     const half = n / 2;
@@ -314,7 +341,7 @@ export function moduleLegs(def: ModuleDef): Record<string, [number, number]> {
       return [p, [x, i < half ? 3.2 : -3.2] as [number, number]];
     }));
   }
-  return Object.fromEntries(def.pins.map((p, i) => [p, [(i - (n - 1) / 2) * 2.54, 0] as [number, number]]));
+  return Object.fromEntries(def.pins.map((p, i) => [p, [hx + (i - (n - 1) / 2) * 2.54, 0] as [number, number]]));
 }
 
 /** The module's starting setting. */

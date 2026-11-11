@@ -85,6 +85,8 @@ export function labKind(part: { id: string; name: string }): Kind | "esp" | null
 const MOD_WORDS: [RegExp, string][] = [
   [/joystick|ky-?023|thumb ?stick/, "joystick"],
   [/74hc595|\b595\b|shift register/, "hc595"],
+  [/4.?in.?1|32.?x.?8|fc-?16|max7219.*(x ?4|4)/, "max7219x4"],
+  [/max7219|8.?x.?8|dot matrix|led matrix/, "max7219"],
   [/tm1637|4.?digit|four.?digit|clock display/, "tm1637"],
   [/7.?seg|seven.?seg|5161/, "seg7"],
   [/relay|ky-?019|srd-?05/, "relay"],
@@ -124,7 +126,7 @@ export function ohmsOf(name: string): number {
 }
 
 /** Libraries the lab's compiler knows. */
-const LIBS = ["servo", "wire", "liquidcrystal_i2c", "liquidcrystal i2c", "dht", "dht sensor library", "adafruit_bmp280", "adafruit bmp280", "pitches", "spi", "tm1637display"];
+const LIBS = ["servo", "wire", "liquidcrystal_i2c", "liquidcrystal i2c", "dht", "dht sensor library", "adafruit_bmp280", "adafruit bmp280", "pitches", "spi", "tm1637display", "ledcontrol"];
 
 /** A plan's pin name → the lab's, for each kind. null = not understood. */
 function pinFor(kind: Kind, raw: string, legs: Map<string, string>): string | null {
@@ -308,8 +310,8 @@ export function placePlan(plan: Plan): Placement {
     const id = `p_${safeId(p.id)}`;
     labId.set(p.id, id);
     const extra: Partial<Placed> = k === "led" ? { color: ledColor(p.name) } : k === "piezo" ? { kind: "piezo" } : k === "dht11" ? { kind: "dht11" } : k.startsWith("mod:") ? { kind: k.slice(4), value: moduleStart(moduleDef(k.slice(4))!), value2: k === "mod:joystick" ? 0.5 : undefined } : {};
-    if (pluggable(type)) {
-      const mdef = type === "mod" ? moduleDef(extra.kind) : undefined;
+    const mdef = type === "mod" ? moduleDef(extra.kind) : undefined;
+    if (pluggable(type) && !mdef?.wired) {
       // Chips and 7-segment displays straddle the middle like buttons, their legs in two rows.
       const straddle = type === "button" || !!mdef?.dip;
       const span = mdef ? (mdef.dip ? mdef.pins.length / 2 : mdef.pins.length) : SPAN[type] ?? 3;
@@ -411,7 +413,8 @@ export function placePlan(plan: Plan): Placement {
     for (const [pin, power] of [["VCC", "5V"], ["GND", "GND"], ["V+", "5V"]] as const) {
       const cols = colsOf.get(p.id);
       const has = [...nets.values()].some((ms) => ms.some((m) => m.part === p.id && m.pin === pin));
-      const exists = cols ? !!cols[pin] : ["servo", "lcd"].includes(p.type) && (pin !== "V+" || p.type === "servo") && (pin !== "VCC" || p.type === "lcd");
+      const wiredMod = p.type === "mod" && moduleDef(p.kind)?.wired ? moduleDef(p.kind)! : null;
+      const exists = cols ? !!cols[pin] : wiredMod ? wiredMod.pins.includes(pin) : ["servo", "lcd"].includes(p.type) && (pin !== "V+" || p.type === "servo") && (pin !== "VCC" || p.type === "lcd");
       if (has || !exists) continue;
       const owner = order.findIndex((o) => labId.get(o.id) === p.id);
       const m: Member = cols ? { kind: "col", part: p.id, pin, col: cols[pin].col, half: cols[pin].half, owner } : { kind: "term", part: p.id, pin, owner };

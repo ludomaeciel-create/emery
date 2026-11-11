@@ -194,7 +194,7 @@ const LEGS: Record<Exclude<Pluggable, "mod">, Record<string, [number, number]>> 
 export function legsOf(p: { type: PlacedType; kind?: string }): Record<string, [number, number]> {
   if (p.type === "mod") {
     const d = moduleDef(p.kind);
-    return d ? moduleLegs(d) : {};
+    return d && !d.wired ? moduleLegs(d) : {};
   }
   return pluggable(p.type) ? LEGS[p.type] : {};
 }
@@ -267,6 +267,12 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
     const b = terminalPins(p.type)![ref.pin];
     if (b) local = new THREE.Vector3(...b);
   }
+  else if (p.type === "mod" && moduleDef(p.kind)?.wired && moduleLegs(moduleDef(p.kind)!)[ref.pin]) {
+    // A wired module's header pins point up from its board: wires plug onto them.
+    const [tx, tz] = moduleLegs(moduleDef(p.kind)!)[ref.pin];
+    const w = turn(new THREE.Vector3(tx, 0, tz), p.rot);
+    return new THREE.Vector3(p.x + w.x, (p.y ?? 0) + 11, p.z + w.z);
+  }
   else if (p.type === "mod" && moduleDef(p.kind)?.terms?.[ref.pin]) {
     // A relay's screw terminals, on top of its board.
     const [tx, tz] = moduleDef(p.kind)!.terms![ref.pin];
@@ -287,7 +293,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
 export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
   const out: { ref: PinRef; pos: THREE.Vector3 }[] = [];
   for (const p of c.parts) {
-    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : p.type === "mod" ? Object.keys(moduleDef(p.kind)?.terms ?? {}) : [];
+    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : p.type === "mod" ? [...(moduleDef(p.kind)?.wired ? moduleDef(p.kind)!.pins : []), ...Object.keys(moduleDef(p.kind)?.terms ?? {})] : [];
     for (const n of names) {
       const pos = pinWorld(c, { part: p.id, pin: n });
       if (pos) out.push({ ref: { part: p.id, pin: n }, pos });
@@ -298,7 +304,7 @@ export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
 
 /** Which breadboard hole each leg of an LED or button sits in, or null if not plugged in. */
 export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null {
-  if (!pluggable(p.type)) return null;
+  if (!pluggable(p.type) || (p.type === "mod" && moduleDef(p.kind)?.wired)) return null;
   const legs = legsOf(p);
   const out: Record<string, PinRef> = {};
   for (const [leg, [lx, lz]] of Object.entries(legs)) {
@@ -327,7 +333,7 @@ export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null 
  * to a breadboard hole, shift it so every leg lands exactly in a hole.
  */
 export function snap(c: Circuit, p: Placed): Placed {
-  if (!pluggable(p.type)) return p;
+  if (!pluggable(p.type) || (p.type === "mod" && moduleDef(p.kind)?.wired)) return p;
   const [first] = Object.values(legsOf(p));
   const w = turn(new THREE.Vector3(first[0], 0, first[1]), p.rot);
   const leg = new THREE.Vector2(p.x + w.x, p.z + w.z);

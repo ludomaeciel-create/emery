@@ -23,7 +23,7 @@ import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { MODULES, moduleDef, moduleStart } from "./modules";
-import { ShiftRegisters, Tm1637s } from "./devices";
+import { Max7219s, ShiftRegisters, Tm1637s } from "./devices";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -216,6 +216,18 @@ const tmLevels = (id: string) => {
   return st ? [st.on ? (st.brightness + 2) / 9 : 0, ...st.digits] : [0];
 };
 tms.onShow = (id) => bench.setMod(id, true, tmLevels(id));
+const maxes = new Max7219s((pin) => chip.isHigh(pin), (id) => moduleDef(partOf(id)?.kind)?.chips ?? 1);
+/** A MAX7219 module for the 3D part: each chip's brightness (0 = dark), then 8 rows per chip. */
+const maxLevels = (id: string) => {
+  const st = maxes.state.get(id);
+  if (!st) return [];
+  const n = st.on.length;
+  // Display test lights every dot; a sleeping chip is dark; brightness 0–15 → 0.35–1.
+  const k = st.on.map((on, c) => (st.test[c] ? 1 : on ? 0.35 + (st.intensity[c] / 15) * 0.65 : 0));
+  const rows = st.rows.map((r, i) => (st.test[Math.floor(i / 8)] ? 0xff : (i % 8) < st.scan[Math.floor(i / 8)] ? r : 0));
+  return [...k.slice(0, n), ...rows];
+};
+maxes.onShow = (id) => bench.setMod(id, true, maxLevels(id));
 
 const world: SensorWorld = {
   shift: (id) => shifts.state.get(id) ?? { latch: 0, stage: 0 },
@@ -447,6 +459,7 @@ function resolve() {
   }
   shifts.configure(solved.buses);
   tms.configure(solved.buses);
+  maxes.configure(solved.buses);
   busDirty = false;
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
@@ -459,6 +472,7 @@ function resolve() {
     const m = solved.modules.get(p.id);
     const levels = p.kind === "joystick" ? [p.value ?? 0.5, p.value2 ?? 0.5]
       : p.kind === "tm1637" ? tmLevels(p.id)
+      : moduleDef(p.kind)?.chip === "max7219" ? maxLevels(p.id)
       : p.kind === "seg7" ? ["A", "G", "D", "F", "B", "E", "C", "DP"].map((seg) => solved!.leds.get(`${p.id}:${seg}`)?.level ?? 0)
       : m?.levels ?? [];
     bench.setMod(p.id, m?.active ?? false, levels);
@@ -743,6 +757,7 @@ function setRunning(on: boolean) {
     chip.reset();
     shifts.reset();
     tms.reset();
+    maxes.reset();
     ui.history = [];
     ui.serial = [];
     radar.pts.clear();
@@ -2985,7 +3000,7 @@ function modControls(p: Placed, box: HTMLElement) {
   const pinNote = (pin: string) => {
     // A header pin is the breadboard hole it sits in.
     const ins = insertion(circuit, p);
-    const ref = def.terms?.[pin] ? { part: p.id, pin } : ins?.[pin];
+    const ref = def.terms?.[pin] || def.wired ? { part: p.id, pin } : ins?.[pin];
     const v = ref ? solved?.volts(ref) : null;
     return v === null || v === undefined ? "—" : `${v.toFixed(2)} V`;
   };
@@ -3053,7 +3068,7 @@ function partBox(): HTMLElement {
     box.append(h("p", { class: "lab-about", text: lt(`lab.about.${p.kind ?? p.type}` as LabKey) }));
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
-    if (pluggable(p.type)) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
+    if (pluggable(p.type) && !moduleDef(p.kind)?.wired) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
     if (p.type === "servo" || p.type === "turret") {
       stat(lt("lab.angle"), `${servoAngle.get(p.id) ?? 90}°`);
       const pin = servoPin.get(p.id);
@@ -4263,7 +4278,7 @@ function wiringSteps(): string[] {
   for (const p of circuit.parts) if (p.type === "servo") steps.push(lt("lab.real.step.servo", { part: label(p.id) }));
   for (const p of circuit.parts) if (p.type === "turret") steps.push(lt("lab.real.step.turret", { part: label(p.id) }));
   for (const p of circuit.parts) {
-    if (!pluggable(p.type)) continue;
+    if (!pluggable(p.type) || moduleDef(p.kind)?.wired) continue;
     const ins = insertion(circuit, p);
     if (!ins) {
       steps.push(lt("lab.real.step.loose", { part: label(p.id) }));
@@ -4416,6 +4431,7 @@ async function start() {
   chip.onEdge = (pin, high) => {
     shifts.edge(pin, high);
     tms.edge(pin, high);
+    maxes.edge(pin, high);
   };
   chip.onSerial = (line) => {
     radarFeed(line);
@@ -4523,6 +4539,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     zoom: (f: number) => bench.zoom(f),
     focus: (id: string) => bench.focus(id),
     pressed: () => [...pressed],
+    maxState: () => [...maxes.state].map(([id, s]) => ({ id, ...s })),
     tmState: () => [...tms.state].map(([id, s]) => ({ id, ...s })),
     shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
     press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },

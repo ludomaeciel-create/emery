@@ -113,7 +113,7 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       const def = moduleDef(p.kind);
       if (!def) continue;
       const ins = insertion(c, p);
-      const header = def.pins.map((pin) => ({ label: pin, ref: ins ? ins[pin] : null, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` }));
+      const header = def.pins.map((pin) => ({ label: pin, ref: def.wired ? { part: p.id, pin } : ins ? ins[pin] : null, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` }));
       const terms = Object.keys(def.terms ?? {}).map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` }));
       blocks.push({ id: p.id, kind: "mod", extra: (def.search.split(" ")[0] ?? def.kind).slice(0, 8), top: 0, h: 0, pins: [...header, ...terms] });
       continue;

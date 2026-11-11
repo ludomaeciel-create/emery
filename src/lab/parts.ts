@@ -1658,12 +1658,21 @@ function makeDipPart(def: { look: string; w: number; d: number; pins: string[]; 
   return { group: g, set: () => {} };
 }
 
-export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]>; dip?: boolean; marking?: string }): ModulePart {
+export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]>; dip?: boolean; marking?: string; chips?: number; headerX?: number; wired?: boolean }): ModulePart {
   if (def.dip) return makeDipPart(def);
   const g = new THREE.Group();
   const n = def.pins.length;
-  const xs = def.pins.map((_, i) => (i - (n - 1) / 2) * 2.54);
+  const hx = def.headerX ?? 0;
+  const xs = def.pins.map((_, i) => hx + (i - (n - 1) / 2) * 2.54);
   headerPins(g, xs);
+  if (hx) g.children[g.children.length - 1].position.x = hx; // the header's black plastic strip
+  if (def.wired) {
+    // Not for the breadboard: the pins point up from the board for jumper wires,
+    // and the board stands on short feet.
+    const header = g.children.slice(-(xs.length + 1));
+    for (const o of header) o.position.y += 8.4;
+    for (const [fx, fz] of [[-def.w / 2 + 3, 1], [def.w / 2 - 3, 1], [-def.w / 2 + 3, def.d - 5], [def.w / 2 - 3, def.d - 5]]) cyl(g, 1.2, 5.7, std("#C8CDD2", { metalness: 0.8 }), fx, 2.85, fz, 10);
+  }
   const { w, d } = def;
   const zc = d / 2 - 2;
   box(g, w, 1.6, d, std(def.pcb, { roughness: 0.5 }), 0, 6.5, zc, 0.4);
@@ -1678,7 +1687,7 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
   });
   const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(9, n * 2.9), Math.max(9, n * 2.9) / 4), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
   lab.rotation.x = -Math.PI / 2;
-  lab.position.set(0, 7.32, 2);
+  lab.position.set(hx, 7.32, 2);
   lab.raycast = () => {};
   g.add(lab);
   const top = 7.3;
@@ -1924,6 +1933,45 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
         // The colon is the 2nd digit's dot bit.
         colon.forEach((m) => glowSeg(m, ((levels[2] ?? 0) >> 7) & 1 ? k : 0));
       };
+      break;
+    }
+    case "matrix": {
+      // One 32 × 32 mm block of 8 × 8 red dots per chip; chip 0 is the one by the pins (right).
+      const nChips = def.chips ?? 1;
+      const dots = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.35, 1.35, 0.3, 14), new THREE.MeshStandardMaterial({ roughness: 0.35, emissive: "#ffffff", emissiveIntensity: 0 }), nChips * 64);
+      const cz = def.d - 18;
+      const m4 = new THREE.Matrix4();
+      for (let c = 0; c < nChips; c++) {
+        const bx = (nChips - 1 - c - (nChips - 1) / 2) * 32;
+        box(g, 31.6, 6.5, 31.6, std("#141518", { roughness: 0.6 }), bx, top + 3.25, cz, 0.3);
+        for (let r = 0; r < 8; r++)
+          for (let col = 0; col < 8; col++) {
+            m4.makeTranslation(bx - 14 + col * 4, top + 6.62, cz - 14 + r * 4);
+            dots.setMatrixAt(c * 64 + r * 8 + col, m4);
+          }
+      }
+      const off = new THREE.Color("#3A1A1C"), on = new THREE.Color("#FF2233");
+      const paint = (levels: number[]) => {
+        // levels: [on/intensity for each chip…, then 8 row bytes per chip].
+        for (let c = 0; c < nChips; c++) {
+          const k = levels[c] ?? 0;
+          for (let r = 0; r < 8; r++) {
+            const row = levels[nChips + c * 8 + r] ?? 0;
+            for (let col = 0; col < 8; col++) {
+              const lit = k > 0 && (row >> (7 - col)) & 1;
+              dots.setColorAt(c * 64 + r * 8 + col, lit ? on.clone().multiplyScalar(0.55 + 0.45 * k) : off);
+            }
+          }
+        }
+        dots.instanceColor!.needsUpdate = true;
+      };
+      // The glow: a lit dot's colour is bright and unshaded (emissive follows the instance colour).
+      (dots.material as THREE.MeshStandardMaterial).onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n  totalEmissiveRadiance = max(vec3(0.0), (vColor.rgb - vec3(0.25)) * 1.6);");
+      };
+      paint([]);
+      g.add(dots);
+      set = (_a, levels) => { statusMat.emissiveIntensity = 0; paint(levels); };
       break;
     }
     case "vmotor": {
