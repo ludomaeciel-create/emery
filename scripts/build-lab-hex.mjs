@@ -19,17 +19,25 @@ if (missing.length) throw new Error(`Add to CORE in src-tauri/src/labc.rs: ${mis
 
 const flags = ["-mmcu=atmega328p", "-DF_CPU=16000000UL", "-Os", "-std=gnu++11", "-fno-exceptions", "-ffunction-sections", "-fdata-sections", `-I${core}`];
 
+// The core and its libraries go into one library file first; each program is
+// linked against it and takes only the parts it uses (like the real Arduino
+// core, and like the PC app's compiler in labc.rs).
+const lib = mkdtempSync(join(tmpdir(), "emery-core-"));
+const sources = readdirSync(core).filter((f) => f.endsWith(".cpp"));
+execFileSync("avr-g++", [...flags, "-c", ...sources.map((f) => join(core, f))], { cwd: lib, stdio: "inherit" });
+execFileSync("avr-ar", ["rcs", "libcore.a", ...sources.map((f) => f.replace(/\.cpp$/, ".o"))], { cwd: lib, stdio: "inherit" });
+
 for (const f of readdirSync(join(root, "lab-projects")).filter((f) => f.endsWith(".ino"))) {
   const name = basename(f, ".ino");
   const tmp = mkdtempSync(join(tmpdir(), "emery-lab-"));
   const cpp = join(tmp, `${name}.cpp`);
   writeFileSync(cpp, `#include "Arduino.h"\n#line 1 "${f}"\n` + readFileSync(join(root, "lab-projects", f), "utf8"));
   const elf = join(tmp, `${name}.elf`);
-  const sources = readdirSync(core).filter((f) => f.endsWith(".cpp")).map((f) => join(core, f));
-  execFileSync("avr-g++", [...flags, "-Wl,--gc-sections", cpp, ...sources, "-o", elf], { stdio: "inherit" });
+  execFileSync("avr-g++", [...flags, "-Wl,--gc-sections", cpp, `-L${lib}`, "-lcore", "-o", elf], { stdio: "inherit" });
   execFileSync("avr-objcopy", ["-O", "ihex", "-R", ".eeprom", elf, join(out, `${name}.hex`)]);
   copyFileSync(join(root, "lab-projects", f), join(out, f));
   const size = execFileSync("avr-size", [elf]).toString().trim().split("\n").pop();
   console.log(`${name}: ${size}`);
   rmSync(tmp, { recursive: true, force: true });
 }
+rmSync(lib, { recursive: true, force: true });

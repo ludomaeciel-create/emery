@@ -9,6 +9,8 @@
 #include <math.h>
 #include <string.h>
 #include <ctype.h>
+#include <avr/io.h>
+#include <avr/interrupt.h>
 #include <avr/pgmspace.h>
 #include "WString.h"
 
@@ -91,6 +93,17 @@ void randomSeed(unsigned long newSeed);
 // Like the Uno it uses timer 2, so PWM on pins 3 and 11 stops while a tone plays.
 void tone(uint8_t pin, unsigned int freq, unsigned long duration = 0);
 void noTone(uint8_t pin);
+// Interrupts: run `isr` the moment pin 2 (interrupt 0) or pin 3 (interrupt 1)
+// changes, like the Uno. Modes: LOW, CHANGE, FALLING, RISING.
+#define CHANGE 1
+#define FALLING 2
+#define RISING 3
+#define digitalPinToInterrupt(p) ((p) == 2 ? 0 : (p) == 3 ? 1 : -1)
+#define NOT_AN_INTERRUPT -1
+void attachInterrupt(int8_t interruptNum, void (*isr)(), int mode);
+void detachInterrupt(int8_t interruptNum);
+#define interrupts() __asm__ __volatile__("sei" ::: "memory")
+#define noInterrupts() __asm__ __volatile__("cli" ::: "memory")
 // A byte out (or in) one bit at a time, with a clock pulse per bit (shift registers like the 74HC595).
 void shiftOut(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder, uint8_t val);
 uint8_t shiftIn(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder);

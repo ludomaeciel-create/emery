@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper";
+  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "irrecv";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,7 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper";
+  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper" | "irrecv";
   /** How many chips in one part (a "4 in 1" LED matrix has 4). */
   chips?: number;
   /** Where the header row sits along the board (mm from its centre). */
@@ -134,6 +134,16 @@ export const MODULES: ModuleDef[] = [
       "16 keys in 4 rows and 4 columns, on 8 wires (R1–R4, then C1–C4). #include <Keypad.h>, a char keys[4][4] map, byte rowPins[4] and colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); then char k = pad.getKey(); if (k) Serial.println(k); Click a key on the bench to press it while the code runs.",
       "16 touches en 4 lignes et 4 colonnes, sur 8 fils (R1–R4 puis C1–C4). #include <Keypad.h>, une table char keys[4][4], byte rowPins[4] et colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); puis char k = pad.getKey(); if (k) Serial.println(k); Clique une touche sur l'établi pour l'appuyer pendant que le code tourne.",
       "Vitufe 16 katika safu 4 na nguzo 4, kwenye waya 8 (R1–R4, kisha C1–C4). #include <Keypad.h>, jedwali char keys[4][4], byte rowPins[4] na colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); kisha char k = pad.getKey(); if (k) Serial.println(k); Bofya kitufe kwenye meza kukibonyeza msimbo ukiendeshwa.",
+    ],
+  },
+  {
+    kind: "irrecv", look: "irrecv", chip: "irrecv", bus: ["S"], pcb: "#202326", w: 15, d: 20, pins: ["S", "VCC", "GND"], powered: true, price: 1.5,
+    search: "IR receiver module KY-022 VS1838B with remote", tags: "ir infrared infrarouge remote télécommande rimoti receiver récepteur vs1838b ky-022 tv irremote nec",
+    name: ["IR receiver + remote", "Récepteur IR + télécommande", "Kipokezi IR + rimoti"],
+    about: [
+      "Reads the kit's infrared remote. S is HIGH, and goes LOW in fast flashes when a key is pressed (the NEC code). #include <IRremote.hpp>; IrReceiver.begin(11); then if (IrReceiver.decode()) { Serial.println(IrReceiver.decodedIRData.command, HEX); IrReceiver.resume(); } (CH- is 45). The older way works too: IRrecv irrecv(11); decode_results results; and results.value (CH- is FFA25D). Press the remote's keys here in \"This part\" while the code runs. Pins: S, VCC, GND.",
+      "Lit la télécommande infrarouge du kit. S est HIGH et passe à LOW en flashs rapides quand on appuie sur une touche (le code NEC). #include <IRremote.hpp> ; IrReceiver.begin(11); puis if (IrReceiver.decode()) { Serial.println(IrReceiver.decodedIRData.command, HEX); IrReceiver.resume(); } (CH- donne 45). L'ancienne façon marche aussi : IRrecv irrecv(11); decode_results results; et results.value (CH- donne FFA25D). Appuie sur les touches de la télécommande ici, dans « Cette pièce », pendant que le code tourne. Broches : S, VCC, GND.",
+      "Husoma rimoti ya infrared ya kit. S ni HIGH, na inakuwa LOW kwa miale ya haraka kitufe kikibonyezwa (msimbo wa NEC). #include <IRremote.hpp>; IrReceiver.begin(11); kisha if (IrReceiver.decode()) { Serial.println(IrReceiver.decodedIRData.command, HEX); IrReceiver.resume(); } (CH- ni 45). Njia ya zamani pia inafanya kazi: IRrecv irrecv(11); decode_results results; na results.value (CH- ni FFA25D). Bonyeza vitufe vya rimoti hapa kwenye \"Kipuri hiki\" msimbo ukiendeshwa. Pini: S, VCC, GND.",
     ],
   },
   {
@@ -390,4 +400,43 @@ export function keypadKey(x: number, z: number): [number, number] | null {
   const c = KEYPAD_X.findIndex((kx) => Math.abs(x - kx) < 7.5);
   const r = KEYPAD_Z.findIndex((kz) => Math.abs(z - kz) < 8.5);
   return r >= 0 && c >= 0 ? [r, c] : null;
+}
+
+/**
+ * The kit's 21-key NEC remote ("Car MP3"): label and command, row by row.
+ * Address 0x00. The old IRremote value is the 32 bits in the order they arrive.
+ */
+export const IR_KEYS: [string, number][][] = [
+  [["CH-", 0x45], ["CH", 0x46], ["CH+", 0x47]],
+  [["⏮", 0x44], ["⏭", 0x40], ["⏯", 0x43]],
+  [["−", 0x07], ["+", 0x15], ["EQ", 0x09]],
+  [["0", 0x16], ["100+", 0x19], ["200+", 0x0d]],
+  [["1", 0x0c], ["2", 0x18], ["3", 0x5e]],
+  [["4", 0x08], ["5", 0x1c], ["6", 0x5a]],
+  [["7", 0x42], ["8", 0x52], ["9", 0x4a]],
+];
+
+/** A NEC frame (address, ~address, command, ~command, lowest bit first) as the 32 bits sent. */
+export function necFrame(address: number, command: number): number {
+  return ((address & 0xff) | ((~address & 0xff) << 8) | ((command & 0xff) << 16) | ((~command & 0xff) << 24)) >>> 0;
+}
+
+/** What the old IRremote library shows for a frame (results.value): the bits in arrival order. */
+export function necOldValue(frame: number): number {
+  let v = 0;
+  for (let i = 0; i < 32; i++) v = ((v << 1) | ((frame >>> i) & 1)) >>> 0;
+  return v;
+}
+
+/**
+ * The receiver's output for one frame, as [high?, µs] steps (LOW while it sees
+ * infrared): 9 ms mark, 4.5 ms space, 32 bits, a last mark. A repeat is 9 ms,
+ * 2.25 ms, a mark.
+ */
+export function necWave(frame: number | null): [boolean, number][] {
+  if (frame === null) return [[false, 9000], [true, 2250], [false, 562]];
+  const out: [boolean, number][] = [[false, 9000], [true, 4500]];
+  for (let i = 0; i < 32; i++) out.push([false, 562], [true, (frame >>> i) & 1 ? 1687 : 562]);
+  out.push([false, 562]);
+  return out;
 }

@@ -2009,6 +2009,28 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
       });
       break;
     }
+    case "irrecv": {
+      // The VS1838B: a black block standing up, with a round window (dome) facing out.
+      const body = std("#1B1D21", { roughness: 0.35 });
+      box(g, 6.5, 7.5, 4.6, body, 0, top + 7.4, zt + 2, 0.6);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(2.4, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), std("#25282E", { roughness: 0.15, metalness: 0.2 }));
+      dome.rotation.x = Math.PI / 2;
+      dome.position.set(0, top + 7.6, zt + 4.3);
+      g.add(dome);
+      for (const x of [-1.27, 0, 1.27]) box(g, 0.5, 3.6, 0.5, metal, x, top + 1.8, zt + 2);
+      // A soft red glow on the dome while a signal comes in (the board light flickers too).
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex("#FF5A5A"), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      glow.position.set(0, top + 7.6, zt + 5.5);
+      glow.scale.setScalar(14);
+      glow.visible = false;
+      glow.raycast = () => {};
+      g.add(glow);
+      set = (active) => {
+        statusMat.emissiveIntensity = active ? 2.6 : 0;
+        glow.visible = active;
+      };
+      break;
+    }
     case "stepper": {
       // The ULN2003 board: the chip, four red lights A–D, the white motor plug;
       // the 28BYJ-48 beside it with a pointer on its shaft, so every step shows.

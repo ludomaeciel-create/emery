@@ -87,6 +87,7 @@ const MOD_WORDS: [RegExp, string][] = [
   [/74hc595|\b595\b|shift register/, "hc595"],
   [/keypad|key ?pad|membrane|4.?x.?4 keys/, "keypad"],
   [/stepper|28byj|uln-?2003/, "stepper"],
+  [/\bir\b.*(receiver|remote)|infrared (receiver|remote)|vs1838|ky-?022|tsop|1838/, "irrecv"],
   [/4.?in.?1|32.?x.?8|fc-?16|max7219.*(x ?4|4)/, "max7219x4"],
   [/max7219|8.?x.?8|dot matrix|led matrix/, "max7219"],
   [/tm1637|4.?digit|four.?digit|clock display/, "tm1637"],
@@ -128,7 +129,7 @@ export function ohmsOf(name: string): number {
 }
 
 /** Libraries the lab's compiler knows. */
-const LIBS = ["servo", "wire", "liquidcrystal_i2c", "liquidcrystal i2c", "dht", "dht sensor library", "adafruit_bmp280", "adafruit bmp280", "pitches", "spi", "tm1637display", "ledcontrol", "keypad", "stepper"];
+const LIBS = ["servo", "wire", "liquidcrystal_i2c", "liquidcrystal i2c", "dht", "dht sensor library", "adafruit_bmp280", "adafruit bmp280", "pitches", "spi", "tm1637display", "ledcontrol", "keypad", "stepper", "irremote"];
 
 /** A plan's pin name → the lab's, for each kind. null = not understood. */
 function pinFor(kind: Kind, raw: string, legs: Map<string, string>): string | null {

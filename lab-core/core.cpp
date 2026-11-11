@@ -55,10 +55,7 @@ void delayMicroseconds(unsigned int us) {
   while (micros() - start < us) {}
 }
 
-static volatile uint8_t *ddr(uint8_t pin) { return pin < 8 ? &DDRD : pin < 14 ? &DDRB : &DDRC; }
-static volatile uint8_t *port(uint8_t pin) { return pin < 8 ? &PORTD : pin < 14 ? &PORTB : &PORTC; }
-static volatile uint8_t *inp(uint8_t pin) { return pin < 8 ? &PIND : pin < 14 ? &PINB : &PINC; }
-static uint8_t pinbit(uint8_t pin) { return 1 << (pin < 8 ? pin : pin < 14 ? pin - 8 : pin - 14); }
+#include "lab_internal.h"
 
 void pinMode(uint8_t pin, uint8_t mode) {
   if (pin > 19) return;
@@ -67,7 +64,7 @@ void pinMode(uint8_t pin, uint8_t mode) {
 }
 
 // Disconnect a pin from its PWM timer (digitalWrite after analogWrite).
-static void pwmOff(uint8_t pin) {
+void labPwmOff(uint8_t pin) {
   switch (pin) {
     case 6: TCCR0A &= ~(1 << COM0A1); break;
     case 5: TCCR0A &= ~(1 << COM0B1); break;
@@ -80,7 +77,7 @@ static void pwmOff(uint8_t pin) {
 
 void digitalWrite(uint8_t pin, uint8_t value) {
   if (pin > 19) return;
-  pwmOff(pin);
+  labPwmOff(pin);
   if (value) *port(pin) |= pinbit(pin); else *port(pin) &= ~pinbit(pin);
 }
 
@@ -130,59 +127,6 @@ static unsigned long seed = 12345;
 long random(long max) { seed = seed * 1103515245UL + 12345UL; return max > 0 ? (long)((seed >> 8) % (unsigned long)max) : 0; }
 long random(long lo, long hi) { return lo + random(hi - lo); }
 void randomSeed(unsigned long newSeed) { if (newSeed) seed = newSeed; }
-
-// ─── tone(): timer 2 in CTC mode toggles the pin, like the Uno's core ─────────
-static volatile uint8_t *tonePort;
-static volatile uint8_t toneMask;
-static volatile long toneToggles;
-static uint8_t tonePin = 255;
-
-ISR(TIMER2_COMPA_vect) {
-  if (toneToggles != 0) {
-    *tonePort ^= toneMask;
-    if (toneToggles > 0) toneToggles--;
-  } else {
-    TIMSK2 = 0;
-    *tonePort &= ~toneMask;
-    tonePin = 255;
-  }
-}
-
-void tone(uint8_t pin, unsigned int freq, unsigned long duration) {
-  if (pin > 19) return;
-  if (freq == 0) { noTone(pin); return; }
-  if (tonePin < 20 && tonePin != pin) noTone(tonePin);
-  pinMode(pin, OUTPUT);
-  pwmOff(pin);
-  static const uint16_t pres[7] = {1, 8, 32, 64, 128, 256, 1024};
-  uint8_t cs = 0;
-  unsigned long ocr = 0;
-  for (; cs < 7; cs++) {
-    ocr = 16000000UL / 2UL / pres[cs] / freq - 1;
-    if (ocr < 256) break;
-  }
-  if (cs == 7) { cs = 6; ocr = 255; }
-  uint8_t s = SREG; cli();
-  toneToggles = duration ? (long)(2UL * freq * duration / 1000UL) : -1;
-  tonePort = port(pin);
-  toneMask = pinbit(pin);
-  tonePin = pin;
-  TCCR2A = 1 << WGM21;
-  TCCR2B = cs + 1;
-  OCR2A = ocr;
-  TCNT2 = 0;
-  TIMSK2 = 1 << OCIE2A;
-  SREG = s;
-}
-
-void noTone(uint8_t pin) {
-  (void)pin;
-  TIMSK2 = 0;
-  TCCR2A = 0;
-  TCCR2B = 0;
-  if (tonePin < 20) *port(tonePin) &= ~bit(tonePin);
-  tonePin = 255;
-}
 
 // ─── Serial: what is typed in the serial monitor arrives here, byte by byte ──
 static volatile uint8_t rxBuf[64];

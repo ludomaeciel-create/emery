@@ -25,6 +25,9 @@ const AVR_GCC_SIZE: u64 = 52_519_412;
 /// The lab's Arduino core, compiled with every sketch.
 const CORE: &[(&str, &str)] = &[
     ("Arduino.h", include_str!("../../lab-core/Arduino.h")),
+    ("lab_internal.h", include_str!("../../lab-core/lab_internal.h")),
+    ("tone.cpp", include_str!("../../lab-core/tone.cpp")),
+    ("winterrupts.cpp", include_str!("../../lab-core/winterrupts.cpp")),
     ("WString.h", include_str!("../../lab-core/WString.h")),
     ("wstring.cpp", include_str!("../../lab-core/wstring.cpp")),
     ("pitches.h", include_str!("../../lab-core/pitches.h")),
@@ -47,6 +50,9 @@ const CORE: &[(&str, &str)] = &[
     ("keypad.cpp", include_str!("../../lab-core/keypad.cpp")),
     ("Stepper.h", include_str!("../../lab-core/Stepper.h")),
     ("stepper.cpp", include_str!("../../lab-core/stepper.cpp")),
+    ("IRremote.h", include_str!("../../lab-core/IRremote.h")),
+    ("IRremote.hpp", include_str!("../../lab-core/IRremote.hpp")),
+    ("irremote.cpp", include_str!("../../lab-core/irremote.cpp")),
 ];
 
 fn exe(name: &str) -> String {
@@ -63,7 +69,7 @@ fn own_dir() -> PathBuf {
 
 /// The folder holding avr-g++, and where it came from.
 fn find_toolchain() -> Option<(PathBuf, &'static str)> {
-    let has = |bin: &Path| bin.join(exe("avr-g++")).is_file() && bin.join(exe("avr-objcopy")).is_file();
+    let has = |bin: &Path| bin.join(exe("avr-g++")).is_file() && bin.join(exe("avr-objcopy")).is_file() && bin.join(exe("avr-ar")).is_file();
     for bin in [own_dir().join("avr").join("bin"), own_dir().join("bin")] {
         if has(&bin) {
             return Some((bin, "emery"));
@@ -268,16 +274,32 @@ fn compile(source: &str, prototypes: &str) -> Result<CompileResult, String> {
     let sketch = format!("#include \"Arduino.h\"\n{prototypes}\n#line 1 \"sketch.ino\"\n{source}\n");
     fs::write(dir.join("sketch.cpp"), sketch).map_err(|e| e.to_string())?;
     let elf = dir.join("sketch.elf");
-    let mut gpp = Command::new(bin.join(exe("avr-g++")));
-    // Every .cpp of the mini core is compiled (taken from CORE, so a new library can't be left out).
-    let mut args: Vec<&str> = vec![
+    let flags = [
         "-Os", "-mmcu=atmega328p", "-DF_CPU=16000000UL", "-DARDUINO=10819", "-std=gnu++11", "-fno-exceptions",
-        "-fno-threadsafe-statics", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wl,--gc-sections", "-I.",
-        "sketch.cpp",
+        "-fno-threadsafe-statics", "-ffunction-sections", "-fdata-sections", "-Wall", "-I.",
     ];
-    args.extend(CORE.iter().map(|(name, _)| *name).filter(|name| name.ends_with(".cpp")));
-    args.extend(["-o", "sketch.elf"]);
-    gpp.current_dir(&dir).args(&args);
+    // 1. The core and its libraries, into one library file (libcore.a). Like the
+    // real Arduino core, only the parts a program uses are built into it: a
+    // sketch with its own ISR(INT0_vect) or timer interrupt still links.
+    let sources: Vec<&str> = CORE.iter().map(|(name, _)| *name).filter(|name| name.ends_with(".cpp")).collect();
+    let mut cc = Command::new(bin.join(exe("avr-g++")));
+    cc.current_dir(&dir).args(flags).arg("-c").args(&sources);
+    let (core_ok, core_log) = run(&mut cc, Duration::from_secs(90))?;
+    if !core_ok {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(format!("The lab's Arduino core did not build: {}", core_log.lines().find(|l| l.contains("error")).unwrap_or("").trim()));
+    }
+    let objects: Vec<String> = sources.iter().map(|s| s.replace(".cpp", ".o")).collect();
+    let mut ar = Command::new(bin.join(exe("avr-ar")));
+    ar.current_dir(&dir).arg("rcs").arg("libcore.a").args(&objects);
+    let (ar_ok, ar_log) = run(&mut ar, Duration::from_secs(30))?;
+    if !ar_ok {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(format!("Could not pack the lab's Arduino core: {ar_log}"));
+    }
+    // 2. The sketch, linked with what it needs from libcore.a.
+    let mut gpp = Command::new(bin.join(exe("avr-g++")));
+    gpp.current_dir(&dir).args(flags).args(["-Wl,--gc-sections", "sketch.cpp", "-L.", "-lcore", "-o", "sketch.elf"]);
     let (ok, log) = run(&mut gpp, Duration::from_secs(90))?;
     let mut diagnostics = parse_diagnostics(&log);
     if !ok {
@@ -346,5 +368,18 @@ mod tests {
         assert_eq!(r2.diagnostics.iter().filter(|d| d.kind == "error").map(|d| d.line).collect::<Vec<_>>(), vec![2]);
         let r3 = compile("#include <Servo.h>\nServo s;\nvoid setup(){ s.attach(9); go(); }\nvoid loop(){}\nvoid go(){ s.write(90); }", "void go();").unwrap();
         assert!(r3.ok, "{}", r3.log);
+        // Every library of the core builds (the PC app once forgot some), with String,
+        // print in HEX and the libraries' own classes.
+        let libs = "#include <TM1637Display.h>\n#include <LedControl.h>\n#include <Keypad.h>\n#include <Stepper.h>\n#include <IRremote.hpp>\n#include <LiquidCrystal_I2C.h>\n#include <DHT.h>\n\
+            TM1637Display d(2, 3);\nLedControl lc(12, 11, 10, 1);\nchar keys[1][1] = {{'1'}};\nbyte r[1] = {4}, c[1] = {5};\nKeypad pad(makeKeymap(keys), r, c, 1, 1);\nStepper m(2048, 6, 8, 7, 9);\nString s = \"x\";\n\
+            void setup(){ Serial.begin(9600); IrReceiver.begin(A0); d.showNumberDec(12); lc.shutdown(0, false); m.setSpeed(10); s += 5; Serial.println(s); Serial.println(255, HEX); }\n\
+            void loop(){ if (pad.getKey()) m.step(1); if (IrReceiver.decode()) IrReceiver.resume(); }";
+        let r4 = compile(libs, "").unwrap();
+        assert!(r4.ok, "{}", r4.log);
+        // A sketch with its own interrupt handlers links, as on a real Uno: the core's
+        // tone, attachInterrupt and IR parts are only built in when used.
+        let own = "volatile int n;\nISR(PCINT0_vect){ n++; }\nISR(INT0_vect){ n++; }\nISR(TIMER2_COMPA_vect){ n++; }\nvoid setup(){ PCICR |= 1; }\nvoid loop(){}";
+        let r5 = compile(own, "").unwrap();
+        assert!(r5.ok, "{}", r5.log);
     }
 }

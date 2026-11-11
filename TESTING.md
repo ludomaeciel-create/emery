@@ -394,6 +394,8 @@ Each one checked in the lab with compiled code; try them yourself:
 
 - [ ] **Stepper motor + ULN2003** (Motors): on the mat; IN1–IN4 to 8–11, GND and VCC to the Uno. `#include <Stepper.h>`, `Stepper motor(2048, 8, 10, 9, 11); motor.setSpeed(10); motor.step(512);` turns the pointer a quarter turn in 1.5 s; lights A–D show the coils. With `(2048, 8, 9, 10, 11)` it only shakes, and above about 18 turns a minute it stalls: "This part" says why.
 
+- [ ] **IR receiver + remote** (Inputs): plug it in, S to pin 11, VCC and GND. Click it: the kit's 21-key remote appears in "This part". Hold a key while the code runs; the receiver glows. New way: `#include <IRremote.hpp>`, `IrReceiver.begin(11, ENABLE_LED_FEEDBACK);` then `if (IrReceiver.decode()) { IrReceiver.printIRResultShort(&Serial); IrReceiver.resume(); }` → `Command=0x45` for CH-. Old way (kit tutorials): `IRrecv irrecv(11); decode_results results;` → `FFA25D` for CH-, `FF30CF` for 1, `FFFFFFFF` while a key is held.
+
 ## 23. Arduino language in the lab (new)
 
 The lab's compiler now knows what beginner programs use every day. Each line below compiles and prints what a real Uno prints:
@@ -402,6 +404,8 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 - [ ] **Print bases**: `Serial.println(255, HEX)` → `FF`, `(5, BIN)` → `101`; a `byte` prints as a number; `Serial.println(F("text"))` works.
 - [ ] **Reading text**: `Serial.readStringUntil('\n')`, `readString()`, `parseFloat()`.
 - [ ] **isDigit, isAlpha…**, `word`, `bitToggle`, `PROGMEM`.
+- [ ] **attachInterrupt**: a button on pin 2 counted with `attachInterrupt(digitalPinToInterrupt(2), count, FALLING)` counts each press once.
+- [ ] **Your own interrupts and registers**: `ISR(PCINT0_vect)`, `ISR(TIMER2_COMPA_vect)`, `PORTB |= 1`, `DDRD` compile (the lab's libraries are only built into a program that uses them, like the real Arduino core).
 - [ ] **Keypad door code**: keypad R1–R4 on 9, 8, 7, 6 and C1–C4 on 5, 4, 3, 2; a program that collects keys in a String and opens on `1234#` lights pin 13.
 - [ ] **On the PC app**: programs using TM1637Display, LedControl or Keypad now build (before, the app forgot to compile those libraries).
 

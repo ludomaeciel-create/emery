@@ -473,6 +473,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       }
       buses.push({ id: p.id, chip: def.chip ?? def.kind, pins });
       if (def.chip === "keypad") for (const k of ["R1", "R2", "R3", "R4"]) if (typeof pins[k] === "number") quietPins.add(pins[k] as number);
+      // An IR receiver's output is played by the lab itself, flash by flash.
+      if (def.chip === "irrecv" && typeof pins.S === "number") quietPins.add(pins.S as number);
       modules.set(p.id, { active: true, levels: [] });
       continue;
     }

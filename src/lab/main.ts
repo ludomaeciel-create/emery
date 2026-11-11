@@ -22,7 +22,7 @@ import { h, clear } from "../views/dom";
 import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
-import { KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z, MODULES, keypadKey, moduleDef, moduleStart } from "./modules";
+import { IR_KEYS, KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z, MODULES, keypadKey, moduleDef, moduleStart, necFrame, necOldValue, necWave } from "./modules";
 import { Keypads, Max7219s, ShiftRegisters, Steppers, Tm1637s } from "./devices";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
@@ -246,6 +246,75 @@ steppers.onMove = (id) => {
   bench.setMod(id, true, stepLevels(id));
   stepperPanel(id);
 };
+// ─── IR remote: the lab plays the receiver's output, flash by flash ──────────
+const ir = {
+  /** Receiver part → the Arduino pin its S reaches. */
+  pins: new Map<string, number>(),
+  /** The key held down: which receiver, which command, when the next repeat goes. */
+  held: null as { id: string; command: number; next: number } | null,
+  /** Until when (sim seconds) a signal is coming in, per receiver (its light). */
+  busy: new Map<string, number>(),
+  /** The last key sent, for "This part". */
+  last: null as { label: string; command: number } | null,
+};
+function irConfigure(buses: Solved["buses"]) {
+  ir.pins.clear();
+  for (const b of buses) if (b.chip === "irrecv" && typeof b.pins.S === "number") ir.pins.set(b.id, b.pins.S as number);
+  // Nothing seen: the receiver's output rests HIGH.
+  if (running) for (const pin of ir.pins.values()) if (!ir.held) chip.setInput(pin, true);
+}
+function irSend(id: string, frame: number | null) {
+  const pin = ir.pins.get(id);
+  if (pin === undefined || !running) return;
+  const wave = necWave(frame);
+  chip.wave(pin, 0, wave);
+  ir.busy.set(id, chip.time + wave.reduce((a, s) => a + s[1], 0) / 1e6);
+  bench.setMod(id, true, []);
+}
+/** A key of the remote goes down (send its code) or up. */
+function irPress(id: string, label: string, command: number, down: boolean) {
+  if (!down) {
+    ir.held = null;
+    return;
+  }
+  ir.last = { label, command };
+  ir.held = { id, command, next: chip.time + 0.108 };
+  irSend(id, necFrame(0, command));
+  irPanel(id);
+}
+/** Each frame: repeats while a key is held (every 108 ms, like the real remote), and the lights. */
+function irFrame() {
+  if (!running) return;
+  const h = ir.held;
+  if (h && chip.time >= h.next && chip.time >= (ir.busy.get(h.id) ?? 0)) {
+    irSend(h.id, null);
+    h.next += 0.108;
+    if (h.next < chip.time) h.next = chip.time + 0.108;
+  }
+  for (const [id, until] of ir.busy) {
+    if (chip.time > until) {
+      ir.busy.delete(id);
+      bench.setMod(id, false, []);
+    }
+  }
+}
+/** The last key's numbers in "This part". */
+function irPanel(id: string) {
+  const el = document.getElementById(`ir-${id}`);
+  if (!el) return;
+  clear(el);
+  if (!ir.last) {
+    el.append(h("span", { class: "lab-muted small", text: lt(running ? "lab.ir.pressKey" : "lab.ir.runFirst") }));
+    return;
+  }
+  const frame = necFrame(0, ir.last.command);
+  const stat = (k: string, v: string) => el.append(h("div", {}, h("span", { text: k }), h("b", { class: "lab-mono", text: v })));
+  stat(lt("lab.ir.key"), ir.last.label);
+  stat("command", `0x${ir.last.command.toString(16).toUpperCase().padStart(2, "0")}`);
+  stat("results.value", necOldValue(frame).toString(16).toUpperCase());
+  stat("decodedRawData", `0x${frame.toString(16).toUpperCase()}`);
+}
+
 /** The key being held with the pointer on the bench. */
 let padHeld: { id: string; r: number; c: number } | null = null;
 
@@ -482,6 +551,7 @@ function resolve() {
   maxes.configure(solved.buses);
   keypads.configure(solved.buses);
   steppers.configure(solved.buses);
+  irConfigure(solved.buses);
   busDirty = false;
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
@@ -3089,6 +3159,20 @@ function modControls(p: Placed, box: HTMLElement) {
     for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, up);
     box.append(h("div", { class: "lab-row" }, b));
   };
+  if (def.chip === "irrecv") {
+    // The kit's remote: hold a key to send it (and its repeats) while the code runs.
+    const remote = h("div", { class: "lab-remote" });
+    IR_KEYS.forEach((row, r) => row.forEach(([label, command]) => {
+      const b = h("button", { class: `lab-rkey${r < 1 ? " top" : r < 4 ? " mid" : ""}`, text: label });
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("on"); irPress(p.id, label, command, true); });
+      for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, () => { if (!b.classList.contains("on")) return; b.classList.remove("on"); irPress(p.id, label, command, false); });
+      remote.append(b);
+    }));
+    const info = h("div", { class: "lab-stats", id: `ir-${p.id}` });
+    box.append(remote, info);
+    irPanel(p.id);
+    return;
+  }
   if (def.chip === "stepper") {
     // Where the shaft is, how fast it turns, and why it might only shake.
     const s = steppers.state.get(p.id);
@@ -4558,7 +4642,10 @@ async function start() {
   };
   bench.onFrame = () => {
     placeNotes();
-    if (running) steppers.settle();
+    if (running) {
+      steppers.settle();
+      irFrame();
+    }
   };
 
   bench.canvas.addEventListener("pointerdown", onPointerDown, true);
@@ -4633,8 +4720,10 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     maxState: () => [...maxes.state].map(([id, s]) => ({ id, ...s })),
     tmState: () => [...tms.state].map(([id, s]) => ({ id, ...s })),
     stepState: () => [...steppers.state].map(([id, s]) => ({ id, ...s })),
+    irPress: (id: string, label: string, command: number, down: boolean) => irPress(id, label, command, down),
     shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
     pin: (n: number) => chip.isHigh(n),
+    time: () => chip.time,
     press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
     mode: (pin: number) => chip.mode(pin),
