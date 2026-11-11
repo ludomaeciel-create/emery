@@ -537,7 +537,17 @@ body.focus .lab-rail { display: none !important; }
   /* Things floating over the bench: smaller, and out of each other's way. */
   .lab-mission:not(.folded) { top: 8px; left: 8px; width: calc(100% - 16px); padding: 10px 12px; max-height: 40%; overflow: auto; box-sizing: border-box; }
   .lab-mission-text { font-size: 14px; }
-  .lab-compass, .lab-compass:not(.folded) { right: 8px; bottom: 8px; transform: scale(0.72); transform-origin: bottom right; }
+  /* Compass: finger-sized buttons (about 44 px), not a shrunk copy of the PC one. */
+  .lab-compass, .lab-compass:not(.folded) { right: 8px; bottom: 8px; transform: none; }
+  .lab-compass:not(.folded) { width: 232px; padding: 12px; gap: 10px; box-sizing: border-box; }
+  .lab-compass .lab-dial, .lab-compass .lab-ring { width: 208px; height: 208px; }
+  .lab-compass .lab-dir { width: 46px; height: 46px; font-size: 16px; }
+  .lab-compass .lab-dir.n { left: 81px; top: 0; } .lab-compass .lab-dir.s { left: 81px; bottom: 0; }
+  .lab-compass .lab-dir.w { left: 0; top: 81px; } .lab-compass .lab-dir.e { right: 0; top: 81px; }
+  .lab-compass .lab-dir.top { left: 70px; top: 70px; width: 68px; height: 68px; font-size: 12px; }
+  .lab-compass .lab-chip { min-height: 42px; font-size: 14px; }
+  .lab-compass-head button { min-width: 36px; min-height: 36px; }
+  .lab-compass-mini { width: 48px; height: 48px; }
   .lab-help { display: none; }
   .lab-browser { top: auto; bottom: 8px; right: 8px; left: 8px; width: auto; max-height: 45%; }
   .lab-radar { top: auto; bottom: 8px; right: 8px; width: calc(100% - 16px); max-height: 50%; }

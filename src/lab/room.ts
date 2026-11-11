@@ -183,7 +183,7 @@ export class TestRoom {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.append(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(42, 1, 10, 200000);
     this.camera.position.set(-1250, 1050, 1350);

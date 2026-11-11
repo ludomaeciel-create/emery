@@ -69,7 +69,7 @@ export class Bench {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIGHT ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     host.prepend(this.renderer.domElement);
 
@@ -121,8 +121,10 @@ export class Bench {
       requestAnimationFrame(loop);
       if (this.paused) return;
       if (LIGHT) {
+        // The camera keeps gliding after the finger lifts: while it still moves, draw every frame.
+        if (!this.tween && this.controls.update()) this.awakeUntil = Math.max(this.awakeUntil, now + 300);
         const moving = now < this.awakeUntil || this.tween || this.drops.size || this.smokeBusy();
-        const gap = moving ? 0 : this.busy ? 33 : 250;
+        const gap = moving ? 0 : this.busy ? 33 : 100;
         if (now - last < gap) return;
       }
       last = now;
@@ -779,7 +781,8 @@ export class Bench {
       const k = (now - this.pulseT0) / 1600;
       (this.highlight.material as THREE.LineBasicMaterial).color.setHSL(0.97, 1, k < 1 ? 0.6 + 0.25 * Math.sin(k * 12) : 0.71);
     }
-    this.controls.update();
+    // On phones the loop has already moved the camera this frame (moving it twice would halve the glide).
+    if (!LIGHT || this.tween) this.controls.update();
     this.renderer.render(this.scene, this.camera);
     this.onFrame();
   }

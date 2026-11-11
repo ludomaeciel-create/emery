@@ -2671,7 +2671,7 @@ function renderCompass() {
     return;
   }
   const v = bench?.view ?? null;
-  const dir = (view: View, text: string, cls: string) => h("button", { class: `lab-dir ${cls}${v === view ? " on" : ""}`, text, title: lt(`lab.view.${view}` as LabKey), onclick: () => bench.setView(view) });
+  const dir = (view: View, text: string, cls: string) => h("button", { class: `lab-dir ${cls}${v === view ? " on" : ""}`, text, title: lt(`lab.view.${view}` as LabKey), onclick: () => lookFrom(() => bench.setView(view)) });
   const ring = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   ring.setAttribute("viewBox", "0 0 172 172");
   ring.setAttribute("class", "lab-ring");
@@ -2681,15 +2681,24 @@ function renderCompass() {
     h("div", { class: "lab-compass-head" }, h("span", { text: lt("lab.look") }), h("b", { text: v ? lt(`lab.view.${v}` as LabKey) : lt("lab.view.free") }),
       h("button", { class: "lab-fold small", text: "–", title: lt("lab.fold"), onclick: () => { ui.compassFolded = true; renderCompass(); } })),
     h("div", { class: "lab-dial" }, ring, dir("n", L("n"), "n"), dir("s", L("s"), "s"), dir("w", L("w"), "w"), dir("e", L("e"), "e"),
-      h("button", { class: `lab-dir top${v === "top" ? " on" : ""}`, text: lt("lab.view.top"), onclick: () => bench.setView("top") })),
+      h("button", { class: `lab-dir top${v === "top" ? " on" : ""}`, text: lt("lab.view.top"), onclick: () => lookFrom(() => bench.setView("top")) })),
     h("div", { class: "lab-row" },
-      h("button", { class: `lab-chip${v === "home" ? " on" : ""}`, text: lt("lab.view.home"), onclick: () => bench.setView("home") }),
-      h("button", { class: `lab-chip${v === "eye" ? " on" : ""}`, text: lt("lab.view.eye"), onclick: () => bench.setView("eye") })),
+      h("button", { class: `lab-chip${v === "home" ? " on" : ""}`, text: lt("lab.view.home"), onclick: () => lookFrom(() => bench.setView("home")) }),
+      h("button", { class: `lab-chip${v === "eye" ? " on" : ""}`, text: lt("lab.view.eye"), onclick: () => lookFrom(() => bench.setView("eye")) })),
     h("div", { class: "lab-row" },
       h("button", { class: "lab-chip", text: "−", onclick: () => bench.zoom(1.25) }),
-      h("button", { class: "lab-chip wide", text: lt("lab.fit"), onclick: () => bench.fit() }),
+      h("button", { class: "lab-chip wide", text: lt("lab.fit"), onclick: () => lookFrom(() => bench.fit()) }),
       h("button", { class: "lab-chip", text: "+", onclick: () => bench.zoom(0.8) })),
   );
+}
+
+/** Move the camera; on a phone, fold the compass so the bench is visible. */
+function lookFrom(go: () => void) {
+  go();
+  if (PHONE.matches) {
+    ui.compassFolded = true;
+    renderCompass();
+  }
 }
 
 // ─── Mission card (ready projects) ─────────────────────────────────────────────
