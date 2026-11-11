@@ -2009,6 +2009,65 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
       });
       break;
     }
+    case "stepper": {
+      // The ULN2003 board: the chip, four red lights A–D, the white motor plug;
+      // the 28BYJ-48 beside it with a pointer on its shaft, so every step shows.
+      box(g, 19.5, 4, 6.5, black, -3, top + 2, 13, 0.3);
+      silk(g, "ULN2003", 16, top + 4.05, 13, "#E8E8E8");
+      const lamps = [0, 1, 2, 3].map((i) => domeLed(g, "#FF3B30", -12 + i * 4.2, top, 22, 1.2));
+      const marks = canvasTex(128, 32, (c) => {
+        c.clearRect(0, 0, 128, 32);
+        c.fillStyle = "#EAF2FF";
+        c.font = `bold 22px ${FONT}`;
+        c.textAlign = "center";
+        "ABCD".split("").forEach((ch, i) => c.fillText(ch, 18 + i * 31, 26));
+      });
+      const ml = new THREE.Mesh(new THREE.PlaneGeometry(17, 4.2), new THREE.MeshBasicMaterial({ map: marks, transparent: true }));
+      ml.rotation.x = -Math.PI / 2;
+      ml.position.set(-6, top + 0.03, 26.5);
+      ml.raycast = () => {};
+      g.add(ml);
+      box(g, 12, 6, 6, std("#F2F2EE"), 11, top + 3, 25, 0.4); // the motor's plug
+      // The cable to the motor (blue, pink, yellow, orange, red).
+      const mx = def.w / 2 + 24, mz = 14;
+      ["#2F6FE0", "#F06FA8", "#F2C230", "#F08A2A", "#E0323A"].forEach((col, i) => {
+        const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(9 + i * 1, top + 4, 28), new THREE.Vector3(14 + i, top + 6, 36), new THREE.Vector3(mx - 6, 10, 34 - i), new THREE.Vector3(mx - 3, 12, mz + 13)]);
+        const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.55, 6), std(col, { roughness: 0.5 }));
+        g.add(tube);
+      });
+      // The motor: a silver can standing on its back, two mounting ears, the blue cap.
+      const can = std("#C9CDD2", { metalness: 0.8, roughness: 0.35 });
+      cyl(g, 14, 19, can, mx, 9.5, mz, 40);
+      box(g, 42, 1, 7, can, mx, 18.6, mz, 0.5);
+      for (const ex of [-17.5, 17.5]) cyl(g, 1.8, 1.2, std("#3A3D42"), mx + ex, 18.8, mz, 12);
+      box(g, 15, 15, 6, std("#2F6FE0", { roughness: 0.5 }), mx, 7.5, mz + 14, 1);
+      // The shaft (8 mm off centre, like the real one) and its pointer.
+      const sx = mx, sz = mz - 8;
+      cyl(g, 4.5, 2, std("#C9A45E", { metalness: 0.8 }), sx, 20, sz, 24);
+      cyl(g, 1.5, 6, std("#C9A45E", { metalness: 0.9, roughness: 0.25 }), sx, 23, sz, 16);
+      const arm = new THREE.Group();
+      arm.position.set(sx, 25.5, sz);
+      const hand = new THREE.Mesh(new RoundedBoxGeometry(3.2, 1.4, 24, 2, 0.6), std("#FFFFFF", { roughness: 0.4 }));
+      hand.position.z = -8;
+      arm.add(hand);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5, 16), std("#FF4F79", { roughness: 0.4 }));
+      tip.rotation.x = -Math.PI / 2;
+      tip.position.z = -21.5;
+      arm.add(tip);
+      g.add(arm);
+      let shake = 0;
+      set = (_a, levels) => {
+        statusMat.emissiveIntensity = 2.2;
+        lamps.forEach((l, i) => l(levels[i] ? 1 : 0));
+        arm.rotation.y = -((levels[4] ?? 0) * Math.PI) / 180;
+        shake = levels[5] ?? 0;
+      };
+      tick = (tm) => {
+        // Wrong coil order or too fast: the motor buzzes in place.
+        arm.position.x = sx + (shake ? Math.sin(tm * 0.9) * 0.35 : 0);
+      };
+      break;
+    }
     case "vmotor": {
       const disc = cyl(g, 5, 2.6, metal, 0, top + 1.3, zt, 28);
       let on = false;

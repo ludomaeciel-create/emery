@@ -365,3 +365,158 @@ export class Keypads {
     });
   }
 }
+
+// ─── Stepper motor 28BYJ-48 on a ULN2003 board ──────────────────────────────
+//
+// IN1–IN4 switch the motor's four coils (A, B, C, D, a quarter turn of the
+// magnetic field apart). The rotor follows the field: two coils on point
+// between them, one coil points straight at it. Each quarter turn of the field
+// is one full step; the gearbox makes 2048 full steps one turn of the shaft.
+// Like the real motor: coils switched in the wrong order (the field jumping
+// half a turn) only make it shake, and steps faster than it can follow
+// (more than about 18 turns a minute) are lost.
+
+export interface StepperState {
+  /** Shaft angle in degrees (keeps counting past 360). */
+  angle: number;
+  /** Full steps moved so far (+ forward, − back). */
+  steps: number;
+  /** Which coils are on: A, B, C, D. */
+  coils: boolean[];
+  /** Turns per minute over the last moves (0 standing). */
+  rpm: number;
+  /** The last change could not turn it (wrong order or too fast). */
+  stuck: "" | "order" | "fast";
+}
+
+const FULL_STEPS_PER_TURN = 2048;
+/** Shortest time between full steps the motor still follows (s). */
+const FASTEST_STEP = 60 / FULL_STEPS_PER_TURN / 18;
+/**
+ * A coil pattern must last this long to move the rotor (s). digitalWrite
+ * changes the pins one by one, so between two steps there are in-between
+ * patterns for a few microseconds; the rotor is far too heavy to feel them.
+ */
+const GLITCH = 50e-6;
+
+interface Motor {
+  id: string;
+  pins: (number | null)[];
+  /** The field the rotor last followed (degrees), null before the first. */
+  field: number | null;
+  /** The latest pattern, not yet followed (it may be an in-between one). */
+  pending: { field: number | null; t: number } | null;
+  /** When the rotor last moved a step (s). */
+  last: number;
+  recent: [number, number][];
+}
+
+export class Steppers {
+  readonly state = new Map<string, StepperState>();
+  onMove: (id: string, s: StepperState) => void = () => {};
+  private motors: Motor[] = [];
+  private byPin = new Map<number, Motor[]>();
+  private sig = "";
+  constructor(private level: Level, private now: () => number) {}
+
+  configure(buses: Bus[]) {
+    const list = buses.filter((b) => b.chip === "stepper");
+    const sig = JSON.stringify(list);
+    if (sig === this.sig) return;
+    this.sig = sig;
+    this.byPin.clear();
+    for (const id of [...this.state.keys()]) if (!list.some((b) => b.id === id)) this.state.delete(id);
+    this.motors = list.map((b) => ({ id: b.id, pins: ["IN1", "IN2", "IN3", "IN4"].map((k) => (typeof b.pins[k] === "number" ? (b.pins[k] as number) : null)), field: null, pending: null, last: -1, recent: [] }));
+    for (const m of this.motors) {
+      if (!this.state.has(m.id)) this.state.set(m.id, { angle: 0, steps: 0, coils: [false, false, false, false], rpm: 0, stuck: "" });
+      for (const pin of m.pins) if (pin !== null) this.byPin.set(pin, [...(this.byPin.get(pin) ?? []), m]);
+      this.read(m);
+    }
+  }
+
+  reset() {
+    for (const m of this.motors) (m.field = null), (m.pending = null), (m.last = -1), (m.recent = []);
+    for (const [id, s] of this.state) {
+      s.coils = [false, false, false, false];
+      s.rpm = 0;
+      s.stuck = "";
+      this.onMove(id, s);
+    }
+  }
+
+  edge(pin: number) {
+    const list = this.byPin.get(pin);
+    if (list) for (const m of list) this.read(m);
+  }
+
+  /** Called each frame: a pattern that has stayed is followed; speed falls to 0 when it stops. */
+  settle() {
+    const t = this.now();
+    for (const m of this.motors) {
+      const s = this.state.get(m.id)!;
+      if (m.pending && t - m.pending.t >= GLITCH) this.follow(m, m.pending.field, m.pending.t);
+      if (s.rpm && t - m.last > 0.25) {
+        s.rpm = 0;
+        if (s.stuck === "fast") s.stuck = "";
+        this.onMove(m.id, s);
+      }
+    }
+  }
+
+  private read(m: Motor) {
+    const s = this.state.get(m.id)!;
+    const coils = m.pins.map((p) => p !== null && this.level(p));
+    if (coils.every((c, i) => c === s.coils[i])) return;
+    s.coils = coils;
+    // The field's direction: the sum of the coils that are on (A at 0°, B 90°, C 180°, D 270°).
+    let x = 0, y = 0;
+    coils.forEach((on, i) => {
+      if (on) (x += Math.cos((i * Math.PI) / 2)), (y += Math.sin((i * Math.PI) / 2));
+    });
+    const field = Math.hypot(x, y) < 0.5 ? null : (Math.atan2(y, x) * 180) / Math.PI;
+    const t = this.now();
+    // The pattern before this one lasted long enough: the rotor followed it.
+    if (m.pending && t - m.pending.t >= GLITCH) this.follow(m, m.pending.field, m.pending.t);
+    m.pending = { field, t };
+    this.onMove(m.id, s);
+  }
+
+  /** The rotor turns toward a field that held, if it can. */
+  private follow(m: Motor, field: number | null, t: number) {
+    m.pending = null;
+    if (field === null) return; // no coil, or two opposite ones: no pull, it stays
+    const s = this.state.get(m.id)!;
+    if (m.field === null) {
+      m.field = field;
+      return;
+    }
+    let d = field - m.field;
+    d = ((((d + 180) % 360) + 360) % 360) - 180;
+    if (Math.abs(d) < 0.5) return;
+    if (Math.abs(Math.abs(d) - 180) < 1) {
+      // Half a turn: it can't tell which way to go, so it shakes in place.
+      s.stuck = "order";
+      m.field = field;
+      this.onMove(m.id, s);
+      return;
+    }
+    if (m.last >= 0 && t - m.last < (FASTEST_STEP * Math.abs(d)) / 90) {
+      // Too soon after the last step: the rotor can't keep up and this step is lost.
+      s.stuck = "fast";
+      m.last = t;
+      this.onMove(m.id, s);
+      return;
+    }
+    s.stuck = "";
+    const full = d / 90;
+    s.steps += full;
+    s.angle += (full * 360) / FULL_STEPS_PER_TURN;
+    m.recent.push([t, full]);
+    while (m.recent.length && t - m.recent[0][0] > 0.5) m.recent.shift();
+    const span = t - m.recent[0][0];
+    if (m.recent.length > 2 && span > 0) s.rpm = (m.recent.slice(1).reduce((a, r) => a + r[1], 0) / FULL_STEPS_PER_TURN / span) * 60;
+    m.field = field;
+    m.last = t;
+    this.onMove(m.id, s);
+  }
+}

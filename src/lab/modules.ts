@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad";
+  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,7 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad";
+  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper";
   /** How many chips in one part (a "4 in 1" LED matrix has 4). */
   chips?: number;
   /** Where the header row sits along the board (mm from its centre). */
@@ -134,6 +134,16 @@ export const MODULES: ModuleDef[] = [
       "16 keys in 4 rows and 4 columns, on 8 wires (R1–R4, then C1–C4). #include <Keypad.h>, a char keys[4][4] map, byte rowPins[4] and colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); then char k = pad.getKey(); if (k) Serial.println(k); Click a key on the bench to press it while the code runs.",
       "16 touches en 4 lignes et 4 colonnes, sur 8 fils (R1–R4 puis C1–C4). #include <Keypad.h>, une table char keys[4][4], byte rowPins[4] et colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); puis char k = pad.getKey(); if (k) Serial.println(k); Clique une touche sur l'établi pour l'appuyer pendant que le code tourne.",
       "Vitufe 16 katika safu 4 na nguzo 4, kwenye waya 8 (R1–R4, kisha C1–C4). #include <Keypad.h>, jedwali char keys[4][4], byte rowPins[4] na colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); kisha char k = pad.getKey(); if (k) Serial.println(k); Bofya kitufe kwenye meza kukibonyeza msimbo ukiendeshwa.",
+    ],
+  },
+  {
+    kind: "stepper", look: "stepper", chip: "stepper", wired: true, bus: ["IN1", "IN2", "IN3", "IN4"], pcb: "#1E7A3C", w: 35, d: 32, pins: ["IN1", "IN2", "IN3", "IN4", "GND", "VCC"], powered: true, price: 2.5,
+    search: "28BYJ-48 stepper motor with ULN2003 driver board", tags: "stepper moteur pas à pas mota hatua 28byj-48 uln2003 stepper.h clock horloge door porte robot arm bras",
+    name: ["Stepper motor + ULN2003", "Moteur pas à pas + ULN2003", "Mota ya hatua + ULN2003"],
+    about: [
+      "A motor that turns in tiny exact steps: 2048 steps make one full turn. The ULN2003 board switches its 4 coils (its lights A–D show which). #include <Stepper.h>; Stepper motor(2048, 8, 10, 9, 11); (IN1, IN3, IN2, IN4: in plain order it only shakes); motor.setSpeed(10); motor.step(512); is a quarter turn. Top speed about 15 turns a minute. Pins: IN1–IN4, GND (−), VCC (+ 5 V).",
+      "Un moteur qui tourne par tout petits pas exacts : 2048 pas font un tour. La carte ULN2003 commande ses 4 bobines (ses lumières A–D montrent lesquelles). #include <Stepper.h> ; Stepper motor(2048, 8, 10, 9, 11); (IN1, IN3, IN2, IN4 : dans l'ordre simple il ne fait que vibrer) ; motor.setSpeed(10); motor.step(512); fait un quart de tour. Vitesse max environ 15 tours par minute. Broches : IN1–IN4, GND (−), VCC (+ 5 V).",
+      "Mota inayozunguka kwa hatua ndogo kamili: hatua 2048 ni mzunguko mmoja. Bodi ya ULN2003 huwasha koili zake 4 (taa zake A–D zinaonyesha zipi). #include <Stepper.h>; Stepper motor(2048, 8, 10, 9, 11); (IN1, IN3, IN2, IN4: kwa mpangilio wa kawaida inatetemeka tu); motor.setSpeed(10); motor.step(512); ni robo mzunguko. Kasi ya juu karibu mizunguko 15 kwa dakika. Pini: IN1–IN4, GND (−), VCC (+ 5 V).",
     ],
   },
   {

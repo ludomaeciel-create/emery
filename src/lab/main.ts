@@ -23,7 +23,7 @@ import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z, MODULES, keypadKey, moduleDef, moduleStart } from "./modules";
-import { Keypads, Max7219s, ShiftRegisters, Tm1637s } from "./devices";
+import { Keypads, Max7219s, ShiftRegisters, Steppers, Tm1637s } from "./devices";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -236,6 +236,16 @@ function padPress(id: string, r: number, c: number, isDown: boolean) {
   keypads.press(id, r, c, isDown);
   bench.setMod(id, true, padLevels(id));
 }
+const steppers = new Steppers((pin) => chip.isHigh(pin), () => chip.time);
+/** A stepper's coils A–D, its shaft angle, and whether it is stuck (shaking). */
+const stepLevels = (id: string) => {
+  const s = steppers.state.get(id);
+  return s ? [...s.coils.map((c) => (c ? 1 : 0)), s.angle, s.stuck ? 1 : 0] : [0, 0, 0, 0, 0, 0];
+};
+steppers.onMove = (id) => {
+  bench.setMod(id, true, stepLevels(id));
+  stepperPanel(id);
+};
 /** The key being held with the pointer on the bench. */
 let padHeld: { id: string; r: number; c: number } | null = null;
 
@@ -471,6 +481,7 @@ function resolve() {
   tms.configure(solved.buses);
   maxes.configure(solved.buses);
   keypads.configure(solved.buses);
+  steppers.configure(solved.buses);
   busDirty = false;
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
@@ -485,6 +496,7 @@ function resolve() {
       : p.kind === "tm1637" ? tmLevels(p.id)
       : moduleDef(p.kind)?.chip === "max7219" ? maxLevels(p.id)
       : p.kind === "keypad" ? padLevels(p.id)
+      : p.kind === "stepper" ? stepLevels(p.id)
       : p.kind === "seg7" ? ["A", "G", "D", "F", "B", "E", "C", "DP"].map((seg) => solved!.leds.get(`${p.id}:${seg}`)?.level ?? 0)
       : m?.levels ?? [];
     bench.setMod(p.id, m?.active ?? false, levels);
@@ -769,6 +781,7 @@ function setRunning(on: boolean) {
     chip.reset();
     shifts.reset();
     tms.reset();
+    steppers.reset();
     maxes.reset();
     ui.history = [];
     ui.serial = [];
@@ -3020,6 +3033,26 @@ function renderRight() {
   ));
 }
 
+/** A stepper's live numbers in "This part". */
+function fillStepper(el: HTMLElement, s: ReturnType<typeof steppers.state.get>) {
+  clear(el);
+  const stat = (k: string, v: string) => el.append(h("div", {}, h("span", { text: k }), h("b", { text: v })));
+  const turns = (s?.angle ?? 0) / 360;
+  stat(lt("lab.step.angle"), `${(((s?.angle ?? 0) % 360) + 360) % 360 < 0.05 ? 0 : ((((s?.angle ?? 0) % 360) + 360) % 360).toFixed(1)}°`);
+  stat(lt("lab.step.turns"), turns.toFixed(2));
+  stat(lt("lab.step.steps"), String(Math.round(s?.steps ?? 0)));
+  // Which way: ↻ forward (positive steps), ↺ back.
+  stat(lt("lab.step.rpm"), `${Math.abs(s?.rpm ?? 0).toFixed(1)}${(s?.rpm ?? 0) > 0.05 ? " ↻" : (s?.rpm ?? 0) < -0.05 ? " ↺" : ""}`);
+  stat(lt("lab.step.coils"), s ? "ABCD".split("").filter((_, i) => s.coils[i]).join(" ") || "—" : "—");
+  if (s?.stuck) el.append(h("div", { class: "lab-muted small", text: lt(s.stuck === "order" ? "lab.step.order" : "lab.step.fast") }));
+}
+
+/** Refresh the stepper numbers if its panel is open (cheap: no full redraw). */
+function stepperPanel(id: string) {
+  const el = document.getElementById(`stepper-${id}`);
+  if (el) fillStepper(el, steppers.state.get(id));
+}
+
 /** The controls of a kit module in "This part": what the sensor feels, or what the output does. */
 function modControls(p: Placed, box: HTMLElement) {
   const def = moduleDef(p.kind);
@@ -3056,6 +3089,14 @@ function modControls(p: Placed, box: HTMLElement) {
     for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, up);
     box.append(h("div", { class: "lab-row" }, b));
   };
+  if (def.chip === "stepper") {
+    // Where the shaft is, how fast it turns, and why it might only shake.
+    const s = steppers.state.get(p.id);
+    const live = h("div", { class: "lab-stats", id: `stepper-${p.id}` });
+    box.append(live);
+    fillStepper(live, s);
+    return;
+  }
   if (def.chip === "keypad") {
     // The 16 keys as buttons: hold one to press it (on a phone too).
     const grid = h("div", { class: "lab-keypad" });
@@ -4475,6 +4516,7 @@ async function start() {
     tms.edge(pin, high);
     maxes.edge(pin, high);
     keypads.edge(pin);
+    steppers.edge(pin);
   };
   chip.onSerial = (line) => {
     radarFeed(line);
@@ -4514,7 +4556,10 @@ async function start() {
     updateScreens();
     updateServos();
   };
-  bench.onFrame = placeNotes;
+  bench.onFrame = () => {
+    placeNotes();
+    if (running) steppers.settle();
+  };
 
   bench.canvas.addEventListener("pointerdown", onPointerDown, true);
   // Right-click a wire or a resistor: pull it out (Undo puts it back).
@@ -4587,6 +4632,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     keyScreen: (id: string, r: number, c: number) => { const p = partOf(id)!; const w = turn(new THREE.Vector3(KEYPAD_X[c], 0, KEYPAD_Z[r]), p.rot); return bench.screen(new THREE.Vector3(p.x + w.x, (p.y ?? 0) + 2.4, p.z + w.z)); },
     maxState: () => [...maxes.state].map(([id, s]) => ({ id, ...s })),
     tmState: () => [...tms.state].map(([id, s]) => ({ id, ...s })),
+    stepState: () => [...steppers.state].map(([id, s]) => ({ id, ...s })),
     shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
     pin: (n: number) => chip.isHigh(n),
     press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },

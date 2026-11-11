@@ -45,6 +45,8 @@ const CORE: &[(&str, &str)] = &[
     ("ledcontrol.cpp", include_str!("../../lab-core/ledcontrol.cpp")),
     ("Keypad.h", include_str!("../../lab-core/Keypad.h")),
     ("keypad.cpp", include_str!("../../lab-core/keypad.cpp")),
+    ("Stepper.h", include_str!("../../lab-core/Stepper.h")),
+    ("stepper.cpp", include_str!("../../lab-core/stepper.cpp")),
 ];
 
 fn exe(name: &str) -> String {

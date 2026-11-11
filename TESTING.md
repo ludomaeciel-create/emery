@@ -392,6 +392,8 @@ Each one checked in the lab with compiled code; try them yourself:
 - [ ] **LED matrix 8×8 MAX7219** and **32×8 (4 in 1)** (Screens): `#include <LedControl.h>`; it starts asleep: `lc.shutdown(0, false)`. setLed / setRow / setColumn / setIntensity. The 4 in 1 sits on the mat and takes wires on its pins.
 - [ ] **Keypad 4×4** (Inputs): on the mat, 8 wires (R1–R4, C1–C4). `#include <Keypad.h>`; `pad.getKey()`. While the code runs, click a key on the bench (it sinks and glows) or hold one in "This part": the serial monitor prints it.
 
+- [ ] **Stepper motor + ULN2003** (Motors): on the mat; IN1–IN4 to 8–11, GND and VCC to the Uno. `#include <Stepper.h>`, `Stepper motor(2048, 8, 10, 9, 11); motor.setSpeed(10); motor.step(512);` turns the pointer a quarter turn in 1.5 s; lights A–D show the coils. With `(2048, 8, 9, 10, 11)` it only shakes, and above about 18 turns a minute it stalls: "This part" says why.
+
 ## 23. Arduino language in the lab (new)
 
 The lab's compiler now knows what beginner programs use every day. Each line below compiles and prints what a real Uno prints:
