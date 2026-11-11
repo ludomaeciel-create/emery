@@ -3,7 +3,7 @@
 // from above, and a check of what the student built themselves — by what is
 // connected to what, so any equivalent hole in the same breadboard strip counts.
 
-import { breadboardHoles, insertion, pinWorld, pluggable, SIZE, type Circuit, type Linked, type Placed, type PinRef } from "./model";
+import { breadboardHoles, insertion, pinWorld, pluggable, sizeOf, type Circuit, type Linked, type Placed, type PinRef } from "./model";
 import { nodeKey } from "./netlist";
 
 export type Say = (key: string, vars?: Record<string, string | number>) => string;
@@ -92,7 +92,7 @@ export function stepPicture(c: Circuit, fresh: Set<string>, name: (id: string) =
   const grow = (x: number, z: number) => ((x0 = Math.min(x0, x)), (x1 = Math.max(x1, x)), (z0 = Math.min(z0, z)), (z1 = Math.max(z1, z)));
   // Zoom on what matters: the breadboard and everything new in this step (Uno pins included).
   const rect = (p: Placed) => {
-    const [w, d] = SIZE[p.type] ?? [10, 10];
+    const [w, d] = sizeOf(p);
     grow(p.x - w / 2, p.z - d / 2);
     grow(p.x + w / 2, p.z + d / 2);
   };
@@ -115,7 +115,7 @@ export function stepPicture(c: Circuit, fresh: Set<string>, name: (id: string) =
   const out: string[] = [];
   const holes = breadboardHoles();
   for (const p of c.parts) {
-    const [w, d] = SIZE[p.type] ?? [10, 10];
+    const [w, d] = sizeOf(p);
     const o = fade(p.id);
     if (p.type === "breadboard") {
       out.push(`<rect x="${X(p.x - w / 2)}" y="${Z(p.z - d / 2)}" width="${w}" height="${d}" rx="2" fill="#EEF0F2" stroke="#C9CDD2" stroke-width="0.4"/>`);

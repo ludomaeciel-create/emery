@@ -22,6 +22,7 @@ import { h, clear } from "../views/dom";
 import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
+import { MODULES, moduleDef, moduleStart } from "./modules";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -413,12 +414,33 @@ function ensureProgram() {
 
 function resolve() {
   solved = solve(circuit, running ? chip : null, pressed, world);
+  // A relay's contacts follow its coil: when one clicks over, solve once more
+  // with its contacts moved (and let it be heard).
+  let clicked = false;
+  for (const p of circuit.parts) {
+    if (p.type !== "mod" || p.kind !== "relay") continue;
+    const on = (solved.modules.get(p.id)?.levels[0] ?? 0) > 0.5, key = `${p.id}#on`;
+    if (on !== pressed.has(key)) {
+      if (on) pressed.add(key);
+      else pressed.delete(key);
+      clicked = true;
+    }
+  }
+  if (clicked) {
+    relayClick();
+    solved = solve(circuit, running ? chip : null, pressed, world);
+  }
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
     for (const [ch, v] of solved.analog) chip.setAnalog(ch, v);
   }
   for (const p of circuit.parts) if (p.type === "ldr" || p.type === "pir" || p.type === "mic") bench.setSensor(p.id, solved.activeSensors.has(p.id));
   for (const p of circuit.parts) if (p.type === "led") bench.setLed(p.id, burnt.has(p.id) ? 0 : solved.leds.get(p.id)?.level ?? 0);
+  for (const p of circuit.parts) {
+    if (p.type !== "mod") continue;
+    const m = solved.modules.get(p.id);
+    bench.setMod(p.id, m?.active ?? false, p.kind === "joystick" ? [p.value ?? 0.5, p.value2 ?? 0.5] : m?.levels ?? []);
+  }
   for (const p of circuit.parts) if (p.type === "buzzer" && p.kind !== "piezo") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
   updatePiezos();
   for (const p of circuit.parts) if (p.type === "rgb") bench.setRgb(p.id, ...(["R", "G", "B"].map((ch) => solved!.leds.get(`${p.id}:${ch}`)?.level ?? 0) as [number, number, number]));
@@ -437,6 +459,22 @@ function resolve() {
   renderRight();
   renderStatus();
   renderMeter();
+}
+
+/** The relay's click: a short burst of noise. */
+function relayClick() {
+  try {
+    buzzCtx ??= new AudioContext();
+    const ctx = buzzCtx, len = Math.floor(ctx.sampleRate * 0.012);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3) * 0.5;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start();
+  } catch {
+    /* no sound: fine */
+  }
 }
 
 // One soft tone while any buzzer sounds (a real active buzzer is about 2.3 kHz).
@@ -990,7 +1028,7 @@ function renderShelf(left: HTMLElement) {
     count.textContent = lt("lab.shelf.count", { n: items.length });
     if (!items.length) grid.append(h("p", { class: "lab-muted small lab-shelf-none", text: lt("lab.shelf.none") }));
     for (const it of items) {
-      const active = (mode.kind === "place" && mode.ghost.type === it.type && (it.type !== "led" || mode.ghost.color === it.color)) || (mode.kind === "link" && mode.type === it.type && (it.type !== "resistor" || mode.ohms === it.ohms));
+      const active = (mode.kind === "place" && mode.ghost.type === it.type && (it.type !== "led" || mode.ghost.color === it.color) && mode.ghost.kind === it.kind) || (mode.kind === "link" && mode.type === it.type && (it.type !== "resistor" || mode.ohms === it.ohms));
       const disabled = it.type === "uno" && hasUno;
       const img = h("img", { alt: "", draggable: "false" }) as HTMLImageElement;
       const el = h("button", { class: `lab-card${active ? " on" : ""}`, disabled, title: disabled ? lt("lab.shelf.oneUno") : lt("lab.shelf.place") },
@@ -1038,7 +1076,7 @@ function startFromCard(it: CatalogItem, e: PointerEvent) {
     return;
   }
   const t = it.type as PlacedType;
-  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : t === "sonar" ? 100 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined, kind: it.kind };
+  const ghost: Placed = { id: "", type: t, x: 0, z: 0, rot: 0, color: t === "led" ? (it.color ?? LED_COLORS[0]) : undefined, value: t === "pot" ? 0.5 : t === "tmp" ? 25 : t === "sonar" ? 100 : t === "mod" && moduleDef(it.kind) ? moduleStart(moduleDef(it.kind)!) : undefined, value2: it.kind === "joystick" ? 0.5 : undefined, volts: t === "battery" ? (it.volts ?? 9) : undefined, kind: it.kind };
   setMode({ kind: "place", ghost });
   cardDrag = { x: e.clientX, y: e.clientY };
 }
@@ -1616,7 +1654,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.lights", types: ["led", "rgb"] },
   { key: "lab.cat.screens", types: ["lcd"] },
   { key: "lab.br.inputs", types: ["button", "pot"] },
-  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar", "dht", "bmp"] },
+  { key: "lab.br.sensors", types: ["ldr", "pir", "mic", "tmp", "sonar", "dht", "bmp", "mod"] },
   { key: "lab.cat.motors", types: ["servo", "turret", "motor", "gear", "driver", "esc", "bldc", "f450"] },
   { key: "lab.br.flight", types: ["fc", "rx"] },
   { key: "lab.br.resistors", types: ["resistor", "npn"] },
@@ -2725,7 +2763,7 @@ function renderMission() {
   const key = (k: "s" | "h", n: number) => (r.texts ? (k === "s" ? r.texts.steps : r.texts.hints)[n - 1] ?? "" : lt(`lab.p.${r.id}.${k}${n}` as LabKey));
   const hasButton = circuit.parts.some((p) => p.type === "button");
   // While a sensor project runs, say what to do with it (its last tip), not just "watch".
-  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot", "f450"].includes(p.type)) || r.id === "melody" || r.id === "serial_commands";
+  const hasSensor = circuit.parts.some((p) => ["ldr", "pir", "mic", "tmp", "sonar", "turret", "dht", "bmp", "pot", "f450", "mod"].includes(p.type)) || r.id === "melody" || r.id === "serial_commands";
   // A plan from the Project Builder: its summary while it runs.
   if (r.texts && running && done) {
     m.append(h("div", { class: "lab-mission-head" }, h("span", { class: "lab-kicker", text: lt("lab.mission") }), h("span", { class: "lab-muted", text: r.texts.title })),
@@ -2913,6 +2951,68 @@ function renderRight() {
   ));
 }
 
+/** The controls of a kit module in "This part": what the sensor feels, or what the output does. */
+function modControls(p: Placed, box: HTMLElement) {
+  const def = moduleDef(p.kind);
+  if (!def) return;
+  const m = solved?.modules.get(p.id);
+  const stats = h("div", { class: "lab-stats" });
+  const stat = (k: string, v: string) => stats.append(h("div", {}, h("span", { text: k }), h("b", { text: v })));
+  const pinNote = (pin: string) => {
+    // A header pin is the breadboard hole it sits in.
+    const ins = insertion(circuit, p);
+    const ref = def.terms?.[pin] ? { part: p.id, pin } : ins?.[pin];
+    const v = ref ? solved?.volts(ref) : null;
+    return v === null || v === undefined ? "—" : `${v.toFixed(2)} V`;
+  };
+  const slider = (key: string, get: () => number, put: (q: Placed, n: number) => void, scale = 100, unit = "%", min = 0) => {
+    const shown = (v: number) => Math.round(v * scale);
+    const r = h("input", { type: "range", min: String(Math.round(min)), max: String(scale), value: String(shown(get())), class: "lab-range wide" }) as HTMLInputElement;
+    const out = h("b", { class: "lab-mono", text: `${shown(get())} ${unit}` });
+    r.addEventListener("input", () => {
+      out.textContent = `${r.value} ${unit}`;
+      const q = circuit.parts.find((x) => x.id === p.id);
+      if (q) put(q, Number(r.value) / scale);
+      resolve();
+    });
+    r.addEventListener("change", () => { dirty = true; renderTop(); });
+    box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: key }), r, out));
+  };
+  /** A button that is "on" while held down (a finger on the touch pad, a knock). */
+  const hold = (text: string) => {
+    const b = h("button", { class: `lab-chip wide${pressed.has(p.id) ? " pink" : ""}`, text });
+    const down = (e: Event) => { e.preventDefault(); pressed.add(p.id); b.classList.add("pink"); resolve(); };
+    const up = () => { if (!pressed.delete(p.id)) return; b.classList.remove("pink"); resolve(); };
+    b.addEventListener("pointerdown", down);
+    for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, up);
+    box.append(h("div", { class: "lab-row" }, b));
+  };
+  if (def.joystick) {
+    slider("X", () => p.value ?? 0.5, (q, n) => (q.value = n), 100, "%");
+    slider("Y", () => p.value2 ?? 0.5, (q, n) => (q.value2 = n), 100, "%");
+    hold(lt("lab.mod.press"));
+    stat("VRX", pinNote("VRX"));
+    stat("VRY", pinNote("VRY"));
+    stat("SW", pressed.has(p.id) ? "GND" : lt("lab.mod.open"));
+  } else if (def.sense) {
+    const label = lt(`lab.mod.${def.kind}.label` as LabKey);
+    if (def.sense.ctl === "slider") slider(label, () => p.value ?? def.sense!.start ?? 0, (q, n) => (q.value = n), def.sense.scale ?? 100, def.sense.unit ?? "%", def.sense.min ?? 0);
+    else if (def.sense.ctl === "hold") hold(label);
+    else {
+      const on = (p.value ?? 0) >= 0.5;
+      box.append(h("div", { class: "lab-row" }, h("button", { class: `lab-chip wide${on ? " pink" : ""}`, text: `${on ? "✓ " : ""}${label}`, onclick: () => change((cc) => { const q = cc.parts.find((x) => x.id === p.id); if (q) q.value = on ? 0 : 1; }) })));
+    }
+    if (def.sense.digital) stat(def.sense.digital.pin, pinNote(def.sense.digital.pin));
+    if (def.sense.analog) stat(def.sense.analog.pin, pinNote(def.sense.analog.pin));
+    if (def.variable) stat("Ω", (() => { const o = def.variable!.ohms(p.value ?? 0); return o >= 1e6 ? "> 1 MΩ" : ohms(Math.round(o)); })());
+  } else if (def.out) {
+    def.out.inputs.forEach((pin, i) => stat(pin, `${pinNote(pin)} · ${(m?.levels[i] ?? 0) > 0.5 ? lt("lab.on") : lt("lab.off")}`));
+    if (def.kind === "relay") stat("COM", (m?.levels[0] ?? 0) > 0.5 ? "→ NO" : "→ NC");
+  }
+  if (def.hint) box.append(h("span", { class: "lab-muted small", text: lt(`lab.mod.${def.kind}.hint` as LabKey) }));
+  if (stats.childElementCount) box.append(stats);
+}
+
 function partBox(): HTMLElement {
   if (!selected) return h("div", { class: "lab-box" }, h("span", { class: "lab-muted", text: lt("lab.this.none") }));
   const p = partOf(selected);
@@ -3048,6 +3148,7 @@ function partBox(): HTMLElement {
       knob.addEventListener("change", () => { dirty = true; renderTop(); });
       box.append(h("label", { class: "lab-knob" }, h("span", { class: "lab-muted small", text: lt("lab.knob") }), knob, out));
     }
+    if (p.type === "mod") modControls(p, box);
     if (p.type === "led") box.append(h("span", { class: "lab-muted small", text: lt("lab.color") }), swatches(LED_COLORS, p.color, (c) => change((cc) => { const q = cc.parts.find((x) => x.id === p.id); if (q) q.color = c; })));
     const row = h("div", { class: "lab-row" });
     if (!running) row.append(h("button", { class: "lab-chip", text: `↻ ${lt("lab.tool.turn")}`, onclick: turnSelected }));
@@ -4092,7 +4193,10 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   turret: { search: "SG90 servo HC-SR04 ultrasonic sensor mount bracket", each: 4.5, note: "lab.real.note.turret" },
   lcd: { search: "1602 LCD 16x2 I2C module blue", each: 4, note: "lab.real.note.lcd" },
   tmp: { search: "TMP36 temperature sensor", each: 1.5, note: "lab.real.note.tmp" },
+  battery3: { search: "2 x AA battery holder 3V", each: 1, note: "lab.real.note.battery" },
+  "battery3.7": { search: "18650 Li-ion battery with holder", each: 3, note: "lab.real.note.battery" },
 };
+for (const m of MODULES) SHOP[m.kind] ??= { search: m.search, each: m.price };
 
 function openLink(url: string) {
   if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) void Bridge.openUrl(url);
@@ -4384,7 +4488,10 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     current: (id: string) => solved?.currentOf(id),
     volts: (part: string, pin: string) => solved?.volts({ part, pin }),
     view: (v: View) => bench.setView(v),
+    zoom: (f: number) => bench.zoom(f),
+    focus: (id: string) => bench.focus(id),
     pressed: () => [...pressed],
+    press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
     mode: (pin: number) => chip.mode(pin),
     meter: () => ({ ...ui.meter, nextProbe }),

@@ -11,10 +11,11 @@
 
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
+import { moduleDef, moduleLegs } from "./modules";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx";
+export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx" | "mod";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp" | "mod";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
   return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "driver" && t !== "gear" && t !== "esc" && t !== "bldc" && t !== "f450" && t !== "fc" && t !== "rx";
@@ -104,8 +105,10 @@ export interface Placed {
   humid?: number;
   /** Height above the mat, mm, for a part that sits on top of another (a flight controller on a frame). */
   y?: number;
-  /** Which variant of the part (same pins, different behaviour): "piezo" (a passive buzzer), "dht11". */
+  /** Which variant of the part (same pins, different behaviour): "piezo" (a passive buzzer), "dht11"; for a kit module ("mod"), which one (see modules.ts). */
   kind?: string;
+  /** A joystick's Y position, 0 to 1 (X is `value`). */
+  value2?: number;
 }
 
 export interface PinRef {
@@ -163,7 +166,7 @@ export function breadboardHoles(): Map<string, THREE.Vector3> {
 }
 
 const MODULE = { VCC: [-2.54, 0], GND: [0, 0], OUT: [2.54, 0] } as Record<string, [number, number]>;
-const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
+const LEGS: Record<Exclude<Pluggable, "mod">, Record<string, [number, number]>> = {
   ldr: MODULE,
   pir: MODULE,
   mic: MODULE,
@@ -186,6 +189,24 @@ const LEGS: Record<Pluggable, Record<string, [number, number]>> = {
   pot: { "1": [-2.54, 0], W: [0, 0], "2": [2.54, 0] },
   button: { "1a": [-3.81, -3.2], "1b": [-3.81, 3.2], "2a": [3.81, -3.2], "2b": [3.81, 3.2] },
 };
+
+/** The legs of a plugged part (a kit module's come from its description). */
+export function legsOf(p: { type: PlacedType; kind?: string }): Record<string, [number, number]> {
+  if (p.type === "mod") {
+    const d = moduleDef(p.kind);
+    return d ? moduleLegs(d) : {};
+  }
+  return pluggable(p.type) ? LEGS[p.type] : {};
+}
+
+/** Size of a part on the mat (a kit module's from its description). */
+export function sizeOf(p: { type: PlacedType; kind?: string }): [number, number] {
+  if (p.type === "mod") {
+    const d = moduleDef(p.kind);
+    return d ? [d.w, d.d] : [15, 20];
+  }
+  return SIZE[p.type];
+}
 
 /** Footprint size on the mat (for placing and picking), before turning. */
 export const SIZE: Record<PlacedType, [number, number]> = {
@@ -217,11 +238,11 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   lcd: [92, 38],
   motor: [26, 34],
   pot: [10, 12],
+  mod: [15, 20],
 };
 
-export function legNames(type: PlacedType): string[] {
-  if (pluggable(type)) return Object.keys(LEGS[type]);
-  return [];
+export function legNames(type: PlacedType, kind?: string): string[] {
+  return Object.keys(legsOf({ type, kind }));
 }
 
 export function turn(v: THREE.Vector3, rot: number): THREE.Vector3 {
@@ -246,8 +267,14 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
     const b = terminalPins(p.type)![ref.pin];
     if (b) local = new THREE.Vector3(...b);
   }
+  else if (p.type === "mod" && moduleDef(p.kind)?.terms?.[ref.pin]) {
+    // A relay's screw terminals, on top of its board.
+    const [tx, tz] = moduleDef(p.kind)!.terms![ref.pin];
+    const w = turn(new THREE.Vector3(tx, 0, tz), p.rot);
+    return new THREE.Vector3(p.x + w.x, standHeight(c, p) + 12, p.z + w.z);
+  }
   else if (pluggable(p.type)) {
-    const l = LEGS[p.type][ref.pin];
+    const l = legsOf(p)[ref.pin];
     if (l) local = new THREE.Vector3(l[0], 0, l[1]);
   }
   if (!local) return null;
@@ -260,7 +287,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
 export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
   const out: { ref: PinRef; pos: THREE.Vector3 }[] = [];
   for (const p of c.parts) {
-    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : [];
+    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : p.type === "mod" ? Object.keys(moduleDef(p.kind)?.terms ?? {}) : [];
     for (const n of names) {
       const pos = pinWorld(c, { part: p.id, pin: n });
       if (pos) out.push({ ref: { part: p.id, pin: n }, pos });
@@ -272,7 +299,7 @@ export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
 /** Which breadboard hole each leg of an LED or button sits in, or null if not plugged in. */
 export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null {
   if (!pluggable(p.type)) return null;
-  const legs = LEGS[p.type];
+  const legs = legsOf(p);
   const out: Record<string, PinRef> = {};
   for (const [leg, [lx, lz]] of Object.entries(legs)) {
     const w = turn(new THREE.Vector3(lx, 0, lz), p.rot);
@@ -301,7 +328,7 @@ export function insertion(c: Circuit, p: Placed): Record<string, PinRef> | null 
  */
 export function snap(c: Circuit, p: Placed): Placed {
   if (!pluggable(p.type)) return p;
-  const [first] = Object.values(LEGS[p.type]);
+  const [first] = Object.values(legsOf(p));
   const w = turn(new THREE.Vector3(first[0], 0, first[1]), p.rot);
   const leg = new THREE.Vector2(p.x + w.x, p.z + w.z);
   let best: { d: number; x: number; z: number } | null = null;
@@ -328,7 +355,7 @@ export function riders(c: Circuit, bbId: string): string[] {
 
 /** A part's footprint rectangle on the mat (for picking an empty spot). */
 export function footprint(p: Placed): { x0: number; z0: number; x1: number; z1: number } {
-  const [w, d] = SIZE[p.type];
+  const [w, d] = sizeOf(p);
   const [hw, hd] = p.rot % 2 ? [d / 2, w / 2] : [w / 2, d / 2];
   // The Uno's origin is its board centre; same for the others.
   return { x0: p.x - hw, z0: p.z - hd, x1: p.x + hw, z1: p.z + hd };

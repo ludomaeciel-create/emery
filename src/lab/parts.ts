@@ -1545,3 +1545,297 @@ export function arch(a: THREE.Vector3, b: THREE.Vector3, lift: number, bow = -22
 export function hop(a: THREE.Vector3, b: THREE.Vector3, h = 2.5): THREE.Vector3[] {
   return [a, a.clone().setY(a.y + h), b.clone().setY(b.y + h), b];
 }
+
+// ─── Kit modules (modules.ts): one board builder for all of them ──────────────
+
+export interface ModulePart {
+  group: THREE.Group;
+  /** Board light (sensor detects / output on), and each output's level 0–1. */
+  set(active: boolean, levels: number[]): void;
+  /** Animations (a colour-changing LED, a shaking motor); t in ms. */
+  tick?(t: number): void;
+}
+
+/** A 5 mm LED dome standing on the board, with a glow; returns its brightness setter. */
+function domeLed(g: THREE.Group, color: string, x: number, y: number, z: number, r = 2.5): (k: number, c?: string) => void {
+  const body = new THREE.MeshPhysicalMaterial({ color, transparent: true, opacity: 0.85, roughness: 0.1, clearcoat: 1, emissive: color, emissiveIntensity: 0 });
+  cyl(g, r, r * 1.6, body, x, y + r * 0.8, z, 24);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), body);
+  dome.position.set(x, y + r * 1.6, z);
+  g.add(dome);
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+  glow.position.set(x, y + r * 1.6, z);
+  glow.scale.setScalar(r * 7);
+  glow.visible = false;
+  glow.raycast = () => {};
+  g.add(glow);
+  return (k, c) => {
+    if (c) {
+      body.color.set(c);
+      body.emissive.set(c);
+      (glow.material as THREE.SpriteMaterial).color.set(c);
+    }
+    body.emissiveIntensity = k * 2.4;
+    glow.visible = k > 0.05;
+    (glow.material as THREE.SpriteMaterial).opacity = Math.min(1, k);
+  };
+}
+
+export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]> }): ModulePart {
+  const g = new THREE.Group();
+  const n = def.pins.length;
+  const xs = def.pins.map((_, i) => (i - (n - 1) / 2) * 2.54);
+  headerPins(g, xs);
+  const { w, d } = def;
+  const zc = d / 2 - 2;
+  box(g, w, 1.6, d, std(def.pcb, { roughness: 0.5 }), 0, 6.5, zc, 0.4);
+  // Pin names printed on the board, at the header.
+  const t = canvasTex(256, 64, (c) => {
+    c.clearRect(0, 0, 256, 64);
+    c.fillStyle = "#EAF2FF";
+    c.font = `bold ${n > 4 ? 20 : 26}px ${FONT}`;
+    c.textAlign = "center";
+    const span = 256 / Math.max(n, 3);
+    def.pins.forEach((p, i) => c.fillText(p, 128 + (i - (n - 1) / 2) * span * (n > 3 ? 1 : 0.8), 44));
+  });
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(9, n * 2.9), Math.max(9, n * 2.9) / 4), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  lab.rotation.x = -Math.PI / 2;
+  lab.position.set(0, 7.32, 2);
+  lab.raycast = () => {};
+  g.add(lab);
+  const top = 7.3;
+  const zt = Math.min(d - 6, Math.max(9, d * 0.6));
+  // The small red board light (power / detect).
+  const statusMat = std("#FF3B30", { emissive: "#FF3B30", emissiveIntensity: 0 });
+  box(g, 1.6, 0.8, 0.9, statusMat, w / 2 - 2.2, top + 0.4, 4.5);
+  const metal = std("#C8CDD2", { metalness: 0.85, roughness: 0.3 });
+  const black = std("#16181B", { roughness: 0.5 });
+  const trimmer = () => {
+    box(g, 6, 5, 6, std("#2E68C9"), -w / 2 + 4.5, top + 2.5, 8);
+    cyl(g, 1.3, 1, std("#E8E8E8"), -w / 2 + 4.5, top + 5.4, 8, 12);
+  };
+  const lm393 = () => box(g, 4, 1.4, 5, black, w / 2 - 4, top + 0.7, 10);
+  let set: ModulePart["set"] = (active) => { statusMat.emissiveIntensity = active ? 2.2 : 0; };
+  let tick: ModulePart["tick"];
+  switch (def.look) {
+    case "tilt": {
+      // SW-520D: a metal can lying across the board.
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 10, 20), metal);
+      can.rotation.z = Math.PI / 2;
+      can.position.set(0, top + 2.4, zt);
+      g.add(shadowed(can));
+      break;
+    }
+    case "reed": {
+      const glass = new THREE.MeshPhysicalMaterial({ color: "#D8F0E8", transparent: true, opacity: 0.45, roughness: 0.05, transmission: 0.6 });
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 14, 16), glass);
+      tube.rotation.z = Math.PI / 2;
+      tube.position.set(0, top + 1.6, zt);
+      g.add(tube);
+      box(g, 12, 0.3, 0.5, std("#C9A45E", { metalness: 0.8 }), 0, top + 1.6, zt);
+      break;
+    }
+    case "hall": {
+      box(g, 4, 3, 1.6, black, 0, top + 4, zt, 0.2);
+      for (const x of [-1.27, 0, 1.27]) box(g, 0.4, 3, 0.4, metal, x, top + 1.5, zt);
+      break;
+    }
+    case "touch": {
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 0.4, 32), std("#E8D9A8", { metalness: 0.6, roughness: 0.3 }));
+      pad.position.set(0, top + 0.2, zt);
+      g.add(pad);
+      break;
+    }
+    case "knock": {
+      cyl(g, 3, 6, std("#2B2E33"), 0, top + 3, zt, 20);
+      const spring = new THREE.Mesh(new THREE.TorusKnotGeometry(1.2, 0.25, 40, 6, 1, 8), metal);
+      spring.position.set(0, top + 8, zt);
+      g.add(spring);
+      break;
+    }
+    case "shake": {
+      cyl(g, 2.4, 9, std("#2E68C9"), 0, top + 2.4, zt + 4, 16).rotation.z = Math.PI / 2;
+      trimmer();
+      lm393();
+      break;
+    }
+    case "ir":
+    case "line": {
+      // An IR LED (clear) and a receiver (black), side by side at the far end.
+      const clear = new THREE.MeshPhysicalMaterial({ color: "#E8F2FF", transparent: true, opacity: 0.8, roughness: 0.1 });
+      const far = d - 5;
+      if (def.look === "ir") {
+        for (const [x, m] of [[-2.8, clear], [2.8, black]] as const) {
+          const led = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 6, 20), m);
+          led.rotation.x = Math.PI / 2;
+          led.position.set(x, top + 2.6, far + 3);
+          g.add(shadowed(led));
+        }
+        trimmer();
+      } else {
+        // TCRT5000: a black block with both eyes, looking down from under the board.
+        box(g, 10, 6, 6, black, 0, 3.5, far);
+      }
+      lm393();
+      break;
+    }
+    case "flame": {
+      const led = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 6, 20), std("#0B0C0F", { roughness: 0.15 }));
+      led.rotation.x = Math.PI / 2;
+      led.position.set(0, top + 2.6, d - 2);
+      g.add(shadowed(led));
+      trimmer();
+      lm393();
+      break;
+    }
+    case "thermistor": {
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 10), black);
+      bead.position.set(0, top + 6, zt);
+      g.add(bead);
+      for (const x of [-0.8, 0.8]) cyl(g, 0.2, 5, metal, x, top + 2.6, zt, 6);
+      break;
+    }
+    case "water":
+    case "soil":
+    case "rain": {
+      // Copper lines on a board that goes into the water / soil / rain.
+      const lines = canvasTex(128, 256, (c) => {
+        c.fillStyle = def.pcb;
+        c.fillRect(0, 0, 128, 256);
+        c.fillStyle = "#D8A24A";
+        if (def.look === "water") for (let i = 0; i < 10; i++) c.fillRect(14 + i * 10.5, 30, 6, 220);
+        else if (def.look === "soil") { c.fillRect(10, 40, 40, 216); c.fillRect(78, 40, 40, 216); }
+        else for (let i = 0; i < 9; i++) c.fillRect(10, 14 + i * 26, 108, 10);
+      });
+      const zf = def.look === "rain" ? zc : zc + 6;
+      const plane = new THREE.Mesh(new THREE.PlaneGeometry(w - 2, def.look === "rain" ? d - 4 : d - 14), new THREE.MeshStandardMaterial({ map: lines, roughness: 0.4, metalness: 0.3 }));
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(0, top + 0.03, zf);
+      plane.raycast = () => {};
+      g.add(plane);
+      if (def.look !== "water") lm393();
+      break;
+    }
+    case "gas": {
+      // MQ sensor: a metal-mesh cap on a bakelite base.
+      cyl(g, 9, 4, std("#C9A45E", { roughness: 0.5 }), 0, top + 2, zt, 28);
+      const mesh = cyl(g, 7.5, 8, std("#9DA3AA", { metalness: 0.7, roughness: 0.6, wireframe: false }), 0, top + 8, zt, 28);
+      mesh.castShadow = true;
+      trimmer();
+      lm393();
+      break;
+    }
+    case "ldr": {
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.6, 24), std("#C9A45E"));
+      disc.position.set(0, top + 4.6, zt);
+      g.add(disc);
+      for (const x of [-1.2, 1.2]) cyl(g, 0.25, 4, metal, x, top + 2, zt, 8);
+      break;
+    }
+    case "fsr": {
+      // A round pad on a thin tail; no header board (its two legs are the pins).
+      g.clear();
+      for (const x of xs) cyl(g, 0.3, 8, metal, x, 4, 0, 8);
+      box(g, 6, 0.4, d - 12, std("#2B2E33"), 0, 8.2, d / 2 - 6);
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 0.6, 32), std("#2B2E33", { roughness: 0.4 }));
+      pad.position.set(0, 8.3, d - 10);
+      g.add(shadowed(pad));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(3, 7.5, 32), std("#8A8F96", { metalness: 0.6 }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 8.62, d - 10);
+      g.add(ring);
+      set = () => {};
+      break;
+    }
+    case "joystick": {
+      box(g, 18, 9, 18, std("#3A3D42", { metalness: 0.3 }), 0, top + 4.5, zt, 1);
+      const stick = cyl(g, 1.2, 7, metal, 0, top + 12, zt, 12);
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(6, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), std("#16181B", { roughness: 0.7 }));
+      cap.position.set(0, top + 15, zt);
+      g.add(shadowed(cap));
+      set = (active, levels) => {
+        statusMat.emissiveIntensity = 1.6;
+        const [x, y] = [levels[0] ?? 0.5, levels[1] ?? 0.5];
+        const tx = (x - 0.5) * 6, tz = (0.5 - y) * 6;
+        cap.position.set(tx, top + 15 - (active ? 1.2 : 0), zt + tz);
+        stick.position.set(tx / 2, top + 12 - (active ? 1.2 : 0), zt + tz / 2);
+      };
+      break;
+    }
+    case "relay": {
+      // The blue relay box, and the green screw block (NC, COM, NO) at the far end.
+      box(g, 15, 15, 19, std("#2A6FD6", { roughness: 0.35 }), 0, top + 7.5, 20, 0.6);
+      silk(g, "SRD-05VDC", 12, top + 15.05, 20, "#FFFFFF");
+      const terminal = std("#2E9E4E", { roughness: 0.5 });
+      box(g, 20, 10, 8, terminal, 0, top + 5, 44);
+      for (const [x, z] of Object.values(def.terms ?? {})) cyl(g, 1.6, 0.8, metal, x, top + 10.4, z, 16);
+      const ledOn = domeLed(g, "#FF3B30", w / 2 - 3.5, top, 8, 1.2);
+      set = (active) => {
+        statusMat.emissiveIntensity = 2.2;
+        ledOn(active ? 1 : 0);
+      };
+      break;
+    }
+    case "laser": {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 10, 20), std("#C9A45E", { metalness: 0.85, roughness: 0.25 }));
+      tube.rotation.x = Math.PI / 2;
+      tube.position.set(0, top + 3.2, d - 4);
+      g.add(shadowed(tube));
+      const beamMat = new THREE.MeshBasicMaterial({ color: "#FF2A2A", transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 300, 8), beamMat);
+      beam.rotation.x = Math.PI / 2;
+      beam.position.set(0, top + 3.2, d + 1 + 150);
+      beam.visible = false;
+      beam.raycast = () => {};
+      g.add(beam);
+      const dot = domeLed(g, "#FF2A2A", 0, top + 0.5, d + 0.6, 1.4);
+      set = (_a, levels) => {
+        const k = levels[0] ?? 0;
+        beam.visible = k > 0.5;
+        dot(k > 0.5 ? 1.4 : 0);
+      };
+      break;
+    }
+    case "led2":
+    case "led7":
+    case "traffic": {
+      if (def.look === "traffic") {
+        box(g, 9, 0.4, 26, std("#101214"), 0, top + 0.2, zt + 2);
+        const lamps = ["#FF3B4E", "#FFC21A", "#22D36F"].map((c, i) => domeLed(g, c, 0, top + 0.4, 10 + i * 8, 2.5));
+        set = (_a, levels) => lamps.forEach((l, i) => l(levels[i] ?? 0));
+      } else {
+        const lamp = domeLed(g, def.look === "led2" ? "#FFFFFF" : "#F4F4F4", 0, top, zt, 2.5);
+        if (def.look === "led2") {
+          set = (_a, levels) => {
+            const [r, gr] = [levels[0] ?? 0, levels[1] ?? 0];
+            const c = new THREE.Color(r, gr * 0.85, 0.1 * Math.min(r, gr));
+            lamp(Math.max(r, gr), r || gr ? `#${c.getHexString()}` : "#EDEDED");
+          };
+        } else {
+          let on = 0;
+          set = (_a, levels) => { on = levels[0] ?? 0; if (on < 0.5) lamp(0, "#F4F4F4"); };
+          const rainbow = ["#FF3B4E", "#FF8A1A", "#FFE21A", "#22D36F", "#1AC8FF", "#3A5BFF", "#C03AFF"];
+          tick = (tm) => { if (on > 0.5) lamp(1, rainbow[Math.floor(tm / 400) % rainbow.length]); };
+        }
+      }
+      break;
+    }
+    case "buzzer": {
+      cyl(g, 6, 8, black, 0, top + 4, zt, 28);
+      cyl(g, 1, 0.2, std("#3A3D42"), 0, top + 8.1, zt, 12);
+      set = (active) => { statusMat.emissiveIntensity = active ? 2.2 : 0; };
+      break;
+    }
+    case "vmotor": {
+      const disc = cyl(g, 5, 2.6, metal, 0, top + 1.3, zt, 28);
+      let on = false;
+      set = (active) => { on = active; statusMat.emissiveIntensity = active ? 2.2 : 0; if (!on) disc.position.x = 0; };
+      tick = (tm) => { if (on) disc.position.x = Math.sin(tm * 0.25) * 0.35; };
+      break;
+    }
+  }
+  shadowed(g);
+  // Glows and beams cast no shadow.
+  g.traverse((o) => { if ((o as THREE.Mesh).isMesh && (o as THREE.Mesh).material instanceof THREE.MeshBasicMaterial) o.castShadow = o.receiveShadow = false; });
+  return { group: g, set, tick };
+}

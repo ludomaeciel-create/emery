@@ -3,6 +3,7 @@
 // it plugs in, it shows up on the meter, the schematic and the shopping list.
 
 import type { LinkedType, PlacedType } from "./model";
+import { MODULES } from "./modules";
 
 export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "sound" | "wires" | "objects";
 export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "passive", "sound", "wires", "objects"];
@@ -32,6 +33,8 @@ export const CATALOG: CatalogItem[] = [
   { id: "battery6", cat: "power", type: "battery", volts: 6, price: 1.5, tags: "battery pile betri 6v 4 aa pack holder robot car voiture gari power alimentation" },
   { id: "lipo3s", cat: "power", type: "battery", volts: 11.1, price: 12, tags: "lipo 3s 11.1v 1300mah drone battery batterie betri xt60" },
   { id: "battery9", cat: "power", type: "battery", volts: 9, price: 2, tags: "battery pile betri 9v pp3 power alimentation" },
+  { id: "battery3", cat: "power", type: "battery", volts: 3, price: 1, tags: "battery pile betri 3v 2 aa pack holder power alimentation" },
+  { id: "li18650", cat: "power", type: "battery", volts: 3.7, price: 3, tags: "18650 li-ion lithium 3.7v battery batterie betri rechargeable" },
   { id: "battery12", cat: "power", type: "battery", volts: 12, price: 4, tags: "battery pile betri 12v 8 aa pack holder power alimentation" },
   led("led-red", "#FF3B4E", "red rouge nyekundu"),
   led("led-yellow", "#FFC21A", "yellow jaune njano"),
@@ -61,17 +64,28 @@ export const CATALOG: CatalogItem[] = [
   { id: "bldc", cat: "motors", type: "bldc", price: 25, tags: "brushless motor 2207 drone thrust stand banc de poussée propeller hélice propela moteur sans balais" },
   { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni" },
   { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur" },
+  res(10),
+  res(47),
   res(100),
   res(220, "led"),
   res(330),
+  res(470),
   res(1000),
+  res(2200),
   res(4700),
   res(10000, "pull-up pullup"),
+  res(47000),
+  res(100000),
+  res(1000000, "1m mega"),
   { id: "buzzer", cat: "sound", type: "buzzer", price: 0.5, tags: "active buzzer beeper buzzer sonnerie kengele sound son alarm" },
   { id: "piezo", cat: "sound", type: "buzzer", kind: "piezo", price: 0.5, tags: "passive buzzer piezo speaker tone melody music musique mélodie haut-parleur muziki wimbo note" },
   { id: "block", cat: "objects", type: "block", price: 0, tags: "box obstacle object cardboard target boîte carton objet sanduku kitu" },
   { id: "wire", cat: "wires", type: "wire", price: 0.05, tags: "jumper wire fil câble waya dupont male" },
 ];
+
+// Kit modules (modules.ts) go on the shelf by what they do.
+const MOD_CAT: Record<string, Category> = { joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
+for (const m of MODULES) CATALOG.push({ id: m.kind, cat: MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags });
 
 export function findItem(id: string): CatalogItem | undefined {
   return CATALOG.find((i) => i.id === id);

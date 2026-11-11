@@ -3,6 +3,8 @@
 // Swahili was written by Emery's developers, not a native speaker: please
 // report anything that reads wrong.
 
+import { moduleTexts } from "./modules";
+
 const EN = {
   "lab.title": "Emery Lab",
   "lab.offline": "Works offline",
@@ -343,6 +345,9 @@ const EN = {
   "lab.arm.RL": "rear-left",
   "lab.arm.RR": "rear-right",
   "lab.room.droneHint": "Space arm · ↑ ↓ up/down · W A S D lean · Q E turn · R reset · fly through the gates 1 to 5 for a lap time",
+  "lab.mod.press": "Hold to press",
+  "lab.mod.open": "open",
+  "lab.br.modules": "Kit modules",
   "lab.ph.parts": "Parts",
   "lab.ph.bench": "Bench",
   "lab.ph.part": "This part",
@@ -1378,6 +1383,9 @@ const FR: Dict = {
   "lab.arm.RL": "arrière-gauche",
   "lab.arm.RR": "arrière-droit",
   "lab.room.droneHint": "Espace armer · ↑ ↓ monter/descendre · W A S D pencher · Q E tourner · R replacer · passe les portes 1 à 5 pour un temps au tour",
+  "lab.mod.press": "Maintiens pour appuyer",
+  "lab.mod.open": "ouvert",
+  "lab.br.modules": "Modules du kit",
   "lab.ph.parts": "Pièces",
   "lab.ph.bench": "Établi",
   "lab.ph.part": "Cette pièce",
@@ -2410,6 +2418,9 @@ const SW: Dict = {
   "lab.arm.RL": "nyuma-kushoto",
   "lab.arm.RR": "nyuma-kulia",
   "lab.room.droneHint": "Nafasi washa · ↑ ↓ panda/shuka · W A S D inama · Q E geuka · R rudisha · pita milango 1 hadi 5 kupata muda wa mzunguko",
+  "lab.mod.press": "Shikilia kubonyeza",
+  "lab.mod.open": "wazi",
+  "lab.br.modules": "Moduli za kit",
   "lab.ph.parts": "Vipuri",
   "lab.ph.bench": "Meza",
   "lab.ph.part": "Kipuri hiki",
@@ -3104,6 +3115,10 @@ const SW: Dict = {
 
 export type LabLang = "en" | "fr" | "sw";
 const DICTS: Record<LabLang, Dict> = { en: EN, fr: FR, sw: SW };
+// Kit modules carry their own names and descriptions (modules.ts).
+Object.assign(EN, moduleTexts(0));
+Object.assign(FR, moduleTexts(1));
+Object.assign(SW, moduleTexts(2));
 let current: LabLang = "en";
 
 export function setLabLang(l: string) {

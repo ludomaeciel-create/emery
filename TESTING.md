@@ -370,6 +370,18 @@ On the PC, in the emery folder: `npm run lab:phone`. It prints a "Network" addre
 
 To put it online for everyone (and get offline mode): `npm run lab:web` makes the folder `dist-web`. Any static host works (Netlify, Cloudflare Pages, GitHub Pages on a public repo). On the phone, browser menu → "Add to Home screen" gives it an icon.
 
+## 21. Kit modules (new: 25 boards from the starter and sensor kits)
+
+Parts → Sensors / Inputs / Lights / Motors / Sound: tilt, reed, Hall, touch, knock, vibration, IR obstacle, line, flame, thermistor, water level, soil, rain, MQ-2, MQ-135, light module, force sensor, joystick, relay, laser, two-colour LED, 7-colour LED, traffic-light module, buzzer module, vibration motor. Plus resistors 10 Ω to 1 MΩ and 3 V / 3.7 V batteries (78 shelf items).
+
+- [ ] **Plug in**: drop a module on the breadboard; its pins land in holes. Wire VCC to 5V, GND to GND, the signal pin to an Arduino pin. Unpowered, the safety check says so.
+- [ ] **Sensors**: click the module. "This part" shows its control (a switch, a hold button or a slider) and the live voltage of each pin. Moving it changes what digitalRead / analogRead get.
+- [ ] **Joystick**: two sliders (X, Y) and a hold button; SW needs INPUT_PULLUP.
+- [ ] **Relay**: S HIGH → click sound, red light, COM joins NO. A circuit wired through COM and NO (5V → COM, NO → resistor → LED → GND) lights only while the relay is on.
+- [ ] **Outputs**: laser shows a beam while its pin is HIGH; traffic module lights each colour; the 7-colour LED changes colour by itself; the buzzer module beeps.
+- [ ] **Project Builder**: a plan with "soil moisture sensor", "relay module", "joystick"… places the right modules ("Build it for me").
+- [ ] **Shopping list** and **schematic** include the modules.
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

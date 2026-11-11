@@ -4,8 +4,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeF450, makeFc, makeRx, type Quadframe, makeTmp, makeUno, makeWire, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
+import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeF450, makeFc, makeRx, type Quadframe, makeTmp, makeUno, makeWire, makeModule, type ModulePart, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
+import { moduleDef } from "./modules";
 
 /** Phones and tablets: fewer pixels and smaller shadows, so the 3D stays smooth. */
 const LIGHT = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
@@ -38,6 +39,7 @@ interface Drawn {
   stand?: Stand;
   quad?: Quadframe;
   screen?: Screen;
+  mod?: ModulePart;
 }
 
 export class Bench {
@@ -328,6 +330,13 @@ export class Bench {
       return { sig: "", group: motor.group, motor };
     }
     if (p.type === "bmp") return { sig: "", group: makeBmp() };
+    if (p.type === "mod") {
+      const def = moduleDef(p.kind);
+      if (def) {
+        const mod = makeModule(def);
+        return { sig: "", group: mod.group, mod };
+      }
+    }
     if (p.type === "npn") return { sig: "", group: makeNpn() };
     if (p.type === "motor") {
       const motor = makeMotor();
@@ -374,7 +383,7 @@ export class Bench {
     for (const p of c.parts) {
       seen.add(p.id);
       const y = standHeight(c, p);
-      const sig = `${p.type}|${p.color ?? ""}|${p.volts ?? ""}`;
+      const sig = `${p.type}|${p.kind ?? ""}|${p.color ?? ""}|${p.volts ?? ""}`;
       let d = this.drawn.get(p.id);
       if (!d || d.sig !== sig) {
         if (d) this.scene.remove(d.group);
@@ -601,6 +610,11 @@ export class Bench {
     this.drawn.get(id)?.buzzer?.setOn(on);
   }
 
+  /** A kit module's board light and output levels. */
+  setMod(id: string, active: boolean, levels: number[]) {
+    this.drawn.get(id)?.mod?.set(active, levels);
+  }
+
   setSensor(id: string, on: boolean) {
     this.drawn.get(id)?.sensor?.setActive(on);
   }
@@ -759,6 +773,7 @@ export class Bench {
 
   private frame(now: number) {
     this.smokeStep(now);
+    for (const d of this.drawn.values()) d.mod?.tick?.(now);
     if (this.tween) {
       const k = Math.min(1, (now - this.tween.t0) / 650);
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;

@@ -2,6 +2,7 @@
 // it. The Arduino on the left with the pins in use, each part as a symbol on the
 // right, and one coloured line (a "net") for each group of joined pins.
 
+import { moduleDef } from "./modules";
 import { insertion, type Circuit, type PinRef } from "./model";
 import { solve } from "./netlist";
 
@@ -105,6 +106,16 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
     }
     if (p.type === "turret") {
       blocks.push({ id: p.id, kind: "turret", top: 0, h: 0, pins: [["S5V", "SERVO +"], ["SGND", "SERVO −"], ["SIG", "SIG"], ["VCC", "VCC"], ["TRIG", "TRIG"], ["ECHO", "ECHO"], ["GND", "GND"]].map(([pin, lbl]) => ({ label: lbl, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${lbl}` })) });
+      continue;
+    }
+    if (p.type === "mod") {
+      // A kit module: its header pins (through the breadboard) and any screw terminals.
+      const def = moduleDef(p.kind);
+      if (!def) continue;
+      const ins = insertion(c, p);
+      const header = def.pins.map((pin) => ({ label: pin, ref: ins ? ins[pin] : null, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` }));
+      const terms = Object.keys(def.terms ?? {}).map((pin) => ({ label: pin, ref: { part: p.id, pin }, x: 0, y: 0, side: "left" as const, member: `${t.name(p.id)} ${pin}` }));
+      blocks.push({ id: p.id, kind: "mod", extra: (def.search.split(" ")[0] ?? def.kind).slice(0, 8), top: 0, h: 0, pins: [...header, ...terms] });
       continue;
     }
     if (p.type === "battery") {
@@ -245,6 +256,8 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
       g.push(`<g stroke="#222" stroke-width="1.8" fill="none"><path d="M${cx - 10} ${cy - 10}h8v20h-8z"/><path d="M${cx - 2} ${cy - 10}l12 -10v40l-12 -10" fill="#EEE"/><path d="M${cx + 15} ${cy - 6}q5 6 0 12M${cx + 19} ${cy - 10}q8 10 0 20"/></g>`);
     } else if (b.kind === "pot") {
       g.push(`<path d="M${cx} ${cy - 36}v8l8 4-16 6 16 6-16 6 16 6-16 6 16 6-8 4v8" stroke="#222" stroke-width="1.8" fill="none"/><path d="M${cx - 30} ${cy + 2}h20m-6 -5l6 5-6 5" stroke="#222" stroke-width="1.8" fill="none"/><text class="t" x="${cx + 14}" y="${cy + 4}">10 kΩ</text>`);
+    } else if (b.kind === "mod") {
+      g.push(`<rect x="${cx - 30}" y="${cy - 18}" width="60" height="30" rx="4" fill="#EEF7EC" stroke="#2E8B57" stroke-width="1.6"/><text x="${cx}" y="${cy + 2}" font-size="11" font-weight="700" fill="#1E5A39" text-anchor="middle">${esc(b.extra ?? "MOD")}</text>`);
     } else {
       const tag = b.kind === "ldr" ? "LDR" : b.kind === "pir" ? "PIR" : b.kind === "tmp" ? "TMP36" : b.kind === "sonar" ? "SR04" : b.kind === "dht" ? "DHT22" : b.kind === "bmp" ? "BMP280" : "MIC";
       g.push(`<rect x="${cx - 26}" y="${cy - 18}" width="52" height="30" rx="4" fill="#EAF1FB" stroke="#2F6FB5" stroke-width="1.6"/><text x="${cx}" y="${cy + 2}" font-size="12" font-weight="700" fill="#1F3D66" text-anchor="middle">${tag}</text>`);

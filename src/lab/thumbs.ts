@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { CatalogItem } from "./catalog";
-import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, makeF450, makeFc, makeRx, makeTmp, makeUno, makeWire } from "./parts";
+import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, makeF450, makeFc, makeRx, makeTmp, makeUno, makeWire, makeModule } from "./parts";
+import { moduleDef } from "./modules";
 
 const W = 240, H = 168;
 const cache = new Map<string, string>();
@@ -72,6 +73,15 @@ function model(it: CatalogItem): THREE.Object3D {
     case "bldc": return makeStand().group;
     case "gear": return makeGear().group;
     case "bmp": return makeBmp();
+    case "mod": {
+      const def = moduleDef(it.kind);
+      if (!def) return makeBlock();
+      const m = makeModule(def);
+      // Show outputs lit, so the shelf picture says what they do.
+      m.set(true, def.look === "laser" ? [0] : [1, 1, 1]);
+      m.tick?.(1200);
+      return m.group;
+    }
     case "lcd": {
       const sc = makeScreen();
       sc.show(["Hello, Emery!   ", "16x2 I2C screen "], true);

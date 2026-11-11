@@ -5,6 +5,7 @@
 // rails, modules with their own pins (servo, LCD) beside the board, and short
 // jumpers for everything else. It also cuts the build into steps for "Guide me".
 
+import { moduleDef, moduleStart } from "./modules";
 import { breadboardHoles, insertion, pluggable, snap, SIZE, type Circuit, type Linked, type Placed, type PlacedType } from "./model";
 import { BB, UNO } from "./projects";
 
@@ -49,7 +50,7 @@ export interface Placement {
   error?: "noboard" | "esp";
 }
 
-type Kind = PlacedType | "res" | "passive" | "piezo" | "dht11";
+type Kind = PlacedType | "res" | "passive" | "piezo" | "dht11" | `mod:${string}`;
 
 /** What a plan part is, from its id and name. */
 export function labKind(part: { id: string; name: string }): Kind | "esp" | null {
@@ -58,6 +59,8 @@ export function labKind(part: { id: string; name: string }): Kind | "esp" | null
   if (/esp32|esp8266|pico|rp2040|micro:?bit|raspberry|stm32/.test(s)) return "esp";
   if (/\buno\b|arduino|nano\b|leonardo|mega/.test(s)) return "uno";
   if (/lcd|1602|16\s?x\s?2/.test(s)) return "lcd";
+  // Kit modules (modules.ts), before the generic words below (switch, light sensor, led…).
+  for (const [re, kind] of MOD_WORDS) if (re.test(s)) return `mod:${kind}`;
   if (/hc-?sr04|ultrason|sonar|distance sensor/.test(s)) return "sonar";
   if (/\bpir\b|hc-?sr501|motion/.test(s)) return "pir";
   if (/servo|sg90|mg90/.test(s)) return "servo";
@@ -77,6 +80,35 @@ export function labKind(part: { id: string; name: string }): Kind | "esp" | null
   if (/\bled\b|led\d/.test(s)) return "led";
   return null;
 }
+
+/** Words that name a kit module in a plan. */
+const MOD_WORDS: [RegExp, string][] = [
+  [/joystick|ky-?023|thumb ?stick/, "joystick"],
+  [/relay|ky-?019|srd-?05/, "relay"],
+  [/laser|ky-?008/, "laser"],
+  [/tilt|sw-?520|ky-?020|ball switch/, "tilt"],
+  [/reed|ky-?021/, "reed"],
+  [/hall|a3144|ky-?003|magnetic sensor/, "hall"],
+  [/flame|fire sensor|ky-?026/, "flame"],
+  [/obstacle|fc-?51|ir (proximity|avoid)/, "irobst"],
+  [/line (track|sensor|follow)|tcrt-?5000|tracking sensor/, "line"],
+  [/touch|ttp-?223|capacitive/, "touch"],
+  [/knock|ky-?031/, "knock"],
+  [/vibration motor|coin motor|vibrat(ing|or) motor/, "vmotor"],
+  [/vibration|sw-?420|shake/, "shake"],
+  [/thermistor|\bntc\b|ky-?013/, "thermistor"],
+  [/water (level|sensor)|liquid level/, "water"],
+  [/soil|moisture|fc-?28|yl-?69/, "soil"],
+  [/rain|raindrop|fc-?37|yl-?83/, "rain"],
+  [/mq-?135|air quality/, "mq135"],
+  [/mq-?\d|\bgas\b|smoke/, "mq2"],
+  [/ky-?018|photoresistor module|light module/, "lightmod"],
+  [/\bfsr\b|force (sensitive|sensor)|pressure pad/, "fsr"],
+  [/two.?colou?r led|bi-?colou?r|ky-?011/, "led2"],
+  [/7.?colou?r|seven.?colou?r|flash(ing)? led|ky-?034/, "led7"],
+  [/traffic.?light module|traffic light led module/, "traffic"],
+  [/buzzer module|ky-?012/, "buzzmod"],
+];
 
 const LED_COLORS: [RegExp, string][] = [[/red/, "#FF3B30"], [/green/, "#22D36F"], [/yellow|amber/, "#FFD60A"], [/blue/, "#3A8DDE"], [/white/, "#F5F5F0"], [/orange/, "#FF9500"]];
 const ledColor = (name: string) => LED_COLORS.find(([re]) => re.test(name.toLowerCase()))?.[1] ?? "#FF3B30";
@@ -105,6 +137,28 @@ function pinFor(kind: Kind, raw: string, legs: Map<string, string>): string | nu
     return leg;
   };
   const vcc = /^(vcc|v\+|\+|5v|\+5v|vin|power|red|\+vs|vdd)$/, gnd = /^(gnd|-|−|ground|black|brown|vss)$/;
+  if (kind.startsWith("mod:")) {
+    const def = moduleDef(kind.slice(4));
+    if (!def) return null;
+    const names = [...def.pins, ...Object.keys(def.terms ?? {})];
+    const exact = names.find((n) => n.toLowerCase() === p);
+    if (exact) return exact;
+    if (vcc.test(p) && names.includes("VCC")) return "VCC";
+    if (gnd.test(p) && names.includes("GND")) return "GND";
+    // The signal: whatever the plan calls it (S, SIG, OUT, DO, AO, IN, DATA).
+    const sig = names.filter((n) => !["VCC", "GND"].includes(n));
+    if (/^(ao|a0|analog|aout)$/.test(p)) return sig.find((n) => n === "AO" || n === "S") ?? sig[0] ?? null;
+    if (/^(do|d0|digital|dout)$/.test(p)) return sig.find((n) => n === "DO" || n === "OUT" || n === "S") ?? sig[0] ?? null;
+    if (/^(s|sig(nal)?|out(put)?|data|in(put)?|i\/?o|ctrl|control|trig)$/.test(p)) return sig.find((n) => !["COM", "NO", "NC"].includes(n)) ?? null;
+    if (/^(x|vrx|xout|x-?axis)$/.test(p)) return names.includes("VRX") ? "VRX" : null;
+    if (/^(y|vry|yout|y-?axis)$/.test(p)) return names.includes("VRY") ? "VRY" : null;
+    if (/^(sw|button|key|btn)$/.test(p)) return names.includes("SW") ? "SW" : null;
+    if (/^(normally ?open|n\.?o\.?)$/.test(p)) return names.includes("NO") ? "NO" : null;
+    if (/^(normally ?closed|n\.?c\.?)$/.test(p)) return names.includes("NC") ? "NC" : null;
+    if (/^(common|c)$/.test(p)) return names.includes("COM") ? "COM" : null;
+    if (def.variable) return two([def.variable.a, def.variable.b]);
+    return null;
+  }
   switch (kind) {
     case "uno": {
       let m = p.match(/^(?:d|digital)?(\d{1,2})$/);
@@ -247,14 +301,15 @@ export function placePlan(plan: Plan): Placement {
   for (const p of order) {
     const k = kinds.get(p.id)!;
     if (k === "res") continue;
-    const type: PlacedType = k === "piezo" ? "buzzer" : k === "dht11" ? "dht" : (k as PlacedType);
+    const type: PlacedType = k === "piezo" ? "buzzer" : k === "dht11" ? "dht" : k.startsWith("mod:") ? "mod" : (k as PlacedType);
     const id = `p_${safeId(p.id)}`;
     labId.set(p.id, id);
-    const extra: Partial<Placed> = k === "led" ? { color: ledColor(p.name) } : k === "piezo" ? { kind: "piezo" } : k === "dht11" ? { kind: "dht11" } : {};
+    const extra: Partial<Placed> = k === "led" ? { color: ledColor(p.name) } : k === "piezo" ? { kind: "piezo" } : k === "dht11" ? { kind: "dht11" } : k.startsWith("mod:") ? { kind: k.slice(4), value: moduleStart(moduleDef(k.slice(4))!), value2: k === "mod:joystick" ? 0.5 : undefined } : {};
     if (pluggable(type)) {
-      const span = SPAN[type] ?? 3;
+      const mdef = type === "mod" ? moduleDef(extra.kind) : undefined;
+      const span = mdef ? mdef.pins.length : SPAN[type] ?? 3;
       // Flat modules take the room of their board; upright ones (sensor, LEDs) only their legs.
-      const width = ["pir", "mic", "ldr", "bmp"].includes(type) ? Math.max(span, Math.ceil((SIZE[type]?.[0] ?? 6) / 2.54)) : span;
+      const width = mdef ? Math.max(span, Math.ceil(mdef.w / 2.54)) : ["pir", "mic", "ldr", "bmp"].includes(type) ? Math.max(span, Math.ceil((SIZE[type]?.[0] ?? 6) / 2.54)) : span;
       // Buttons straddle the middle; everything else sits in the top half, then the bottom.
       const half: "top" | "bot" = type === "button" ? "top" : nextCol.top + width <= 31 ? "top" : "bot";
       const start = type === "button" ? Math.max(nextCol.top, nextCol.bot) : half === "top" ? nextCol.top : nextCol.bot;
@@ -331,6 +386,8 @@ export function placePlan(plan: Plan): Placement {
       if (cols) {
         const c = cols[lp];
         if (c) member.set(key, { kind: "col", part: id, pin: lp, col: c.col, half: c.half, owner });
+        // A relay's screw terminals: wired directly.
+        else if (k.startsWith("mod:") && moduleDef(k.slice(4))?.terms?.[lp]) member.set(key, { kind: "term", part: id, pin: lp, owner });
       } else member.set(key, { kind: "term", part: id, pin: lp, owner });
     }
     return key;

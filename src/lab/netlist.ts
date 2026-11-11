@@ -12,6 +12,7 @@
 
 import type { Circuit, Linked, PinRef } from "./model";
 import { insertion, servoLeads } from "./model";
+import { moduleDef } from "./modules";
 
 export interface PinSide {
   /** Arduino pin number (0–19) → is it an output, and is it HIGH? */
@@ -90,6 +91,11 @@ export interface Solved {
   quad: Quad | null;
   /** BMP280s, and whether they are powered and on the I2C pins. */
   bmps: { id: string; ok: boolean }[];
+  /**
+   * Kit modules: a sensor is `active` when it detects (its board light);
+   * an output's `levels` are 0–1 per input pin (a relay is on at 1).
+   */
+  modules: Map<string, { active: boolean; levels: number[] }>;
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -159,6 +165,11 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (a1 && b1) u.join(a1, b1);
     if (a2 && b2) u.join(a2, b2);
     if (pressed.has(p.id) && a1 && a2) u.join(a1, a2);
+  }
+  // A relay's contacts: COM touches NO while it is on (from the last solve), NC otherwise.
+  for (const p of c.parts) {
+    if (p.type !== "mod" || p.kind !== "relay") continue;
+    u.join(`${p.id}:COM`, `${p.id}:${pressed.has(`${p.id}#on`) ? "NO" : "NC"}`);
   }
   const net = (key: string) => u.find(key);
   const netOf = (ref: PinRef) => net(nodeKey(c, ref));
@@ -392,6 +403,66 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
   const res = resistors.map((r) => ({ a: r.a, b: r.b, ohms: r.ohms, id: r.link.id }));
+  // Kit modules (modules.ts): powered from the Uno's 5 V or 3.3 V, they drive
+  // their outputs from the student's setting, or load their inputs.
+  const modules = new Map<string, { active: boolean; levels: number[] }>();
+  const modOuts: { id: string; pins: string[]; ohms: number; g: string }[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "mod") continue;
+    const def = moduleDef(p.kind);
+    if (!def) continue;
+    const nodes = def.pins.map((pin) => legNode(p.id, pin));
+    if (nodes.some((n) => !n)) {
+      problems.push({ kind: "unplugged", part: p.id });
+      continue;
+    }
+    const at = (pin: string) => net(legNode(p.id, pin)!);
+    if (def.variable) {
+      res.push({ a: at(def.variable.a), b: at(def.variable.b), ohms: def.variable.ohms(Math.min(1, Math.max(0, p.value ?? 0))), id: p.id });
+      modules.set(p.id, { active: (p.value ?? 0) > 0.01, levels: [] });
+      continue;
+    }
+    const g = def.pins.includes("GND") ? at("GND") : null;
+    let supply = 0;
+    if (def.powered) {
+      const vcc = at("VCC");
+      supply = uno && vcc === net(`${uno.id}:5V`) ? 5 : uno && vcc === net(`${uno.id}:3V3`) ? 3.3 : 0;
+      if (!supply || g !== gnd) {
+        problems.push({ kind: "unpowered", part: p.id });
+        modules.set(p.id, { active: false, levels: [] });
+        continue;
+      }
+    }
+    if (def.out) {
+      if (!g) continue;
+      for (const pin of def.out.inputs) res.push({ a: at(pin), b: g, ohms: def.out.ohms, id: `${p.id}:${pin}` });
+      modOuts.push({ id: p.id, pins: def.out.inputs, ohms: def.out.ohms, g });
+      continue;
+    }
+    if (def.joystick) {
+      drivers.push({ n: at("VRX"), v: supply * Math.min(1, Math.max(0, p.value ?? 0.5)), r: 1000 });
+      drivers.push({ n: at("VRY"), v: supply * Math.min(1, Math.max(0, p.value2 ?? 0.5)), r: 1000 });
+      // The button joins SW to GND; released, the pin floats (use INPUT_PULLUP).
+      const down = pressed.has(p.id);
+      if (down) drivers.push({ n: at("SW"), v: 0, r: 50 });
+      modules.set(p.id, { active: down, levels: [] });
+      continue;
+    }
+    const sense = def.sense;
+    if (!sense) continue;
+    const v = sense.ctl === "hold" ? (pressed.has(p.id) ? 1 : 0) : Math.min(1, Math.max(0, p.value ?? sense.start ?? 0));
+    let active = false;
+    if (sense.digital) {
+      active = v >= sense.digital.at;
+      const high = active !== sense.digital.activeLow;
+      drivers.push({ n: at(sense.digital.pin), v: high ? supply : 0, r: 100 });
+    }
+    if (sense.analog) {
+      drivers.push({ n: at(sense.analog.pin), v: supply * Math.min(1, Math.max(0, sense.analog.fn(v))), r: 1000 });
+      if (!sense.digital) active = true; // a powered analog module shows its power light
+    }
+    modules.set(p.id, { active, levels: [] });
+  }
   // A potentiometer is two resistors that share the wiper: 10 kΩ split by the knob.
   // An active buzzer is a load of about 160 Ω (≈ 30 mA at 5 V) that beeps above ~2.5 V.
   const buzzerParts: { id: string; p: string; n: string }[] = [];
@@ -466,6 +537,15 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const volts = (ref: PinRef): number | null => (live ? live.v(netOf(ref)) : null);
   const buzzers = new Set<string>();
   if (live) for (const b of buzzerParts) if (live.v(b.p) - live.v(b.n) > 2.5) buzzers.add(b.id);
+  for (const m of modOuts) {
+    const levels = m.pins.map((pin) => {
+      const n = net(legNode(m.id, pin)!);
+      return live ? Math.max(0, Math.min(1, (live.v(n) - live.v(m.g)) / 5)) : 0;
+    });
+    modules.set(m.id, { active: levels.some((l) => l > 0.5), levels });
+    // An active buzzer module sounds like the plain buzzer.
+    if (c.parts.find((x) => x.id === m.id)?.kind === "buzzmod" && levels[0] > 0.5) buzzers.add(m.id);
+  }
   const piezos = new Map<string, number | null>();
   for (const b of piezoParts) {
     let pin: number | null = null;
@@ -629,7 +709,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

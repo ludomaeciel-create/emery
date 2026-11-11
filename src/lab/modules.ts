@@ -1,0 +1,285 @@
+// Kit modules: the small boards found in Arduino starter kits and the
+// "37 sensors" kits. Each one is described here once (its pins, its look, what
+// it senses or drives, its words in three languages), and the bench, the
+// netlist, the shelf, the schematic and the shopping list all read from it.
+//
+// They plug into the breadboard with a row of header pins (2.54 mm apart, in
+// the order of `pins`). A relay also has screw terminals (COM, NO, NC) for
+// wires. Behaviour is honest but simple: a sensor drives its pins from what the
+// student sets in "This part" (tilt it, bring a magnet, how wet the soil is);
+// an output reads its input pin and lights, beeps, buzzes or clicks.
+
+/** How the top of the board looks (see makeModule in parts.ts). */
+export type ModLook =
+  | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
+  | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
+  | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor";
+
+type T3 = [en: string, fr: string, sw: string];
+
+export interface ModuleDef {
+  kind: string;
+  look: ModLook;
+  /** Board colour, and its size on the mat (mm, x across the pins, z away from them). */
+  pcb: string;
+  w: number;
+  d: number;
+  /** Header pins, left to right. */
+  pins: string[];
+  /** Screw terminals for wires (relay contacts): name → local x, z. */
+  terms?: Record<string, [number, number]>;
+  /**
+   * A sensor: the student's setting is `value` (0–1; a switch is 0 or 1).
+   * `digital`: that pin goes HIGH (or LOW if activeLow) when value ≥ `at`.
+   * `analog`: that pin's voltage is fn(value) × VCC.
+   */
+  sense?: {
+    ctl: "toggle" | "hold" | "slider";
+    /** Label of the control. */
+    label: T3;
+    /** Slider: shown as value × scale with this unit (e.g. 100 and "%"), with min/max of the shown number. */
+    scale?: number;
+    unit?: string;
+    min?: number;
+    start?: number;
+    digital?: { pin: string; activeLow: boolean; at: number };
+    analog?: { pin: string; fn: (v: number) => number };
+  };
+  /** A joystick: VRX, VRY follow two sliders, SW goes to GND while pressed. */
+  joystick?: true;
+  /** A two-legged part whose resistance follows the setting (force sensor): ohms(value). */
+  variable?: { a: string; b: string; ohms: (v: number) => number };
+  /** An output: each input pin is a load to GND; the part is on when its pin is above 2.5 V. */
+  out?: { inputs: string[]; ohms: number; colors?: string[] };
+  /** Needs VCC and GND wired to work. */
+  powered: boolean;
+  price: number;
+  /** What to search for when buying it. */
+  search: string;
+  tags: string;
+  name: T3;
+  about: T3;
+  /** One-line hint under the control. */
+  hint?: T3;
+}
+
+/** A KY-style 3-pin board: signal, VCC, GND. */
+const KY = ["S", "VCC", "GND"];
+/** A comparator board (LM393): analog and digital outputs. */
+const LM393 = ["AO", "GND", "VCC", "DO"];
+
+export const MODULES: ModuleDef[] = [
+  // ─── Switch-like sensors ───────────────────────────────────────────────────
+  {
+    kind: "tilt", look: "tilt", pcb: "#202326", w: 15, d: 20, pins: KY, powered: true, price: 0.6,
+    search: "KY-020 tilt switch module", tags: "tilt ball switch sw-520d ky-020 inclinaison bascule kuinama",
+    sense: { ctl: "toggle", label: ["Tilt it", "L'incliner", "Kiinamishe"], digital: { pin: "S", activeLow: false, at: 0.5 } },
+    name: ["Tilt sensor", "Capteur d'inclinaison", "Kihisi kuinama"],
+    about: ["A little ball rolls inside: S goes HIGH when the board is tilted, LOW when it stands flat. Read it with digitalRead. Pins: S, VCC, GND.", "Une petite bille roule dedans : S passe à HIGH quand la carte est penchée, LOW à plat. Lis-le avec digitalRead. Broches : S, VCC, GND.", "Mpira mdogo huviringika ndani: S inakuwa HIGH bodi ikiinamishwa, LOW ikiwa sawa. Isome kwa digitalRead. Pini: S, VCC, GND."],
+  },
+  {
+    kind: "reed", look: "reed", pcb: "#202326", w: 15, d: 26, pins: KY, powered: true, price: 0.8,
+    search: "KY-021 reed switch module", tags: "reed switch magnet aimant ky-021 interrupteur sumaku door porte mlango",
+    sense: { ctl: "toggle", label: ["Magnet near", "Aimant proche", "Sumaku karibu"], digital: { pin: "S", activeLow: true, at: 0.5 } },
+    name: ["Reed switch (magnet)", "Interrupteur reed (aimant)", "Swichi ya sumaku (reed)"],
+    about: ["Two thin metal blades in a glass tube touch when a magnet comes close: S goes LOW. Used on doors and windows. Pins: S, VCC, GND.", "Deux lames dans un tube de verre se touchent quand un aimant approche : S passe à LOW. Utilisé sur les portes et fenêtres. Broches : S, VCC, GND.", "Vipande viwili vya chuma ndani ya kioo hugusana sumaku ikikaribia: S inakuwa LOW. Hutumika kwenye milango. Pini: S, VCC, GND."],
+  },
+  {
+    kind: "hall", look: "hall", pcb: "#202326", w: 15, d: 20, pins: KY, powered: true, price: 0.6,
+    search: "KY-003 hall magnetic sensor module", tags: "hall effect a3144 magnetic magnétique ky-003 magnet aimant sumaku speed vitesse",
+    sense: { ctl: "toggle", label: ["Magnet near", "Aimant proche", "Sumaku karibu"], digital: { pin: "S", activeLow: true, at: 0.5 } },
+    name: ["Hall sensor (magnet)", "Capteur à effet Hall", "Kihisi Hall (sumaku)"],
+    about: ["A chip that feels a magnet without touching it: S goes LOW near the magnet's south pole. Count wheel turns with it. Pins: S, VCC, GND.", "Une puce qui sent un aimant sans le toucher : S passe à LOW près du pôle sud. Sert à compter les tours d'une roue. Broches : S, VCC, GND.", "Chipu inayohisi sumaku bila kuigusa: S inakuwa LOW karibu na ncha ya kusini. Hesabu mizunguko ya gurudumu nayo. Pini: S, VCC, GND."],
+  },
+  {
+    kind: "touch", look: "touch", pcb: "#C9302C", w: 15, d: 24, pins: ["SIG", "VCC", "GND"], powered: true, price: 0.5,
+    search: "TTP223 capacitive touch sensor module", tags: "touch tactile ttp223 capacitive capacitif kugusa button bouton",
+    sense: { ctl: "hold", label: ["Hold to touch", "Maintiens pour toucher", "Shikilia kugusa"], digital: { pin: "SIG", activeLow: false, at: 0.5 } },
+    name: ["Touch sensor", "Capteur tactile", "Kihisi kugusa"],
+    about: ["A button with no moving parts: SIG goes HIGH while a finger touches the pad. Pins: SIG, VCC, GND.", "Un bouton sans pièce mobile : SIG passe à HIGH tant qu'un doigt touche le rond. Broches : SIG, VCC, GND.", "Kitufe kisicho na sehemu zinazosogea: SIG inakuwa HIGH kidole kikigusa. Pini: SIG, VCC, GND."],
+  },
+  {
+    kind: "knock", look: "knock", pcb: "#202326", w: 15, d: 22, pins: KY, powered: true, price: 0.6,
+    search: "KY-031 knock sensor module", tags: "knock tap frapper ky-031 shock choc kugonga",
+    sense: { ctl: "hold", label: ["Hold to knock", "Maintiens pour frapper", "Shikilia kugonga"], digital: { pin: "S", activeLow: true, at: 0.5 } },
+    name: ["Knock sensor", "Capteur de choc", "Kihisi kugonga"],
+    about: ["A spring inside touches the case when you knock: S goes LOW for a moment. Pins: S, VCC, GND.", "Un ressort touche le boîtier quand on frappe : S passe à LOW un instant. Broches : S, VCC, GND.", "Spring ndani hugusa ganda ukigonga: S inakuwa LOW kwa muda mfupi. Pini: S, VCC, GND."],
+  },
+  {
+    kind: "shake", look: "shake", pcb: "#1D5FA8", w: 14, d: 30, pins: ["DO", "GND", "VCC"], powered: true, price: 0.8,
+    search: "SW-420 vibration sensor module", tags: "vibration shake secouer sw-420 earthquake séisme tetemeko mtetemo",
+    sense: { ctl: "hold", label: ["Hold to shake", "Maintiens pour secouer", "Shikilia kutikisa"], digital: { pin: "DO", activeLow: false, at: 0.5 } },
+    name: ["Vibration sensor", "Capteur de vibration", "Kihisi mtetemo"],
+    about: ["DO goes HIGH while the board shakes (an alarm, a machine that runs). Pins: DO, GND, VCC.", "DO passe à HIGH quand la carte vibre (alarme, machine en marche). Broches : DO, GND, VCC.", "DO inakuwa HIGH bodi ikitetemeka (kengele, mashine inayofanya kazi). Pini: DO, GND, VCC."],
+  },
+  {
+    kind: "irobst", look: "ir", pcb: "#1D5FA8", w: 14, d: 32, pins: ["OUT", "GND", "VCC"], powered: true, price: 0.6,
+    search: "FC-51 IR obstacle avoidance sensor", tags: "ir infrared infrarouge obstacle fc-51 avoidance évitement robot kizuizi",
+    sense: { ctl: "toggle", label: ["Something in front", "Objet devant", "Kitu mbele"], digital: { pin: "OUT", activeLow: true, at: 0.5 } },
+    name: ["IR obstacle sensor", "Capteur d'obstacle IR", "Kihisi kizuizi IR"],
+    about: ["Sends invisible light and sees it bounce back: OUT goes LOW when something is 2–30 cm in front. Robots use it to stop. Pins: OUT, GND, VCC.", "Envoie une lumière invisible et la voit revenir : OUT passe à LOW quand un objet est à 2–30 cm. Les robots l'utilisent pour s'arrêter. Broches : OUT, GND, VCC.", "Hutuma mwanga usioonekana na kuuona ukirudi: OUT inakuwa LOW kitu kikiwa sm 2–30 mbele. Roboti huutumia kusimama. Pini: OUT, GND, VCC."],
+  },
+  {
+    kind: "line", look: "line", pcb: "#1D5FA8", w: 12, d: 30, pins: ["VCC", "GND", "OUT"], powered: true, price: 0.6,
+    search: "TCRT5000 line tracking sensor module", tags: "line follower suiveur de ligne tcrt5000 tracking black noir mstari robot",
+    sense: { ctl: "toggle", label: ["Black line under it", "Ligne noire dessous", "Mstari mweusi chini"], digital: { pin: "OUT", activeLow: false, at: 0.5 } },
+    name: ["Line sensor", "Capteur de ligne", "Kihisi mstari"],
+    about: ["Looks down at the floor: white reflects its light, black does not. OUT is HIGH over a black line. Two of them make a line-following robot. Pins: VCC, GND, OUT.", "Regarde le sol : le blanc renvoie sa lumière, le noir non. OUT est HIGH sur une ligne noire. Deux capteurs font un robot suiveur de ligne. Broches : VCC, GND, OUT.", "Hutazama sakafu: nyeupe huakisi mwanga, nyeusi haiakisi. OUT ni HIGH juu ya mstari mweusi. Viwili hufanya roboti ifuate mstari. Pini: VCC, GND, OUT."],
+  },
+  // ─── Sensors with a level (analog, and a digital threshold) ────────────────
+  {
+    kind: "flame", look: "flame", pcb: "#1D5FA8", w: 14, d: 32, pins: LM393, powered: true, price: 0.8,
+    search: "flame sensor module KY-026 / LM393", tags: "flame fire feu flamme moto ky-026 infrared ir",
+    sense: { ctl: "slider", label: ["Flame nearby", "Flamme proche", "Moto karibu"], scale: 100, unit: "%", start: 0, digital: { pin: "DO", activeLow: true, at: 0.5 }, analog: { pin: "AO", fn: (v) => 0.95 - 0.85 * v } },
+    name: ["Flame sensor", "Capteur de flamme", "Kihisi moto"],
+    about: ["Sees the infrared light of a flame. AO drops as the flame gets closer (analogRead); DO goes LOW past the blue knob's level. Pins: AO, GND, VCC, DO.", "Voit la lumière infrarouge d'une flamme. AO baisse quand la flamme approche (analogRead) ; DO passe à LOW au-delà du réglage du bouton bleu. Broches : AO, GND, VCC, DO.", "Huona mwanga wa infrared wa moto. AO hushuka moto ukikaribia (analogRead); DO inakuwa LOW ukipita kiwango cha kitufe cha bluu. Pini: AO, GND, VCC, DO."],
+  },
+  {
+    kind: "thermistor", look: "thermistor", pcb: "#202326", w: 15, d: 20, pins: KY, powered: true, price: 0.5,
+    search: "KY-013 NTC thermistor module", tags: "thermistor thermistance ntc ky-013 temperature température joto analog",
+    sense: {
+      ctl: "slider", label: ["Temperature", "Température", "Joto"], scale: 100, unit: "°C", start: 0.25,
+      // 10 kΩ NTC (B = 3950) under a 10 kΩ resistor: the voltage rises as it gets warmer. value × 100 = °C.
+      analog: { pin: "S", fn: (v) => { const t = v * 100 + 273.15; const r = 10_000 * Math.exp(3950 * (1 / t - 1 / 298.15)); return 10_000 / (r + 10_000); } },
+    },
+    name: ["Thermistor (temperature)", "Thermistance (température)", "Thermistor (joto)"],
+    about: ["A resistor that changes with heat. S rises as it gets warmer: at 25 °C it reads about 512 with analogRead. Pins: S, VCC, GND.", "Une résistance qui change avec la chaleur. S monte quand il fait plus chaud : à 25 °C, analogRead donne environ 512. Broches : S, VCC, GND.", "Kipinga kinachobadilika na joto. S hupanda joto likiongezeka: kwa 25 °C analogRead inatoa karibu 512. Pini: S, VCC, GND."],
+  },
+  {
+    kind: "water", look: "water", pcb: "#C9302C", w: 20, d: 62, pins: ["S", "VCC", "GND"], powered: true, price: 0.6,
+    search: "water level sensor module", tags: "water level niveau d'eau maji kiwango rain tank réservoir analog",
+    sense: { ctl: "slider", label: ["Water depth", "Profondeur d'eau", "Kina cha maji"], scale: 100, unit: "%", start: 0, analog: { pin: "S", fn: (v) => 0.02 + 0.68 * v } },
+    name: ["Water level sensor", "Capteur de niveau d'eau", "Kihisi kiwango cha maji"],
+    about: ["The copper lines in the water carry a little current: S rises the deeper it sits (analogRead about 0 when dry, about 700 when full). Pins: S, VCC, GND.", "Les pistes de cuivre dans l'eau laissent passer un peu de courant : S monte avec la profondeur (analogRead vers 0 à sec, vers 700 plein). Broches : S, VCC, GND.", "Mistari ya shaba ndani ya maji hupitisha umeme kidogo: S hupanda kadri kina kinavyoongezeka (analogRead karibu 0 ikiwa kavu, 700 ikijaa). Pini: S, VCC, GND."],
+  },
+  {
+    kind: "soil", look: "soil", pcb: "#202326", w: 20, d: 60, pins: LM393, powered: true, price: 0.8,
+    search: "FC-28 soil moisture sensor", tags: "soil moisture humidité du sol udongo unyevu plant plante mmea garden jardin bustani fc-28",
+    sense: { ctl: "slider", label: ["Soil wetness", "Humidité du sol", "Unyevu wa udongo"], scale: 100, unit: "%", start: 0.3, digital: { pin: "DO", activeLow: true, at: 0.4 }, analog: { pin: "AO", fn: (v) => 0.98 - 0.68 * v } },
+    name: ["Soil moisture sensor", "Capteur d'humidité du sol", "Kihisi unyevu wa udongo"],
+    about: ["Push the fork into the soil. AO drops as the soil gets wetter (dry ≈ 1000, wet ≈ 300 with analogRead); DO goes LOW when wet. Water a plant by itself! Pins: AO, GND, VCC, DO.", "Plante la fourche dans la terre. AO baisse quand le sol est plus humide (sec ≈ 1000, mouillé ≈ 300 avec analogRead) ; DO passe à LOW si humide. Arrose une plante tout seul ! Broches : AO, GND, VCC, DO.", "Chomeka uma kwenye udongo. AO hushuka udongo ukiwa na maji zaidi (kavu ≈ 1000, mbichi ≈ 300 kwa analogRead); DO inakuwa LOW ukiwa na maji. Mwagilia mmea wenyewe! Pini: AO, GND, VCC, DO."],
+  },
+  {
+    kind: "rain", look: "rain", pcb: "#202326", w: 40, d: 46, pins: LM393, powered: true, price: 0.8,
+    search: "FC-37 / YL-83 rain sensor module", tags: "rain pluie mvua drop goutte fc-37 yl-83 weather météo",
+    sense: { ctl: "slider", label: ["Rain on the plate", "Pluie sur la plaque", "Mvua kwenye bamba"], scale: 100, unit: "%", start: 0, digital: { pin: "DO", activeLow: true, at: 0.3 }, analog: { pin: "AO", fn: (v) => 0.98 - 0.8 * v } },
+    name: ["Rain sensor", "Capteur de pluie", "Kihisi mvua"],
+    about: ["Drops of rain join the lines on the plate: AO drops with more rain, DO goes LOW when it rains. Pins: AO, GND, VCC, DO.", "Les gouttes relient les pistes de la plaque : AO baisse avec la pluie, DO passe à LOW quand il pleut. Broches : AO, GND, VCC, DO.", "Matone ya mvua huunganisha mistari ya bamba: AO hushuka mvua ikiongezeka, DO inakuwa LOW mvua ikinyesha. Pini: AO, GND, VCC, DO."],
+  },
+  {
+    kind: "mq2", look: "gas", pcb: "#202326", w: 22, d: 32, pins: LM393, powered: true, price: 1.5,
+    search: "MQ-2 gas smoke sensor module", tags: "gas gaz smoke fumée moshi mq-2 mq2 lpg butane fire alarm alarme",
+    sense: { ctl: "slider", label: ["Smoke / gas", "Fumée / gaz", "Moshi / gesi"], scale: 100, unit: "%", start: 0, digital: { pin: "DO", activeLow: true, at: 0.5 }, analog: { pin: "AO", fn: (v) => 0.08 + 0.82 * v } },
+    name: ["Gas sensor MQ-2", "Capteur de gaz MQ-2", "Kihisi gesi MQ-2"],
+    about: ["Smells smoke and cooking gas (it warms up inside). AO rises with more gas; DO goes LOW past the knob's level. Pins: AO, GND, VCC, DO.", "Sent la fumée et le gaz de cuisine (il chauffe dedans). AO monte avec le gaz ; DO passe à LOW au-delà du réglage. Broches : AO, GND, VCC, DO.", "Hunusa moshi na gesi ya kupikia (hupata joto ndani). AO hupanda gesi ikiongezeka; DO inakuwa LOW ukipita kiwango. Pini: AO, GND, VCC, DO."],
+  },
+  {
+    kind: "mq135", look: "gas", pcb: "#1D5FA8", w: 22, d: 32, pins: LM393, powered: true, price: 2,
+    search: "MQ-135 air quality sensor module", tags: "air quality qualité de l'air hewa mq-135 mq135 co2 pollution",
+    sense: { ctl: "slider", label: ["Bad air", "Air pollué", "Hewa mbaya"], scale: 100, unit: "%", start: 0.1, digital: { pin: "DO", activeLow: true, at: 0.5 }, analog: { pin: "AO", fn: (v) => 0.1 + 0.8 * v } },
+    name: ["Air quality sensor MQ-135", "Capteur de qualité d'air MQ-135", "Kihisi ubora wa hewa MQ-135"],
+    about: ["Feels dirty air (smoke, CO₂, ammonia). AO rises when the air is worse; DO goes LOW past the knob's level. Pins: AO, GND, VCC, DO.", "Sent l'air sale (fumée, CO₂, ammoniac). AO monte quand l'air est pire ; DO passe à LOW au-delà du réglage. Broches : AO, GND, VCC, DO.", "Huhisi hewa chafu (moshi, CO₂, amonia). AO hupanda hewa ikiwa mbaya zaidi; DO inakuwa LOW ukipita kiwango. Pini: AO, GND, VCC, DO."],
+  },
+  {
+    kind: "lightmod", look: "ldr", pcb: "#202326", w: 15, d: 20, pins: KY, powered: true, price: 0.5,
+    search: "KY-018 photoresistor module", tags: "light lumière mwanga photoresistor ldr ky-018 module analog",
+    sense: { ctl: "slider", label: ["Light", "Lumière", "Mwanga"], scale: 100, unit: "%", start: 0.6, analog: { pin: "S", fn: (v) => 0.95 - 0.85 * v } },
+    name: ["Light module KY-018", "Module lumière KY-018", "Moduli ya mwanga KY-018"],
+    about: ["A light sensor already wired with its resistor. S drops in bright light (analogRead: dark ≈ 970, bright ≈ 100). Pins: S, VCC, GND.", "Un capteur de lumière déjà câblé avec sa résistance. S baisse en pleine lumière (analogRead : noir ≈ 970, clair ≈ 100). Broches : S, VCC, GND.", "Kihisi mwanga kilichounganishwa tayari na kipinga chake. S hushuka kwenye mwanga mkali (analogRead: giza ≈ 970, mwanga ≈ 100). Pini: S, VCC, GND."],
+  },
+  {
+    kind: "fsr", look: "fsr", pcb: "#202326", w: 12, d: 44, pins: ["1", "2"], powered: false, price: 4,
+    search: "FSR402 force sensitive resistor", tags: "force pressure pression fsr fsr402 weight poids uzito shinikizo",
+    variable: { a: "1", b: "2", ohms: (v) => (v <= 0.01 ? 10_000_000 : 300 + 100_000 * Math.pow(1 - v, 3)) },
+    sense: { ctl: "slider", label: ["Press", "Pression", "Bonyeza"], scale: 100, unit: "%", start: 0 },
+    name: ["Force sensor (FSR)", "Capteur de force (FSR)", "Kihisi nguvu (FSR)"],
+    about: ["A pad whose resistance drops when you press it (very high when untouched, a few hundred Ω pressed hard). Put it with a 10 kΩ resistor to make a voltage for analogRead. Two legs, no direction.", "Une pastille dont la résistance baisse quand on appuie (très grande au repos, quelques centaines d'Ω très appuyée). Avec une résistance de 10 kΩ, elle donne une tension pour analogRead. Deux pattes, sans sens.", "Kibao ambacho upinzani wake hushuka ukibonyeza (mkubwa sana bila kuguswa, mamia ya Ω ukibonyeza sana). Kiweke na kipinga cha 10 kΩ kupata volti ya analogRead. Miguu miwili, bila mwelekeo."],
+  },
+  {
+    kind: "joystick", look: "joystick", pcb: "#202326", w: 26, d: 34, pins: ["GND", "VCC", "VRX", "VRY", "SW"], powered: true, price: 1.2,
+    search: "KY-023 joystick module", tags: "joystick manette ky-023 xy thumb stick game jeu mchezo",
+    joystick: true,
+    name: ["Joystick", "Joystick", "Joystick"],
+    about: ["Two knobs in one stick. VRX and VRY give 0–1023 with analogRead (512 in the middle); SW is a button that connects to GND when you push the stick: use pinMode(pin, INPUT_PULLUP). Pins: GND, VCC, VRX, VRY, SW.", "Deux potentiomètres dans un manche. VRX et VRY donnent 0–1023 avec analogRead (512 au milieu) ; SW est un bouton relié à GND quand on enfonce : utilise pinMode(pin, INPUT_PULLUP). Broches : GND, VCC, VRX, VRY, SW.", "Visu viwili ndani ya kijiti kimoja. VRX na VRY hutoa 0–1023 kwa analogRead (512 katikati); SW ni kitufe kinachounganisha GND ukibonyeza kijiti: tumia pinMode(pin, INPUT_PULLUP). Pini: GND, VCC, VRX, VRY, SW."],
+    hint: ["Move the stick with the two sliders; hold the button to press it.", "Bouge le manche avec les deux curseurs ; maintiens le bouton pour l'enfoncer.", "Sogeza kijiti kwa vitelezi viwili; shikilia kitufe kukibonyeza."],
+  },
+  // ─── Outputs ───────────────────────────────────────────────────────────────
+  {
+    kind: "relay", look: "relay", pcb: "#1D5FA8", w: 26, d: 50, pins: ["S", "VCC", "GND"], powered: true, price: 1.2,
+    terms: { NC: [-6.5, 44], COM: [0, 44], NO: [6.5, 44] },
+    out: { inputs: ["S"], ohms: 10_000 },
+    search: "KY-019 5V 1-channel relay module", tags: "relay relais ky-019 switch interrupteur 220v lamp lampe pump pompe pampu taa",
+    name: ["Relay module", "Module relais", "Moduli ya relay"],
+    about: ["A switch that the Arduino turns on. S HIGH: it clicks, the red light goes on and COM joins NO (NC opens). Wire a lamp, a pump or a motor through COM and NO with its own battery. Pins: S, VCC, GND; screws NC, COM, NO.", "Un interrupteur commandé par l'Arduino. S à HIGH : il claque, la lumière rouge s'allume et COM rejoint NO (NC s'ouvre). Branche une lampe, une pompe ou un moteur entre COM et NO avec sa propre pile. Broches : S, VCC, GND ; bornes NC, COM, NO.", "Swichi inayowashwa na Arduino. S ikiwa HIGH: inalia 'klik', taa nyekundu inawaka na COM inaungana na NO (NC inafunguka). Unganisha taa, pampu au mota kupitia COM na NO na betri yake. Pini: S, VCC, GND; skrubu NC, COM, NO."],
+  },
+  {
+    kind: "laser", look: "laser", pcb: "#202326", w: 15, d: 22, pins: ["S", "VCC", "GND"], powered: false, price: 0.8,
+    out: { inputs: ["S"], ohms: 170 },
+    search: "KY-008 laser module 650nm", tags: "laser ky-008 red rouge nyekundu beam rayon mwale security sécurité",
+    name: ["Laser module", "Module laser", "Moduli ya leza"],
+    about: ["A small red laser: it shines while S is HIGH (about 25 mA, fine for a pin). Never point it at eyes. The middle pin is not used; GND to GND. Pins: S, (VCC), GND.", "Un petit laser rouge : il brille tant que S est HIGH (environ 25 mA, ça va pour une broche). Ne le pointe jamais vers les yeux. La broche du milieu ne sert pas ; GND au GND. Broches : S, (VCC), GND.", "Leza ndogo nyekundu: inawaka S ikiwa HIGH (karibu mA 25, sawa kwa pini). Usiielekeze machoni kamwe. Pini ya katikati haitumiki; GND kwa GND. Pini: S, (VCC), GND."],
+  },
+  {
+    kind: "led2", look: "led2", pcb: "#202326", w: 15, d: 20, pins: ["GND", "R", "G"], powered: false, price: 0.4,
+    out: { inputs: ["R", "G"], ohms: 330, colors: ["#FF3B4E", "#22D36F"] },
+    search: "KY-011 two color LED module", tags: "two colour bicolore led ky-011 red green rouge vert rangi mbili",
+    name: ["Two-colour LED", "LED bicolore", "LED ya rangi mbili"],
+    about: ["Red and green LEDs in one dome, with their resistors on the board. R HIGH: red; G HIGH: green; both: yellow-orange. Pins: GND, R, G.", "Une LED rouge et une verte dans le même dôme, avec leurs résistances. R à HIGH : rouge ; G : vert ; les deux : orangé. Broches : GND, R, G.", "LED nyekundu na kijani ndani ya kuba moja, na vipinga vyake. R HIGH: nyekundu; G HIGH: kijani; zote: rangi ya chungwa. Pini: GND, R, G."],
+  },
+  {
+    kind: "led7", look: "led7", pcb: "#202326", w: 15, d: 20, pins: ["S", "VCC", "GND"], powered: false, price: 0.5,
+    out: { inputs: ["S"], ohms: 330 },
+    search: "KY-034 7 color flash LED module", tags: "7 colour flash led ky-034 rainbow arc-en-ciel upinde disco",
+    name: ["7-colour flashing LED", "LED 7 couleurs clignotante", "LED ya rangi 7 inayomulika"],
+    about: ["An LED with its own tiny chip: give S HIGH and it changes colour by itself. Pins: S, (VCC), GND.", "Une LED avec sa propre puce : mets S à HIGH et elle change de couleur toute seule. Broches : S, (VCC), GND.", "LED yenye chipu yake ndogo: ipe S HIGH na inabadilisha rangi yenyewe. Pini: S, (VCC), GND."],
+  },
+  {
+    kind: "traffic", look: "traffic", pcb: "#202326", w: 12, d: 34, pins: ["R", "Y", "G", "GND"], powered: false, price: 0.6,
+    out: { inputs: ["R", "Y", "G"], ohms: 330, colors: ["#FF3B4E", "#FFC21A", "#22D36F"] },
+    search: "traffic light LED module", tags: "traffic light feu tricolore taa za barabarani module red yellow green",
+    name: ["Traffic-light module", "Module feu tricolore", "Moduli ya taa za barabarani"],
+    about: ["Red, yellow and green LEDs with their resistors already on the board: no breadboard wiring. Each pin HIGH lights its colour. Pins: R, Y, G, GND.", "Trois LED rouge, jaune et verte avec leurs résistances : pas de câblage sur la plaque. Chaque broche à HIGH allume sa couleur. Broches : R, Y, G, GND.", "LED nyekundu, njano na kijani pamoja na vipinga vyake: hakuna kuunganisha kwenye ubao. Kila pini HIGH inawasha rangi yake. Pini: R, Y, G, GND."],
+  },
+  {
+    kind: "buzzmod", look: "buzzer", pcb: "#202326", w: 15, d: 22, pins: ["S", "VCC", "GND"], powered: false, price: 0.6,
+    out: { inputs: ["S"], ohms: 200 },
+    search: "KY-012 active buzzer module", tags: "buzzer module ky-012 beep bip kengele alarm",
+    name: ["Buzzer module", "Module buzzer", "Moduli ya buzzer"],
+    about: ["An active buzzer on a board: it beeps while S is HIGH. Pins: S, (VCC), GND.", "Un buzzer actif sur une carte : il bipe tant que S est HIGH. Broches : S, (VCC), GND.", "Buzzer hai kwenye bodi: inalia S ikiwa HIGH. Pini: S, (VCC), GND."],
+  },
+  {
+    kind: "vmotor", look: "vmotor", pcb: "#202326", w: 18, d: 24, pins: ["IN", "VCC", "GND"], powered: true, price: 1,
+    out: { inputs: ["IN"], ohms: 10_000 },
+    search: "vibration motor module", tags: "vibration motor moteur vibreur phone téléphone simu mtetemo",
+    name: ["Vibration motor", "Moteur vibreur", "Mota ya mtetemo"],
+    about: ["The little motor that makes a phone buzz, with a transistor on the board: IN HIGH and it shakes. Pins: IN, VCC, GND.", "Le petit moteur qui fait vibrer un téléphone, avec un transistor sur la carte : IN à HIGH et il vibre. Broches : IN, VCC, GND.", "Mota ndogo inayotetemesha simu, na transistor kwenye bodi: IN HIGH na inatetemeka. Pini: IN, VCC, GND."],
+  },
+];
+
+const BY_KIND = new Map(MODULES.map((m) => [m.kind, m]));
+export function moduleDef(kind: string | undefined): ModuleDef | undefined {
+  return kind ? BY_KIND.get(kind) : undefined;
+}
+
+/** Local positions of the header pins (x along the row, z = 0). */
+export function moduleLegs(def: ModuleDef): Record<string, [number, number]> {
+  const n = def.pins.length;
+  return Object.fromEntries(def.pins.map((p, i) => [p, [(i - (n - 1) / 2) * 2.54, 0] as [number, number]]));
+}
+
+/** The module's starting setting. */
+export function moduleStart(def: ModuleDef): number {
+  return def.sense?.start ?? (def.joystick ? 0.5 : 0);
+}
+
+/** Words for the lab dictionaries: lab.part.<kind>, lab.about.<kind>, lab.mod.<kind>.label, .hint. */
+export function moduleTexts(lang: 0 | 1 | 2): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of MODULES) {
+    out[`lab.part.${m.kind}`] = m.name[lang];
+    out[`lab.about.${m.kind}`] = m.about[lang];
+    if (m.sense) out[`lab.mod.${m.kind}.label`] = m.sense.label[lang];
+    if (m.hint) out[`lab.mod.${m.kind}.hint`] = m.hint[lang];
+  }
+  return out;
+}
