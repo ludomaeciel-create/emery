@@ -52,6 +52,12 @@ export class Uno {
   onPin: (c: PinChange) => void = () => {};
   onSerial: (line: string) => void = () => {};
   onTick: () => void = () => {};
+  /**
+   * Every change of an output pin, the moment it happens (chips like a shift
+   * register or a display listen here: their clock pins change thousands of
+   * times a second, too fast for the circuit to be solved each time).
+   */
+  onEdge: (pin: number, high: boolean) => void = () => {};
   /** A short HIGH pulse just ended on `pin` (µs long). */
   onPulse: (pin: number, us: number) => void = () => {};
   private rise = new Float64Array(20);
@@ -227,6 +233,7 @@ export class Uno {
           const high = (value >> i) & 1;
           if (high !== this.levels[pin]) {
             this.levels[pin] = high;
+            this.onEdge(pin, !!high);
             const t = this.time;
             const wasPulsing = this.isPulsing(pin);
             // Short HIGH pulses (servo signals, ultrasonic triggers) are measured

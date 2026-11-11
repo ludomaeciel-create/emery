@@ -58,12 +58,12 @@ void delayMicroseconds(unsigned int us) {
 static volatile uint8_t *ddr(uint8_t pin) { return pin < 8 ? &DDRD : pin < 14 ? &DDRB : &DDRC; }
 static volatile uint8_t *port(uint8_t pin) { return pin < 8 ? &PORTD : pin < 14 ? &PORTB : &PORTC; }
 static volatile uint8_t *inp(uint8_t pin) { return pin < 8 ? &PIND : pin < 14 ? &PINB : &PINC; }
-static uint8_t bit(uint8_t pin) { return 1 << (pin < 8 ? pin : pin < 14 ? pin - 8 : pin - 14); }
+static uint8_t pinbit(uint8_t pin) { return 1 << (pin < 8 ? pin : pin < 14 ? pin - 8 : pin - 14); }
 
 void pinMode(uint8_t pin, uint8_t mode) {
   if (pin > 19) return;
-  if (mode == OUTPUT) *ddr(pin) |= bit(pin);
-  else { *ddr(pin) &= ~bit(pin); if (mode == INPUT_PULLUP) *port(pin) |= bit(pin); else *port(pin) &= ~bit(pin); }
+  if (mode == OUTPUT) *ddr(pin) |= pinbit(pin);
+  else { *ddr(pin) &= ~pinbit(pin); if (mode == INPUT_PULLUP) *port(pin) |= pinbit(pin); else *port(pin) &= ~pinbit(pin); }
 }
 
 // Disconnect a pin from its PWM timer (digitalWrite after analogWrite).
@@ -81,12 +81,12 @@ static void pwmOff(uint8_t pin) {
 void digitalWrite(uint8_t pin, uint8_t value) {
   if (pin > 19) return;
   pwmOff(pin);
-  if (value) *port(pin) |= bit(pin); else *port(pin) &= ~bit(pin);
+  if (value) *port(pin) |= pinbit(pin); else *port(pin) &= ~pinbit(pin);
 }
 
 int digitalRead(uint8_t pin) {
   if (pin > 19) return LOW;
-  return (*inp(pin) & bit(pin)) ? HIGH : LOW;
+  return (*inp(pin) & pinbit(pin)) ? HIGH : LOW;
 }
 
 // PWM like the Arduino Uno: pins 5 and 6 on timer 0 (fast, ~980 Hz), 9 and 10
@@ -165,7 +165,7 @@ void tone(uint8_t pin, unsigned int freq, unsigned long duration) {
   uint8_t s = SREG; cli();
   toneToggles = duration ? (long)(2UL * freq * duration / 1000UL) : -1;
   tonePort = port(pin);
-  toneMask = bit(pin);
+  toneMask = pinbit(pin);
   tonePin = pin;
   TCCR2A = 1 << WGM21;
   TCCR2B = cs + 1;
@@ -274,4 +274,25 @@ int main() {
   sei();
   setup();
   for (;;) loop();
+}
+
+// Send a byte one bit at a time: data on `dataPin`, a pulse on `clockPin` for each bit (like the Arduino core).
+void shiftOut(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder, uint8_t val) {
+  for (uint8_t i = 0; i < 8; i++) {
+    if (bitOrder == LSBFIRST) digitalWrite(dataPin, val & 1), val >>= 1;
+    else digitalWrite(dataPin, (val & 128) != 0), val <<= 1;
+    digitalWrite(clockPin, HIGH);
+    digitalWrite(clockPin, LOW);
+  }
+}
+
+uint8_t shiftIn(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder) {
+  uint8_t value = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    digitalWrite(clockPin, HIGH);
+    if (bitOrder == LSBFIRST) value |= digitalRead(dataPin) << i;
+    else value |= digitalRead(dataPin) << (7 - i);
+    digitalWrite(clockPin, LOW);
+  }
+  return value;
 }

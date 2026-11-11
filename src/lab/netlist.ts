@@ -31,6 +31,8 @@ export interface SensorWorld {
   loud(id: string): boolean;
   /** Extra warmth on a temperature sensor, °C (a hand holding it). */
   heat?(id: string): number;
+  /** A shift register's state: its output latch (Q0–Q7) and its shift stage (bit 7 is on Q7S). */
+  shift?(id: string): { latch: number; stage: number };
 }
 
 export const QUIET_ROOM: SensorWorld = { light: () => 0.6, motion: () => false, loud: () => false };
@@ -44,7 +46,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire";
+  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -96,6 +98,15 @@ export interface Solved {
    * an output's `levels` are 0–1 per input pin (a relay is on at 1).
    */
   modules: Map<string, { active: boolean; levels: number[] }>;
+  /**
+   * Chips the code talks to with fast pulses (the simulator feeds them pin
+   * changes directly): which Arduino pin is on each of their inputs. A pin
+   * value can also be "5V" or "GND" when tied there, or null when not wired to the Arduino.
+   * `from`: the chip whose Q7S feeds this one's DS (a chain).
+   */
+  buses: { id: string; chip: string; pins: Record<string, number | "5V" | "GND" | null>; from?: string }[];
+  /** Arduino pins that only talk to such chips (their changes need no full solve). */
+  busPins: Set<number>;
   problems: Problem[];
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
@@ -166,6 +177,12 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (a2 && b2) u.join(a2, b2);
     if (pressed.has(p.id) && a1 && a2) u.join(a1, a2);
   }
+  // A 7-segment display's two COM legs are joined inside it.
+  for (const p of c.parts) {
+    if (p.type !== "mod" || moduleDef(p.kind)?.chip !== "seg7") continue;
+    const a = legNode(p.id, "COM"), b = legNode(p.id, "COM2");
+    if (a && b) u.join(a, b);
+  }
   // A relay's contacts: COM touches NO while it is on (from the last solve), NC otherwise.
   for (const p of c.parts) {
     if (p.type !== "mod" || p.kind !== "relay") continue;
@@ -227,6 +244,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (p.type === "led") diodeSpecs.push({ id: p.id, part: p.id, a: "A", k: "K", color: p.color });
     // Inside an RGB LED the green and blue chips need about 3 V, the red about 2 V.
     if (p.type === "rgb") for (const [leg, col, vf] of [["R", "#FF3B4E", 2.0], ["G", "#22D36F", 3.0], ["B", "#3A8DDE", 3.0]] as const) diodeSpecs.push({ id: `${p.id}:${leg}`, part: p.id, a: leg, k: "K", color: col, vf });
+    // A 7-segment display: eight red LEDs (A–G and the dot) on one common cathode.
+    if (p.type === "mod" && moduleDef(p.kind)?.chip === "seg7") for (const seg of ["A", "B", "C", "D", "E", "F", "G", "DP"]) diodeSpecs.push({ id: `${p.id}:${seg}`, part: p.id, a: seg, k: "COM", color: "#FF3B4E" });
   }
   const flagged = new Set<string>();
   for (const d of diodeSpecs) {
@@ -406,6 +425,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   // Kit modules (modules.ts): powered from the Uno's 5 V or 3.3 V, they drive
   // their outputs from the student's setting, or load their inputs.
   const modules = new Map<string, { active: boolean; levels: number[] }>();
+  const buses: Solved["buses"] = [];
+  const busPins = new Set<number>();
   const modOuts: { id: string; pins: string[]; ohms: number; g: string }[] = [];
   for (const p of c.parts) {
     if (p.type !== "mod") continue;
@@ -432,6 +453,39 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         modules.set(p.id, { active: false, levels: [] });
         continue;
       }
+    }
+    if (def.chip === "seg7") continue; // its LEDs are solved with the others
+    if (def.chip === "595") {
+      const unoPin = (n: string): number | "5V" | "GND" | null => {
+        if (n === gnd) return "GND";
+        if (uno && n === net(`${uno.id}:5V`)) return "5V";
+        if (uno) for (let i = 0; i < 20; i++) if (net(`${uno.id}:${i < 14 ? `D${i}` : `A${i - 14}`}`) === n) return i;
+        return null;
+      };
+      const pins: Record<string, number | "5V" | "GND" | null> = {};
+      for (const pin of ["DS", "SHCP", "STCP", "MR", "OE"]) pins[pin] = unoPin(at(pin));
+      // A DS fed by another register's Q7S: a chain.
+      const from = c.parts.find((q) => q !== p && q.type === "mod" && moduleDef(q.kind)?.chip === "595" && legNode(q.id, "Q7S") && net(legNode(q.id, "Q7S")!) === at("DS"))?.id;
+      for (const pin of ["MR", "OE"]) if (pins[pin] === null) problems.push({ kind: "floating", part: p.id, pin });
+      if (pins.DS === null && !from) problems.push({ kind: "floating", part: p.id, pin: "DS" });
+      for (const pin of ["SHCP", "STCP"]) if (pins[pin] === null) problems.push({ kind: "floating", part: p.id, pin });
+      buses.push({ id: p.id, chip: "595", pins, from });
+      for (const pin of ["DS", "SHCP", "STCP"]) if (typeof pins[pin] === "number") busPins.add(pins[pin] as number);
+      // Outputs: on unless OE is HIGH (a pin set HIGH, or tied to 5 V).
+      const oe = pins.OE;
+      const enabled = oe === "GND" || (typeof oe === "number" && chip?.mode(oe) === "out-low");
+      const st = world.shift?.(p.id) ?? { latch: 0, stage: 0 };
+      const latch = pins.MR === "GND" ? 0 : st.latch;
+      const levels: number[] = [];
+      for (let i = 0; i < 8; i++) {
+        const on = (latch >> i) & 1;
+        levels.push(enabled ? on : 0);
+        // A 74HC595 output is a strong push-pull pin (about 50 Ω at 5 V).
+        if (enabled) drivers.push({ n: at(`Q${i}`), v: on ? supply : 0, r: 50 });
+      }
+      drivers.push({ n: at("Q7S"), v: (st.stage >> 7) & 1 ? supply : 0, r: 50 });
+      modules.set(p.id, { active: enabled, levels });
+      continue;
     }
     if (def.out) {
       if (!g) continue;
@@ -709,7 +763,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, buses, busPins, screens, problems, netOf, volts, currentOf, ohmsBetween };
 }
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────

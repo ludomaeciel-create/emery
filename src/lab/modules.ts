@@ -13,7 +13,8 @@
 export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
-  | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor";
+  | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
+  | "dip" | "seg7";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -24,8 +25,14 @@ export interface ModuleDef {
   pcb: string;
   w: number;
   d: number;
-  /** Header pins, left to right. */
+  /** Header pins, left to right. A chip (`dip`): pins by number, 1 to N (1 bottom left, counting round). */
   pins: string[];
+  /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
+  dip?: boolean;
+  /** What the chip does (the netlist and the simulator have code for each). */
+  chip?: "595" | "seg7";
+  /** Text printed on a chip. */
+  marking?: string;
   /** Screw terminals for wires (relay contacts): name → local x, z. */
   terms?: Record<string, [number, number]>;
   /**
@@ -69,6 +76,29 @@ const KY = ["S", "VCC", "GND"];
 const LM393 = ["AO", "GND", "VCC", "DO"];
 
 export const MODULES: ModuleDef[] = [
+  // ─── Chips and displays that straddle the breadboard ──────────────────────
+  {
+    kind: "hc595", look: "dip", chip: "595", dip: true, marking: "74HC595", pcb: "#16181B", w: 20, d: 8, powered: true, price: 0.3,
+    pins: ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6", "Q7", "GND", "Q7S", "MR", "SHCP", "STCP", "OE", "DS", "Q0", "VCC"],
+    search: "74HC595 shift register DIP-16", tags: "74hc595 595 shift register registre à décalage chip puce ic dip shiftout 8 outputs sorties",
+    name: ["Shift register 74HC595", "Registre à décalage 74HC595", "Rejista ya kuhamisha 74HC595"],
+    about: [
+      "8 more outputs from 3 Arduino pins. shiftOut(DS, SHCP, MSBFIRST, b) sends a byte, then a pulse on STCP (the latch) puts it on Q0–Q7 at once. Wire VCC and MR to 5V, GND and OE to GND. Q7S goes to the next chip's DS to chain them. The notch marks pin 1's end.",
+      "8 sorties de plus avec 3 broches. shiftOut(DS, SHCP, MSBFIRST, b) envoie un octet, puis une impulsion sur STCP (le verrou) le met sur Q0–Q7 d'un coup. VCC et MR au 5V, GND et OE au GND. Q7S va au DS de la puce suivante pour les enchaîner. L'encoche marque le côté de la broche 1.",
+      "Matokeo 8 zaidi kutoka pini 3 za Arduino. shiftOut(DS, SHCP, MSBFIRST, b) hutuma baiti, kisha mpigo kwenye STCP (kufuli) huiweka kwenye Q0–Q7 mara moja. VCC na MR kwa 5V, GND na OE kwa GND. Q7S huenda kwa DS ya chipu inayofuata kuziunganisha. Mfuo unaonyesha upande wa pini 1.",
+    ],
+  },
+  {
+    kind: "seg7", look: "seg7", chip: "seg7", dip: true, pcb: "#16181B", w: 13, d: 19, powered: false, price: 0.3,
+    pins: ["E", "D", "COM", "C", "DP", "B", "A", "COM2", "F", "G"],
+    search: "5161AS 1 digit 7 segment display common cathode", tags: "7 segment seven sept segments display afficheur digit chiffre namba 5161as common cathode",
+    name: ["7-segment display", "Afficheur 7 segments", "Onyesho la sehemu 7"],
+    about: [
+      "Eight LEDs in the shape of an 8 (segments A–G and the dot DP), with one shared minus (COM, common cathode: both COM pins to GND). Each segment needs its own resistor (220 Ω) from an Arduino pin. Top legs: G F COM A B; bottom legs: E D COM C DP.",
+      "Huit LED en forme de 8 (segments A–G et le point DP) avec un moins commun (COM, cathode commune : les deux COM au GND). Chaque segment a besoin de sa résistance (220 Ω) depuis une broche. Pattes du haut : G F COM A B ; du bas : E D COM C DP.",
+      "LED nane zenye umbo la 8 (sehemu A–G na nukta DP), na hasi moja ya pamoja (COM: COM zote mbili kwa GND). Kila sehemu inahitaji kipinga chake (220 Ω) kutoka pini ya Arduino. Miguu ya juu: G F COM A B; ya chini: E D COM C DP.",
+    ],
+  },
   // ─── Switch-like sensors ───────────────────────────────────────────────────
   {
     kind: "tilt", look: "tilt", pcb: "#202326", w: 15, d: 20, pins: KY, powered: true, price: 0.6,
@@ -264,6 +294,14 @@ export function moduleDef(kind: string | undefined): ModuleDef | undefined {
 /** Local positions of the header pins (x along the row, z = 0). */
 export function moduleLegs(def: ModuleDef): Record<string, [number, number]> {
   const n = def.pins.length;
+  if (def.dip) {
+    // Pins 1…N/2 along row f (left to right), then back along row e (right to left).
+    const half = n / 2;
+    return Object.fromEntries(def.pins.map((p, i) => {
+      const x = i < half ? (i - (half - 1) / 2) * 2.54 : ((half - 1) / 2 - (i - half)) * 2.54;
+      return [p, [x, i < half ? 3.2 : -3.2] as [number, number]];
+    }));
+  }
   return Object.fromEntries(def.pins.map((p, i) => [p, [(i - (n - 1) / 2) * 2.54, 0] as [number, number]]));
 }
 

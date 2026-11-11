@@ -78,7 +78,7 @@ function model(it: CatalogItem): THREE.Object3D {
       if (!def) return makeBlock();
       const m = makeModule(def);
       // Show outputs lit, so the shelf picture says what they do.
-      m.set(true, def.look === "laser" ? [0] : [1, 1, 1]);
+      m.set(true, def.look === "laser" ? [0] : def.look === "seg7" ? [1, 1, 1, 1, 1, 1, 1, 0] : [1, 1, 1]);
       m.tick?.(1200);
       return m.group;
     }

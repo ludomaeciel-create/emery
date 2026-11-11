@@ -23,6 +23,7 @@ import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { MODULES, moduleDef, moduleStart } from "./modules";
+import { ShiftRegisters } from "./devices";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -203,7 +204,14 @@ function placedLamp() {
   return hand.lamp && { ...hand.lamp, spotR: spotRadius(hand.lamp.height, hand.lamp.size) };
 }
 
+/** Chips the code drives with fast pulses (devices.ts): fed every pin change by the simulator. */
+const shifts = new ShiftRegisters((pin) => chip.isHigh(pin));
+/** A chip's outputs changed: solve the circuit at the next frame (not for every pulse). */
+let busDirty = false;
+shifts.onLatch = () => (busDirty = true);
+
 const world: SensorWorld = {
+  shift: (id) => shifts.state.get(id) ?? { latch: 0, stage: 0 },
   light(id) {
     const p = partOf(id);
     if (!p) return 0.6;
@@ -430,6 +438,8 @@ function resolve() {
     relayClick();
     solved = solve(circuit, running ? chip : null, pressed, world);
   }
+  shifts.configure(solved.buses);
+  busDirty = false;
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
     for (const [ch, v] of solved.analog) chip.setAnalog(ch, v);
@@ -439,7 +449,10 @@ function resolve() {
   for (const p of circuit.parts) {
     if (p.type !== "mod") continue;
     const m = solved.modules.get(p.id);
-    bench.setMod(p.id, m?.active ?? false, p.kind === "joystick" ? [p.value ?? 0.5, p.value2 ?? 0.5] : m?.levels ?? []);
+    const levels = p.kind === "joystick" ? [p.value ?? 0.5, p.value2 ?? 0.5]
+      : p.kind === "seg7" ? ["A", "G", "D", "F", "B", "E", "C", "DP"].map((seg) => solved!.leds.get(`${p.id}:${seg}`)?.level ?? 0)
+      : m?.levels ?? [];
+    bench.setMod(p.id, m?.active ?? false, levels);
   }
   for (const p of circuit.parts) if (p.type === "buzzer" && p.kind !== "piezo") bench.setBuzzer(p.id, solved.buzzers.has(p.id));
   updatePiezos();
@@ -719,6 +732,7 @@ function setRunning(on: boolean) {
   if (on) {
     ensureProgram();
     chip.reset();
+    shifts.reset();
     ui.history = [];
     ui.serial = [];
     radar.pts.clear();
@@ -4384,8 +4398,12 @@ async function start() {
   chip.onPin = (c) => {
     ui.history.push(c);
     if (ui.history.length > 600) ui.history.splice(0, 200);
+    // A pin that only talks to chips (a shift register's clock and data): they
+    // hear it directly (onEdge); the circuit is solved when their outputs change.
+    if (solved?.busPins.has(c.pin)) return;
     resolve();
   };
+  chip.onEdge = (pin, high) => shifts.edge(pin, high);
   chip.onSerial = (line) => {
     radarFeed(line);
     ui.serial.push(line);
@@ -4410,6 +4428,7 @@ async function start() {
     }
   };
   chip.onTick = () => {
+    if (busDirty) resolve();
     updatePiezos();
     watchBurns();
     if (room?.isOpen) {
@@ -4491,6 +4510,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     zoom: (f: number) => bench.zoom(f),
     focus: (id: string) => bench.focus(id),
     pressed: () => [...pressed],
+    shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
     press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
     mode: (pin: number) => chip.mode(pin),

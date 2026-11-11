@@ -84,6 +84,8 @@ export function labKind(part: { id: string; name: string }): Kind | "esp" | null
 /** Words that name a kit module in a plan. */
 const MOD_WORDS: [RegExp, string][] = [
   [/joystick|ky-?023|thumb ?stick/, "joystick"],
+  [/74hc595|\b595\b|shift register/, "hc595"],
+  [/7.?seg|seven.?seg|5161/, "seg7"],
   [/relay|ky-?019|srd-?05/, "relay"],
   [/laser|ky-?008/, "laser"],
   [/tilt|sw-?520|ky-?020|ball switch/, "tilt"],
@@ -307,12 +309,14 @@ export function placePlan(plan: Plan): Placement {
     const extra: Partial<Placed> = k === "led" ? { color: ledColor(p.name) } : k === "piezo" ? { kind: "piezo" } : k === "dht11" ? { kind: "dht11" } : k.startsWith("mod:") ? { kind: k.slice(4), value: moduleStart(moduleDef(k.slice(4))!), value2: k === "mod:joystick" ? 0.5 : undefined } : {};
     if (pluggable(type)) {
       const mdef = type === "mod" ? moduleDef(extra.kind) : undefined;
-      const span = mdef ? mdef.pins.length : SPAN[type] ?? 3;
+      // Chips and 7-segment displays straddle the middle like buttons, their legs in two rows.
+      const straddle = type === "button" || !!mdef?.dip;
+      const span = mdef ? (mdef.dip ? mdef.pins.length / 2 : mdef.pins.length) : SPAN[type] ?? 3;
       // Flat modules take the room of their board; upright ones (sensor, LEDs) only their legs.
-      const width = mdef ? Math.max(span, Math.ceil(mdef.w / 2.54)) : ["pir", "mic", "ldr", "bmp"].includes(type) ? Math.max(span, Math.ceil((SIZE[type]?.[0] ?? 6) / 2.54)) : span;
+      const width = mdef ? (mdef.dip ? span : Math.max(span, Math.ceil(mdef.w / 2.54))) : ["pir", "mic", "ldr", "bmp"].includes(type) ? Math.max(span, Math.ceil((SIZE[type]?.[0] ?? 6) / 2.54)) : span;
       // Buttons straddle the middle; everything else sits in the top half, then the bottom.
-      const half: "top" | "bot" = type === "button" ? "top" : nextCol.top + width <= 31 ? "top" : "bot";
-      const start = type === "button" ? Math.max(nextCol.top, nextCol.bot) : half === "top" ? nextCol.top : nextCol.bot;
+      const half: "top" | "bot" = straddle ? "top" : nextCol.top + width <= 31 ? "top" : "bot";
+      const start = straddle ? Math.max(nextCol.top, nextCol.bot) : half === "top" ? nextCol.top : nextCol.bot;
       const first = start + Math.floor((width - span) / 2);
       const row = half === "top" ? "e" : "f";
       if (first + span - 1 > 30) {
@@ -321,7 +325,7 @@ export function placePlan(plan: Plan): Placement {
         continue;
       }
       const left = at(`${row}${first}`), right = at(`${row}${first + span - 1}`);
-      const z = type === "button" ? (at(`e${first}`).z + at(`f${first}`).z) / 2 : left.z;
+      const z = straddle ? (at(`e${first}`).z + at(`f${first}`).z) / 2 : left.z;
       let placed: Placed = { id, type, x: (left.x + right.x) / 2, z, rot: 0, ...extra };
       placed = snap(circ(), placed);
       if (!insertion(circ(), placed)) {
@@ -339,8 +343,8 @@ export function placePlan(plan: Plan): Placement {
       }
       colsOf.set(id, cols);
       const end = start + width + 1;
-      if (half === "top" || type === "button") nextCol.top = end;
-      if (half === "bot" || type === "button") nextCol.bot = end;
+      if (half === "top" || straddle) nextCol.top = end;
+      if (half === "bot" || straddle) nextCol.bot = end;
     } else {
       const [x, z] = SPOTS[spot++ % SPOTS.length];
       parts.push({ id, type, x, z, rot: 0, ...extra });

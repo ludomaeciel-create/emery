@@ -36,6 +36,12 @@
 #define bitRead(value, bit) (((value) >> (bit)) & 0x01)
 #define bitSet(value, bit) ((value) |= (1UL << (bit)))
 #define bitClear(value, bit) ((value) &= ~(1UL << (bit)))
+#define bitWrite(value, bit, b) ((b) ? bitSet(value, bit) : bitClear(value, bit))
+#define bit(b) (1UL << (b))
+#define lowByte(w) ((uint8_t)((w) & 0xff))
+#define highByte(w) ((uint8_t)((w) >> 8))
+#define LSBFIRST 0
+#define MSBFIRST 1
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -58,6 +64,9 @@ void randomSeed(unsigned long newSeed);
 // Like the Uno it uses timer 2, so PWM on pins 3 and 11 stops while a tone plays.
 void tone(uint8_t pin, unsigned int freq, unsigned long duration = 0);
 void noTone(uint8_t pin);
+// A byte out (or in) one bit at a time, with a clock pulse per bit (shift registers like the 74HC595).
+void shiftOut(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder, uint8_t val);
+uint8_t shiftIn(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder);
 
 class SerialPort {
 public:

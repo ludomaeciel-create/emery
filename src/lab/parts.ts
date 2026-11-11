@@ -1581,7 +1581,56 @@ function domeLed(g: THREE.Group, color: string, x: number, y: number, z: number,
   };
 }
 
-export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]> }): ModulePart {
+/** A chip or display with two rows of legs across the breadboard's middle gap. */
+function makeDipPart(def: { look: string; w: number; d: number; pins: string[]; marking?: string }): ModulePart {
+  const g = new THREE.Group();
+  const n = def.pins.length, half = n / 2;
+  const legMat = std("#C8CDD2", { metalness: 0.9, roughness: 0.3 });
+  for (let i = 0; i < n; i++) {
+    const x = i < half ? (i - (half - 1) / 2) * 2.54 : ((half - 1) / 2 - (i - half)) * 2.54;
+    const z = i < half ? 3.2 : -3.2;
+    box(g, 0.5, 2.6, 0.3, legMat, x, 1.3, z);
+    box(g, 0.9, 0.3, 1.6, legMat, x, 2.6, z * 0.82);
+  }
+  if (def.look === "seg7") {
+    // A 1-digit display: black case, grey face, eight red segments that glow.
+    box(g, def.w, 7, def.d, std("#1A1B1E", { roughness: 0.6 }), 0, 6, 0, 0.3);
+    box(g, def.w - 1, 0.2, def.d - 1, std("#3A3D42", { roughness: 0.8 }), 0, 9.55, 0);
+    const segs: Record<string, [number, number, number, number]> = {
+      A: [0.4, -6.4, 5.2, 1.1], G: [0, 0, 5.2, 1.1], D: [-0.4, 6.4, 5.2, 1.1],
+      F: [-3.2, -3.2, 1.1, 5.4], B: [3.6, -3.2, 1.1, 5.4], E: [-3.6, 3.2, 1.1, 5.4], C: [3.2, 3.2, 1.1, 5.4],
+      DP: [5.2, 6.6, 1.2, 1.2],
+    };
+    const mats: THREE.MeshStandardMaterial[] = [];
+    for (const [, [x, z, w, d]] of Object.entries(segs)) {
+      const m = std("#4A1A1E", { emissive: "#FF2A3A", emissiveIntensity: 0, roughness: 0.4 });
+      const seg = new THREE.Mesh(new THREE.BoxGeometry(w, 0.15, d), m);
+      seg.position.set(x, 9.72, z);
+      seg.rotation.y = 0.08; // the slight slant of a real display
+      g.add(seg);
+      mats.push(m);
+    }
+    shadowed(g);
+    return { group: g, set: (_a, levels) => mats.forEach((m, i) => { const k = Math.min(1.6, levels[i] ?? 0); m.emissiveIntensity = k * 2.6; m.color.set(k > 0.05 ? "#FF6A72" : "#4A1A1E"); }) };
+  }
+  // A DIP chip: black body, the notch at pin 1's end, the part number printed on top.
+  const body = box(g, def.w, 3.4, 6.2, std("#16181B", { roughness: 0.45 }), 0, 4.3, 0, 0.3);
+  body.castShadow = true;
+  const notch = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.3, 16, 1, false, 0, Math.PI), std("#2A2D31"));
+  notch.position.set(-def.w / 2 + 0.01, 6.02, 0);
+  notch.rotation.y = -Math.PI / 2;
+  g.add(notch);
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.45, 12), std("#2A2D31"));
+  dot.rotation.x = -Math.PI / 2;
+  dot.position.set(-def.w / 2 + 1.6, 6.02, 1.8);
+  g.add(dot);
+  if (def.marking) silk(g, def.marking, Math.min(def.w - 3, 14), 6.03, -0.2, "#C8CDD2");
+  shadowed(g);
+  return { group: g, set: () => {} };
+}
+
+export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]>; dip?: boolean; marking?: string }): ModulePart {
+  if (def.dip) return makeDipPart(def);
   const g = new THREE.Group();
   const n = def.pins.length;
   const xs = def.pins.map((_, i) => (i - (n - 1) / 2) * 2.54);
