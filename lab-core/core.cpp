@@ -240,34 +240,7 @@ void SerialPort::begin(unsigned long baud) {
   UCSR0B = (1 << TXEN0) | (1 << RXEN0) | (1 << RXCIE0);
   UCSR0C = (1 << UCSZ01) | (1 << UCSZ00);
 }
-void SerialPort::write(char c) { while (!(UCSR0A & (1 << UDRE0))) {} UDR0 = c; }
-void SerialPort::print(const char *s) { while (*s) write(*s++); }
-void SerialPort::print(unsigned long n, int base) {
-  if (base < 2 || base > 36) base = 10;
-  char buf[33]; uint8_t i = 0;
-  do { uint8_t d = n % base; buf[i++] = d < 10 ? '0' + d : 'A' + d - 10; n /= base; } while (n);
-  while (i) write(buf[--i]);
-}
-// Like the Arduino core: a minus sign only in base 10 (in HEX, -1 prints FFFFFFFF).
-void SerialPort::print(long n, int base) {
-  if (base == 10 && n < 0) { write('-'); print((unsigned long)(-n), 10); }
-  else print((unsigned long)n, base);
-}
-void SerialPort::print(double x, int digits) {
-  if (x != x) { print("nan"); return; }
-  if (x > 4294967040.0 || x < -4294967040.0) { print("ovf"); return; }
-  if (x < 0) { write('-'); x = -x; }
-  double r = 0.5;
-  for (int i = 0; i < digits; i++) r /= 10;
-  x += r;
-  unsigned long whole = (unsigned long)x;
-  print(whole);
-  if (digits <= 0) return;
-  write('.');
-  double frac = x - whole;
-  for (int i = 0; i < digits; i++) { frac *= 10; int d = (int)frac; write('0' + d); frac -= d; }
-}
-void SerialPort::println() { write('\r'); write('\n'); }
+size_t SerialPort::write(uint8_t c) { while (!(UCSR0A & (1 << UDRE0))) {} UDR0 = c; return 1; }
 
 int main() {
   TCCR0A = (1 << WGM01) | (1 << WGM00); // fast PWM (overflows every 256 ticks, as before)

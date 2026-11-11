@@ -13,6 +13,7 @@
 #include <avr/interrupt.h>
 #include <avr/pgmspace.h>
 #include "WString.h"
+#include "Print.h"
 
 #define HIGH 1
 #define LOW 0
@@ -48,11 +49,6 @@
 #define highByte(w) ((uint8_t)((w) >> 8))
 #define LSBFIRST 0
 #define MSBFIRST 1
-// Number bases for print (Serial.print(255, HEX) → ff).
-#define DEC 10
-#define HEX 16
-#define OCT 8
-#define BIN 2
 // F("text"): on the real Uno the text stays in flash memory; here it is the text itself.
 #define F(s) (s)
 typedef unsigned int word;
@@ -108,7 +104,7 @@ void detachInterrupt(int8_t interruptNum);
 void shiftOut(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder, uint8_t val);
 uint8_t shiftIn(uint8_t dataPin, uint8_t clockPin, uint8_t bitOrder);
 
-class SerialPort {
+class SerialPort : public Print {
 public:
   void begin(unsigned long baud);
   /** Bytes typed in the serial monitor and not read yet (up to 64 are kept). */
@@ -134,32 +130,9 @@ public:
   void setTimeout(unsigned long ms) { timeout = ms; }
   unsigned long timeout = 1000;
   operator bool() { return true; }
-  void write(char c);
-  void write(const char *s) { print(s); }
-  void write(const uint8_t *b, size_t n) { while (n--) write((char)*b++); }
-  void print(const char *s);
-  void print(const String &s) { print(s.c_str()); }
-  // A number in base 10, or in the base given: print(n, HEX), print(n, BIN).
-  void print(long n, int base = DEC);
-  void print(unsigned long n, int base = DEC);
-  void print(int n, int base = DEC) { if (base == DEC) print((long)n, base); else print((unsigned long)(unsigned int)n, base); }
-  void print(unsigned int n, int base = DEC) { print((unsigned long)n, base); }
-  // A byte prints as a number (print(char) prints the character).
-  void print(unsigned char n, int base = DEC) { print((unsigned long)n, base); }
-  void print(char c) { write(c); }
-  void print(bool b) { print((long)b); }
-  void print(double x, int digits = 2);
-  void println(double x, int digits = 2) { print(x, digits); println(); }
-  void println();
-  void println(const char *s) { print(s); println(); }
-  void println(const String &s) { print(s); println(); }
-  void println(char c) { write(c); println(); }
-  void println(bool b) { print(b); println(); }
-  void println(long n, int base = DEC) { print(n, base); println(); }
-  void println(int n, int base = DEC) { print(n, base); println(); }
-  void println(unsigned long n, int base = DEC) { print(n, base); println(); }
-  void println(unsigned int n, int base = DEC) { print(n, base); println(); }
-  void println(unsigned char n, int base = DEC) { print(n, base); println(); }
+  // Sending: one byte at a time; all of print/println comes from Print.
+  size_t write(uint8_t c) override;
+  using Print::write;
 };
 extern SerialPort Serial;
 

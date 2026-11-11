@@ -26,6 +26,9 @@ const AVR_GCC_SIZE: u64 = 52_519_412;
 const CORE: &[(&str, &str)] = &[
     ("Arduino.h", include_str!("../../lab-core/Arduino.h")),
     ("lab_internal.h", include_str!("../../lab-core/lab_internal.h")),
+    ("Print.h", include_str!("../../lab-core/Print.h")),
+    ("print.cpp", include_str!("../../lab-core/print.cpp")),
+    ("labfont.h", include_str!("../../lab-core/labfont.h")),
     ("tone.cpp", include_str!("../../lab-core/tone.cpp")),
     ("winterrupts.cpp", include_str!("../../lab-core/winterrupts.cpp")),
     ("WString.h", include_str!("../../lab-core/WString.h")),
