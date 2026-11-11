@@ -674,6 +674,8 @@ function updateServos() {
 
 function setRunning(on: boolean) {
   running = on;
+  bench.busy = on;
+  bench.wake();
   screenCtl = new Hd44780();
   screenShown = -1;
   if (on) {
@@ -1814,6 +1816,8 @@ function toggleRoom() {
   if (room?.isOpen) {
     room.close();
     el.hidden = true;
+    bench.paused = false;
+    bench.wake();
     $("#radar").classList.remove("over-room");
     renderRibbon();
     renderRoomOffer();
@@ -1898,6 +1902,7 @@ function toggleRoom() {
   }
   configureRoom();
   room.open();
+  bench.paused = true; // hidden behind the room: no need to draw it
   // The car drives on the code, so the code must run: start it rather than show a car that never moves.
   if (!running && circuit.parts.some((p) => p.type === "uno")) setRunning(true);
   renderRibbon();

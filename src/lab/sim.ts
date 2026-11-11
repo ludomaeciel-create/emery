@@ -6,6 +6,9 @@ import { AVRADC, AVRIOPort, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, adcConfig
 
 const CLOCK = 16_000_000;
 
+/** Phones and tablets get a smaller slice of each frame for the chip. */
+const BUDGET_MS = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? 6 : 12;
+
 export function parseHex(text: string): Uint16Array {
   const program = new Uint16Array(0x8000 / 2);
   const bytes = new Uint8Array(program.buffer);
@@ -274,7 +277,9 @@ export class Uno {
       const dt = Math.min(now - this.last, 100) / 1000;
       this.last = now;
       const until = this.cpu.cycles + dt * CLOCK * this.speed;
-      const deadline = performance.now() + 12; // keep the page responsive
+      // Keep the page responsive: at most 12 ms of chip work per frame on a PC,
+      // 6 ms on a phone (the chip may then run a little slower than real time).
+      const deadline = performance.now() + BUDGET_MS;
       while (this.cpu.cycles < until) {
         for (let i = 0; i < 5000; i++) {
           avrInstruction(this.cpu);

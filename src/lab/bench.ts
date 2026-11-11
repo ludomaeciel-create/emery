@@ -69,7 +69,7 @@ export class Bench {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIGHT ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     host.prepend(this.renderer.domElement);
 
@@ -107,21 +107,40 @@ export class Bench {
 
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
+    // Phones: draw every frame only while something moves (a finger on the
+    // screen, a camera glide, a part dropping); 30 times a second while the
+    // code runs; 4 times a second when nothing happens. Saves battery and
+    // leaves the phone time for the chip and for taps.
+    if (LIGHT) {
+      const wake = () => (this.awakeUntil = performance.now() + 1200);
+      for (const t of ["pointerdown", "pointermove", "wheel", "keydown"]) window.addEventListener(t, wake, { passive: true });
+      this.controls.addEventListener("change", wake);
+    }
+    let last = 0;
     const loop = (now: number) => {
-      this.frame(now);
       requestAnimationFrame(loop);
+      if (this.paused) return;
+      if (LIGHT) {
+        const moving = now < this.awakeUntil || this.tween || this.drops.size || this.smokeBusy();
+        const gap = moving ? 0 : this.busy ? 33 : 250;
+        if (now - last < gap) return;
+      }
+      last = now;
+      this.frame(now);
     };
     requestAnimationFrame(loop);
   }
 
   /** Mat colour, or null for the bare wooden desk. */
   setMat(color: string | null) {
+    this.wake();
     this.scene.remove(this.desk);
     this.desk = makeDesk(color);
     this.scene.add(this.desk);
   }
 
   setShadows(on: boolean) {
+    this.wake();
     this.sun.castShadow = on;
   }
 
@@ -129,6 +148,7 @@ export class Bench {
 
   /** Wireframe: every part drawn as its skeleton of edges. */
   setWireframe(on: boolean) {
+    this.wake();
     this.wire = on;
     for (const d of this.drawn.values()) this.applyWire(d.group);
   }
@@ -148,6 +168,7 @@ export class Bench {
 
   /** X-ray: the Arduino and breadboards turn see-through, so wires under them show. */
   setXray(on: boolean) {
+    this.wake();
     this.xray = on;
     for (const d of this.drawn.values()) if (d.uno || d.group.userData.board) this.applyXray(d.group);
   }
@@ -218,6 +239,7 @@ export class Bench {
   }
 
   setView(v: View) {
+    this.wake();
     this.view = v;
     this.measure();
     this.place(VIEWS[v], false);
@@ -225,10 +247,12 @@ export class Bench {
   }
 
   fit() {
+    this.wake();
     this.setView(this.view ?? "home");
   }
 
   zoom(factor: number) {
+    this.wake();
     const dir = this.camera.position.clone().sub(this.controls.target);
     const len = THREE.MathUtils.clamp(dir.length() * factor, this.controls.minDistance, this.controls.maxDistance);
     this.tween = { from: this.camera.position.clone(), to: this.controls.target.clone().add(dir.setLength(len)), tFrom: this.controls.target.clone(), tTo: this.controls.target.clone(), t0: performance.now() };
@@ -236,6 +260,7 @@ export class Bench {
 
   /** Look closely at one part (for "Show me"). */
   focus(id: string) {
+    this.wake();
     const d = this.drawn.get(id);
     if (!d) return;
     const box = new THREE.Box3().setFromObject(d.group);
@@ -246,6 +271,7 @@ export class Bench {
     this.place([-20, 42], false, c, Math.max(110, size * 2.4));
     this.select(id);
     this.pulseT0 = performance.now();
+    this.wake(1700);
   }
 
   // ─── Drawing the circuit ─────────────────────────────────────────────────────
@@ -335,11 +361,13 @@ export class Bench {
 
   /** Parts hidden from the bench (the Browser's eye buttons). */
   setHidden(ids: Set<string>) {
+    this.wake();
     this.hidden = new Set(ids);
     for (const [id, d] of this.drawn) d.group.visible = !this.hidden.has(id);
   }
 
   sync(c: Circuit, animate: boolean) {
+    this.wake();
     const seen = new Set<string>();
     for (const p of c.parts) {
       seen.add(p.id);
@@ -391,6 +419,7 @@ export class Bench {
   }
 
   setBurnt(id: string, burnt: boolean) {
+    this.wake();
     this.drawn.get(id)?.led?.setBurnt(burnt);
   }
 
@@ -401,6 +430,7 @@ export class Bench {
 
   /** A pop of light and a plume of smoke rising from part `id`. */
   smoke(id: string) {
+    this.wake();
     const d = this.drawn.get(id);
     if (!d) return;
     const at = new THREE.Vector3();
@@ -431,6 +461,10 @@ export class Bench {
       this.scene.add(sp);
       this.puffs.push({ sprite: sp, t0: now + i * 110, life: 2200 + Math.random() * 900, vx: (Math.random() - 0.5) * 6, vz: (Math.random() - 0.5) * 6 });
     }
+  }
+
+  private smokeBusy() {
+    return this.puffs.length > 0 || !!this.flash;
   }
 
   private smokeStep(now: number) {
@@ -486,6 +520,7 @@ export class Bench {
    * `size` 1 = life size. `spotR` is the radius of the light circle it makes.
    */
   setHand(kind: "hand" | "light" | null, x = 0, z = 0, height = 40, size = 0.6, spotR = 0, floor = 0) {
+    this.wake();
     if (!this.hand) {
       this.hand = makeHand();
       this.flashlight = makeFlashlight().group;
@@ -515,6 +550,7 @@ export class Bench {
 
   /** A lamp put down on the bench, shining on (x, z); null picks it up. */
   setLamp(at: { x: number; z: number; height: number; size: number; spotR: number; floor: number } | null) {
+    this.wake();
     if (!this.lamp) {
       this.lamp = makeFlashlight().group;
       this.scene.add(this.lamp);
@@ -531,6 +567,7 @@ export class Bench {
 
   /** A clap: the hand jumps a little. */
   clap() {
+    this.wake();
     this.clapT0 = performance.now();
   }
 
@@ -578,6 +615,7 @@ export class Bench {
   }
 
   select(id: string | null) {
+    this.wake();
     if (this.highlight) {
       this.scene.remove(this.highlight);
       this.highlight.dispose();
@@ -594,6 +632,7 @@ export class Bench {
   // ─── Ghosts and pin markers (for placing and wiring) ─────────────────────────
 
   showGhost(p: Placed | null, c: Circuit) {
+    this.wake();
     if (this.ghost) {
       this.scene.remove(this.ghost);
       this.ghost = null;
@@ -618,6 +657,7 @@ export class Bench {
   }
 
   showMarkers(points: { pos: THREE.Vector3; color: number }[]) {
+    this.wake();
     for (const m of this.markers) {
       this.scene.remove(m);
       m.geometry.dispose();
@@ -637,6 +677,7 @@ export class Bench {
 
   /** Multimeter probe pens touching pins (red, black). */
   showProbes(points: { pos: THREE.Vector3; color: number }[]) {
+    this.wake();
     for (const p of this.probes) {
       this.scene.remove(p);
       p.traverse((o) => {
@@ -702,6 +743,16 @@ export class Bench {
     const v = p.clone().project(this.camera);
     const r = this.canvas.getBoundingClientRect();
     return { x: ((v.x + 1) / 2) * r.width + r.left, y: ((1 - v.y) / 2) * r.height + r.top };
+  }
+
+  /** Set while the code runs, so phones keep drawing the LEDs often enough. */
+  busy = false;
+  /** Set while the Test room covers the bench: nothing to draw. */
+  paused = false;
+  private awakeUntil = 0;
+  /** Ask for smooth drawing for a moment (something changed on the bench). */
+  wake(ms = 800) {
+    this.awakeUntil = Math.max(this.awakeUntil, performance.now() + ms);
   }
 
   private frame(now: number) {
