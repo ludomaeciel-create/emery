@@ -23,7 +23,7 @@ import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
 import { MODULES, moduleDef, moduleStart } from "./modules";
-import { ShiftRegisters } from "./devices";
+import { ShiftRegisters, Tm1637s } from "./devices";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -209,6 +209,13 @@ const shifts = new ShiftRegisters((pin) => chip.isHigh(pin));
 /** A chip's outputs changed: solve the circuit at the next frame (not for every pulse). */
 let busDirty = false;
 shifts.onLatch = () => (busDirty = true);
+const tms = new Tm1637s((pin) => chip.isHigh(pin));
+/** What a TM1637 display shows, as the 3D part wants it: brightness, then each digit's segments. */
+const tmLevels = (id: string) => {
+  const st = tms.state.get(id);
+  return st ? [st.on ? (st.brightness + 2) / 9 : 0, ...st.digits] : [0];
+};
+tms.onShow = (id) => bench.setMod(id, true, tmLevels(id));
 
 const world: SensorWorld = {
   shift: (id) => shifts.state.get(id) ?? { latch: 0, stage: 0 },
@@ -439,6 +446,7 @@ function resolve() {
     solved = solve(circuit, running ? chip : null, pressed, world);
   }
   shifts.configure(solved.buses);
+  tms.configure(solved.buses);
   busDirty = false;
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
@@ -450,6 +458,7 @@ function resolve() {
     if (p.type !== "mod") continue;
     const m = solved.modules.get(p.id);
     const levels = p.kind === "joystick" ? [p.value ?? 0.5, p.value2 ?? 0.5]
+      : p.kind === "tm1637" ? tmLevels(p.id)
       : p.kind === "seg7" ? ["A", "G", "D", "F", "B", "E", "C", "DP"].map((seg) => solved!.leds.get(`${p.id}:${seg}`)?.level ?? 0)
       : m?.levels ?? [];
     bench.setMod(p.id, m?.active ?? false, levels);
@@ -733,6 +742,7 @@ function setRunning(on: boolean) {
     ensureProgram();
     chip.reset();
     shifts.reset();
+    tms.reset();
     ui.history = [];
     ui.serial = [];
     radar.pts.clear();
@@ -4403,7 +4413,10 @@ async function start() {
     if (solved?.busPins.has(c.pin)) return;
     resolve();
   };
-  chip.onEdge = (pin, high) => shifts.edge(pin, high);
+  chip.onEdge = (pin, high) => {
+    shifts.edge(pin, high);
+    tms.edge(pin, high);
+  };
   chip.onSerial = (line) => {
     radarFeed(line);
     ui.serial.push(line);
@@ -4510,6 +4523,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     zoom: (f: number) => bench.zoom(f),
     focus: (id: string) => bench.focus(id),
     pressed: () => [...pressed],
+    tmState: () => [...tms.state].map(([id, s]) => ({ id, ...s })),
     shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
     press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),

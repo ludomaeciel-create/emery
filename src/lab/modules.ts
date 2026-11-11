@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7";
+  | "dip" | "seg7" | "tm1637";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,9 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7";
+  chip?: "595" | "seg7" | "tm1637";
+  /** Inputs the code drives with fast pulses (the simulator feeds these chips every pin change). */
+  bus?: string[];
   /** Text printed on a chip. */
   marking?: string;
   /** Screw terminals for wires (relay contacts): name → local x, z. */
@@ -86,6 +88,16 @@ export const MODULES: ModuleDef[] = [
       "8 more outputs from 3 Arduino pins. shiftOut(DS, SHCP, MSBFIRST, b) sends a byte, then a pulse on STCP (the latch) puts it on Q0–Q7 at once. Wire VCC and MR to 5V, GND and OE to GND. Q7S goes to the next chip's DS to chain them. The notch marks pin 1's end.",
       "8 sorties de plus avec 3 broches. shiftOut(DS, SHCP, MSBFIRST, b) envoie un octet, puis une impulsion sur STCP (le verrou) le met sur Q0–Q7 d'un coup. VCC et MR au 5V, GND et OE au GND. Q7S va au DS de la puce suivante pour les enchaîner. L'encoche marque le côté de la broche 1.",
       "Matokeo 8 zaidi kutoka pini 3 za Arduino. shiftOut(DS, SHCP, MSBFIRST, b) hutuma baiti, kisha mpigo kwenye STCP (kufuli) huiweka kwenye Q0–Q7 mara moja. VCC na MR kwa 5V, GND na OE kwa GND. Q7S huenda kwa DS ya chipu inayofuata kuziunganisha. Mfuo unaonyesha upande wa pini 1.",
+    ],
+  },
+  {
+    kind: "tm1637", look: "tm1637", chip: "tm1637", bus: ["CLK", "DIO"], pcb: "#1D5FA8", w: 42, d: 24, pins: ["CLK", "DIO", "VCC", "GND"], powered: true, price: 1.2,
+    search: "TM1637 4 digit 7 segment display module", tags: "tm1637 4 digit quatre chiffres namba nne clock horloge saa display afficheur 7 segment colon",
+    name: ["4-digit display (TM1637)", "Afficheur 4 chiffres (TM1637)", "Onyesho la namba 4 (TM1637)"],
+    about: [
+      "Four digits and a clock colon, driven by a TM1637 chip over two wires. #include <TM1637Display.h>, TM1637Display display(CLK, DIO); then display.setBrightness(7); display.showNumberDec(1234); display.showNumberDecEx(1230, 0b01000000) lights the colon. Pins: CLK, DIO, VCC, GND.",
+      "Quatre chiffres et les deux-points d'horloge, pilotés par une puce TM1637 sur deux fils. #include <TM1637Display.h>, TM1637Display display(CLK, DIO); puis display.setBrightness(7); display.showNumberDec(1234); display.showNumberDecEx(1230, 0b01000000) allume les deux-points. Broches : CLK, DIO, VCC, GND.",
+      "Namba nne na nukta mbili za saa, zinazoendeshwa na chipu TM1637 kwa waya mbili. #include <TM1637Display.h>, TM1637Display display(CLK, DIO); kisha display.setBrightness(7); display.showNumberDec(1234); display.showNumberDecEx(1230, 0b01000000) huwasha nukta mbili. Pini: CLK, DIO, VCC, GND.",
     ],
   },
   {

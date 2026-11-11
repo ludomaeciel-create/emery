@@ -37,6 +37,8 @@ const CORE: &[(&str, &str)] = &[
     ("dht.cpp", include_str!("../../lab-core/dht.cpp")),
     ("Adafruit_BMP280.h", include_str!("../../lab-core/Adafruit_BMP280.h")),
     ("bmp280.cpp", include_str!("../../lab-core/bmp280.cpp")),
+    ("TM1637Display.h", include_str!("../../lab-core/TM1637Display.h")),
+    ("tm1637.cpp", include_str!("../../lab-core/tm1637.cpp")),
 ];
 
 fn exe(name: &str) -> String {

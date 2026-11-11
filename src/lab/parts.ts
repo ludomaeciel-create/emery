@@ -1581,6 +1581,40 @@ function domeLed(g: THREE.Group, color: string, x: number, y: number, z: number,
   };
 }
 
+/**
+ * The segments of one 7-segment digit, lying flat at (x, y, z), `h` mm tall.
+ * Returns their materials in bit order: A B C D E F G, then the dot.
+ */
+function digitSegments(g: THREE.Group, x: number, y: number, z: number, h: number, dot = true): THREE.MeshStandardMaterial[] {
+  // A digit is about 0.6 as wide as it is tall, like on a real display.
+  const k = h / 13, kx = k * 0.72;
+  // [x, z, width, depth] for A–G and DP, digit centred, z grows downwards.
+  const shapes: [number, number, number, number][] = [
+    [0.4, -6.4, 5.2, 1.1], [3.6, -3.2, 1.1, 5.4], [3.2, 3.2, 1.1, 5.4], [-0.4, 6.4, 5.2, 1.1],
+    [-3.6, 3.2, 1.1, 5.4], [-3.2, -3.2, 1.1, 5.4], [0, 0, 5.2, 1.1], [5.2, 6.6, 1.2, 1.2],
+  ];
+  const mats: THREE.MeshStandardMaterial[] = [];
+  shapes.forEach(([sx, sz, w, d], i) => {
+    if (i === 7 && !dot) return;
+    const m = std(SEG_OFF, { emissive: SEG_GLOW, emissiveIntensity: 0, roughness: 0.4 });
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(w * kx, 0.15, d * k), m);
+    seg.position.set(x + sx * kx, y, z + sz * k);
+    seg.rotation.y = 0.08;
+    g.add(seg);
+    mats.push(m);
+  });
+  return mats;
+}
+
+// A segment's colours: off it is a dark red you can just see; on, a saturated red.
+const SEG_OFF = "#2B1416", SEG_ON = "#FF1F2E", SEG_GLOW = "#FF1426";
+
+/** Light a segment: 0 off, 1 full. */
+function glowSeg(m: THREE.MeshStandardMaterial, k: number) {
+  m.emissiveIntensity = Math.min(1.6, k) * 1.1;
+  m.color.set(k > 0.05 ? SEG_ON : SEG_OFF);
+}
+
 /** A chip or display with two rows of legs across the breadboard's middle gap. */
 function makeDipPart(def: { look: string; w: number; d: number; pins: string[]; marking?: string }): ModulePart {
   const g = new THREE.Group();
@@ -1601,17 +1635,12 @@ function makeDipPart(def: { look: string; w: number; d: number; pins: string[]; 
       F: [-3.2, -3.2, 1.1, 5.4], B: [3.6, -3.2, 1.1, 5.4], E: [-3.6, 3.2, 1.1, 5.4], C: [3.2, 3.2, 1.1, 5.4],
       DP: [5.2, 6.6, 1.2, 1.2],
     };
-    const mats: THREE.MeshStandardMaterial[] = [];
-    for (const [, [x, z, w, d]] of Object.entries(segs)) {
-      const m = std("#4A1A1E", { emissive: "#FF2A3A", emissiveIntensity: 0, roughness: 0.4 });
-      const seg = new THREE.Mesh(new THREE.BoxGeometry(w, 0.15, d), m);
-      seg.position.set(x, 9.72, z);
-      seg.rotation.y = 0.08; // the slight slant of a real display
-      g.add(seg);
-      mats.push(m);
-    }
+    void segs;
+    // levels come in the order A G D F B E C DP; the segments are in bit order A B C D E F G DP.
+    const mats = digitSegments(g, -0.6, 9.72, 0, 15.5, true);
+    const order = [0, 6, 3, 5, 1, 4, 2, 7];
     shadowed(g);
-    return { group: g, set: (_a, levels) => mats.forEach((m, i) => { const k = Math.min(1.6, levels[i] ?? 0); m.emissiveIntensity = k * 2.6; m.color.set(k > 0.05 ? "#FF6A72" : "#4A1A1E"); }) };
+    return { group: g, set: (_a, levels) => order.forEach((bit, i) => glowSeg(mats[bit], levels[i] ?? 0)) };
   }
   // A DIP chip: black body, the notch at pin 1's end, the part number printed on top.
   const body = box(g, def.w, 3.4, 6.2, std("#16181B", { roughness: 0.45 }), 0, 4.3, 0, 0.3);
@@ -1873,6 +1902,28 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
       cyl(g, 6, 8, black, 0, top + 4, zt, 28);
       cyl(g, 1, 0.2, std("#3A3D42"), 0, top + 8.1, zt, 12);
       set = (active) => { statusMat.emissiveIntensity = active ? 2.2 : 0; };
+      break;
+    }
+    case "tm1637": {
+      // The display: a black face with four digits and the clock colon between the 2nd and 3rd.
+      box(g, 32, 6, 16, std("#141518", { roughness: 0.55 }), 2, top + 3, zc + 1, 0.4);
+      const ys = top + 6.08;
+      const digits = [-10.5, -3.8, 5.8, 12.5].map((x) => digitSegments(g, x + 2, ys, zc + 1, 11, false));
+      const colon = [-2.2, 2.2].map((dz) => {
+        const m = std(SEG_OFF, { emissive: SEG_GLOW, emissiveIntensity: 0 });
+        const c = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.15, 1.1), m);
+        c.position.set(3, ys, zc + 1 + dz);
+        g.add(c);
+        return m;
+      });
+      // levels: [brightness 0–1 (0 = off), then each digit's segment bits].
+      set = (_a, levels) => {
+        statusMat.emissiveIntensity = 0;
+        const k = levels[0] ?? 0;
+        digits.forEach((mats, i) => mats.forEach((m, b) => glowSeg(m, ((levels[i + 1] ?? 0) >> b) & 1 ? k : 0)));
+        // The colon is the 2nd digit's dot bit.
+        colon.forEach((m) => glowSeg(m, ((levels[2] ?? 0) >> 7) & 1 ? k : 0));
+      };
       break;
     }
     case "vmotor": {

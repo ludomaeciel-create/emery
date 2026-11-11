@@ -85,6 +85,7 @@ export function labKind(part: { id: string; name: string }): Kind | "esp" | null
 const MOD_WORDS: [RegExp, string][] = [
   [/joystick|ky-?023|thumb ?stick/, "joystick"],
   [/74hc595|\b595\b|shift register/, "hc595"],
+  [/tm1637|4.?digit|four.?digit|clock display/, "tm1637"],
   [/7.?seg|seven.?seg|5161/, "seg7"],
   [/relay|ky-?019|srd-?05/, "relay"],
   [/laser|ky-?008/, "laser"],
@@ -123,7 +124,7 @@ export function ohmsOf(name: string): number {
 }
 
 /** Libraries the lab's compiler knows. */
-const LIBS = ["servo", "wire", "liquidcrystal_i2c", "liquidcrystal i2c", "dht", "dht sensor library", "adafruit_bmp280", "adafruit bmp280", "pitches", "spi"];
+const LIBS = ["servo", "wire", "liquidcrystal_i2c", "liquidcrystal i2c", "dht", "dht sensor library", "adafruit_bmp280", "adafruit bmp280", "pitches", "spi", "tm1637display"];
 
 /** A plan's pin name → the lab's, for each kind. null = not understood. */
 function pinFor(kind: Kind, raw: string, legs: Map<string, string>): string | null {

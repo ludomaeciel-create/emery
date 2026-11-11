@@ -455,6 +455,21 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       }
     }
     if (def.chip === "seg7") continue; // its LEDs are solved with the others
+    if (def.bus && def.chip !== "595") {
+      // A display chip: which Arduino pins reach its inputs.
+      const pins: Record<string, number | "5V" | "GND" | null> = {};
+      for (const pin of def.bus) {
+        const n = at(pin);
+        let found: number | null = null;
+        if (uno) for (let i = 0; i < 20 && found === null; i++) if (net(`${uno.id}:${i < 14 ? `D${i}` : `A${i - 14}`}`) === n) found = i;
+        pins[pin] = found;
+        if (found === null) problems.push({ kind: "floating", part: p.id, pin });
+        else busPins.add(found);
+      }
+      buses.push({ id: p.id, chip: def.chip ?? def.kind, pins });
+      modules.set(p.id, { active: true, levels: [] });
+      continue;
+    }
     if (def.chip === "595") {
       const unoPin = (n: string): number | "5V" | "GND" | null => {
         if (n === gnd) return "GND";
