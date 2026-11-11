@@ -25,6 +25,8 @@ const AVR_GCC_SIZE: u64 = 52_519_412;
 /// The lab's Arduino core, compiled with every sketch.
 const CORE: &[(&str, &str)] = &[
     ("Arduino.h", include_str!("../../lab-core/Arduino.h")),
+    ("WString.h", include_str!("../../lab-core/WString.h")),
+    ("wstring.cpp", include_str!("../../lab-core/wstring.cpp")),
     ("pitches.h", include_str!("../../lab-core/pitches.h")),
     ("core.cpp", include_str!("../../lab-core/core.cpp")),
     ("Servo.h", include_str!("../../lab-core/Servo.h")),
@@ -41,6 +43,8 @@ const CORE: &[(&str, &str)] = &[
     ("tm1637.cpp", include_str!("../../lab-core/tm1637.cpp")),
     ("LedControl.h", include_str!("../../lab-core/LedControl.h")),
     ("ledcontrol.cpp", include_str!("../../lab-core/ledcontrol.cpp")),
+    ("Keypad.h", include_str!("../../lab-core/Keypad.h")),
+    ("keypad.cpp", include_str!("../../lab-core/keypad.cpp")),
 ];
 
 fn exe(name: &str) -> String {
@@ -263,11 +267,15 @@ fn compile(source: &str, prototypes: &str) -> Result<CompileResult, String> {
     fs::write(dir.join("sketch.cpp"), sketch).map_err(|e| e.to_string())?;
     let elf = dir.join("sketch.elf");
     let mut gpp = Command::new(bin.join(exe("avr-g++")));
-    gpp.current_dir(&dir).args([
+    // Every .cpp of the mini core is compiled (taken from CORE, so a new library can't be left out).
+    let mut args: Vec<&str> = vec![
         "-Os", "-mmcu=atmega328p", "-DF_CPU=16000000UL", "-DARDUINO=10819", "-std=gnu++11", "-fno-exceptions",
         "-fno-threadsafe-statics", "-ffunction-sections", "-fdata-sections", "-Wall", "-Wl,--gc-sections", "-I.",
-        "sketch.cpp", "core.cpp", "servo.cpp", "wire.cpp", "lcd.cpp", "dht.cpp", "bmp280.cpp", "-o", "sketch.elf",
-    ]);
+        "sketch.cpp",
+    ];
+    args.extend(CORE.iter().map(|(name, _)| *name).filter(|name| name.ends_with(".cpp")));
+    args.extend(["-o", "sketch.elf"]);
+    gpp.current_dir(&dir).args(&args);
     let (ok, log) = run(&mut gpp, Duration::from_secs(90))?;
     let mut diagnostics = parse_diagnostics(&log);
     if !ok {

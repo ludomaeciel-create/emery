@@ -1,12 +1,16 @@
-// Emery Lab mini core: the small part of the Arduino language the lab's ready
-// projects use (pinMode, digitalWrite, digitalRead, delay, millis, analogWrite,
-// Serial.print). Written for Emery (MIT); not the official Arduino core.
+// Emery Lab mini core: the Arduino language as students use it (pinMode,
+// digitalWrite, digitalRead, delay, millis, analogWrite, Serial, String…).
+// Written for Emery (MIT); not the official Arduino core.
 // Target: ATmega328P at 16 MHz, the chip on an Arduino Uno.
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <math.h>
+#include <string.h>
+#include <ctype.h>
+#include <avr/pgmspace.h>
+#include "WString.h"
 
 #define HIGH 1
 #define LOW 0
@@ -42,6 +46,29 @@
 #define highByte(w) ((uint8_t)((w) >> 8))
 #define LSBFIRST 0
 #define MSBFIRST 1
+// Number bases for print (Serial.print(255, HEX) → ff).
+#define DEC 10
+#define HEX 16
+#define OCT 8
+#define BIN 2
+// F("text"): on the real Uno the text stays in flash memory; here it is the text itself.
+#define F(s) (s)
+typedef unsigned int word;
+#define bitToggle(value, bit) ((value) ^= (1UL << (bit)))
+
+// Is this character a digit, a letter…? (the Arduino names for <ctype.h>)
+inline bool isDigit(int c) { return isdigit(c); }
+inline bool isAlpha(int c) { return isalpha(c); }
+inline bool isAlphaNumeric(int c) { return isalnum(c); }
+inline bool isSpace(int c) { return isspace(c); }
+inline bool isWhitespace(int c) { return c == ' ' || c == '\t'; }
+inline bool isUpperCase(int c) { return isupper(c); }
+inline bool isLowerCase(int c) { return islower(c); }
+inline bool isPunct(int c) { return ispunct(c); }
+inline bool isHexadecimalDigit(int c) { return isxdigit(c); }
+inline bool isControl(int c) { return iscntrl(c); }
+inline bool isPrintable(int c) { return isprint(c); }
+inline bool isAscii(int c) { return c >= 0 && c < 128; }
 
 typedef uint8_t byte;
 typedef bool boolean;
@@ -80,22 +107,46 @@ public:
   long parseInt();
   /** Reads into `buf` until `end` or `len` bytes (waits up to 1 s); returns the count. */
   size_t readBytesUntil(char end, char *buf, size_t len);
+  size_t readBytes(char *buf, size_t len);
+  /** Reads a decimal number (like 3.75) from what was typed, 0 if none. */
+  float parseFloat();
+  /** Everything typed, until nothing more comes for the timeout (1 s). */
+  String readString();
+  /** What was typed up to `end` (not included), or until the timeout. */
+  String readStringUntil(char end);
+  /** Waits for `target` in what is typed; true if it came before the timeout. */
+  bool find(const char *target);
+  void flush() {}
+  void end() {}
   void setTimeout(unsigned long ms) { timeout = ms; }
   unsigned long timeout = 1000;
   operator bool() { return true; }
   void write(char c);
+  void write(const char *s) { print(s); }
+  void write(const uint8_t *b, size_t n) { while (n--) write((char)*b++); }
   void print(const char *s);
-  void print(long n);
-  void print(int n) { print((long)n); }
-  void print(unsigned long n);
+  void print(const String &s) { print(s.c_str()); }
+  // A number in base 10, or in the base given: print(n, HEX), print(n, BIN).
+  void print(long n, int base = DEC);
+  void print(unsigned long n, int base = DEC);
+  void print(int n, int base = DEC) { if (base == DEC) print((long)n, base); else print((unsigned long)(unsigned int)n, base); }
+  void print(unsigned int n, int base = DEC) { print((unsigned long)n, base); }
+  // A byte prints as a number (print(char) prints the character).
+  void print(unsigned char n, int base = DEC) { print((unsigned long)n, base); }
   void print(char c) { write(c); }
+  void print(bool b) { print((long)b); }
   void print(double x, int digits = 2);
   void println(double x, int digits = 2) { print(x, digits); println(); }
   void println();
   void println(const char *s) { print(s); println(); }
-  void println(long n) { print(n); println(); }
-  void println(int n) { print((long)n); println(); }
-  void println(unsigned long n) { print(n); println(); }
+  void println(const String &s) { print(s); println(); }
+  void println(char c) { write(c); println(); }
+  void println(bool b) { print(b); println(); }
+  void println(long n, int base = DEC) { print(n, base); println(); }
+  void println(int n, int base = DEC) { print(n, base); println(); }
+  void println(unsigned long n, int base = DEC) { print(n, base); println(); }
+  void println(unsigned int n, int base = DEC) { print(n, base); println(); }
+  void println(unsigned char n, int base = DEC) { print(n, base); println(); }
 };
 extern SerialPort Serial;
 

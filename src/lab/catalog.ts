@@ -84,7 +84,7 @@ export const CATALOG: CatalogItem[] = [
 ];
 
 // Kit modules (modules.ts) go on the shelf by what they do.
-const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
+const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", keypad: "inputs", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
 for (const m of MODULES) CATALOG.push({ id: m.kind, cat: MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags });
 
 export function findItem(id: string): CatalogItem | undefined {

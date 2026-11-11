@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637" | "matrix";
+  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,7 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7" | "tm1637" | "max7219";
+  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad";
   /** How many chips in one part (a "4 in 1" LED matrix has 4). */
   chips?: number;
   /** Where the header row sits along the board (mm from its centre). */
@@ -124,6 +124,16 @@ export const MODULES: ModuleDef[] = [
       "Four 8×8 matrices in a row, four MAX7219 chips in a chain: room for scrolling text. LedControl lc(DIN, CLK, CS, 4); matrix 0 is the one next to the pins (on the right), 3 the far left. Wake each one: lc.shutdown(n, false). Pins: VCC, GND, DIN, CS, CLK.",
       "Quatre matrices 8×8 en ligne, quatre puces MAX7219 enchaînées : de quoi faire défiler du texte. LedControl lc(DIN, CLK, CS, 4); la matrice 0 est celle à côté des broches (à droite), la 3 tout à gauche. Réveille chacune : lc.shutdown(n, false). Broches : VCC, GND, DIN, CS, CLK.",
       "Matriki nne za 8×8 kwa mstari, chipu nne za MAX7219 zilizounganishwa: nafasi ya maandishi yanayotembea. LedControl lc(DIN, CLK, CS, 4); matriki 0 ni ile iliyo karibu na pini (kulia), 3 iko kushoto kabisa. Amsha kila moja: lc.shutdown(n, false). Pini: VCC, GND, DIN, CS, CLK.",
+    ],
+  },
+  {
+    kind: "keypad", look: "keypad", chip: "keypad", wired: true, powered: false, bus: ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"], pcb: "#1A1C20", w: 70, d: 104, pins: ["R1", "R2", "R3", "R4", "C1", "C2", "C3", "C4"], price: 1,
+    search: "4x4 matrix membrane keypad", tags: "keypad clavier 4x4 matrix matrice membrane kibodi password code mot de passe nenosiri calculator calculatrice",
+    name: ["Keypad 4×4", "Clavier 4×4", "Kibodi 4×4"],
+    about: [
+      "16 keys in 4 rows and 4 columns, on 8 wires (R1–R4, then C1–C4). #include <Keypad.h>, a char keys[4][4] map, byte rowPins[4] and colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); then char k = pad.getKey(); if (k) Serial.println(k); Click a key on the bench to press it while the code runs.",
+      "16 touches en 4 lignes et 4 colonnes, sur 8 fils (R1–R4 puis C1–C4). #include <Keypad.h>, une table char keys[4][4], byte rowPins[4] et colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); puis char k = pad.getKey(); if (k) Serial.println(k); Clique une touche sur l'établi pour l'appuyer pendant que le code tourne.",
+      "Vitufe 16 katika safu 4 na nguzo 4, kwenye waya 8 (R1–R4, kisha C1–C4). #include <Keypad.h>, jedwali char keys[4][4], byte rowPins[4] na colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); kisha char k = pad.getKey(); if (k) Serial.println(k); Bofya kitufe kwenye meza kukibonyeza msimbo ukiendeshwa.",
     ],
   },
   {
@@ -359,4 +369,15 @@ export function moduleTexts(lang: 0 | 1 | 2): Record<string, string> {
     if (m.hint) out[`lab.mod.${m.kind}.hint`] = m.hint[lang];
   }
   return out;
+}
+
+/** The 4×4 keypad's keys: labels, and where each key sits on the pad (local mm). */
+export const KEYPAD_LABELS = ["123A", "456B", "789C", "*0#D"];
+export const KEYPAD_X = [-24, -8, 8, 24];
+export const KEYPAD_Z = [38, 56, 74, 92];
+/** Which key is at local (x, z) on the pad, or null. */
+export function keypadKey(x: number, z: number): [number, number] | null {
+  const c = KEYPAD_X.findIndex((kx) => Math.abs(x - kx) < 7.5);
+  const r = KEYPAD_Z.findIndex((kz) => Math.abs(z - kz) < 8.5);
+  return r >= 0 && c >= 0 ? [r, c] : null;
 }

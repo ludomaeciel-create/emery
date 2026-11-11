@@ -577,3 +577,8 @@ body.focus .lab-rail { display: none !important; }
   /* The thumb pads replace the keyboard hint and the Arm chip. */
   .lab-room:has(.lab-pads:not([hidden])) #room-hint, .lab-room:has(.lab-pads:not([hidden])) #room-arm { display: none; }
 }
+/* Keypad 4×4 in "This part": hold a key to press it */
+.lab-keypad { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 4px 0 6px; }
+.lab-key { border: 0; border-radius: 9px; padding: 10px 0; background: #EDEDE8; color: #1A1C20; font-weight: 800; font-size: 16px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lab-key.letter { background: #D33A3A; color: #fff; }
+.lab-key.on { background: var(--pink); color: #2a0a12; transform: translateY(1px); }

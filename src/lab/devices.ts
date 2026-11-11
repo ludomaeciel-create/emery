@@ -304,3 +304,64 @@ export class Max7219s {
     if (list) for (const m of list) m.edge(pin, high);
   }
 }
+
+// ─── Matrix keypad (4 rows × 4 columns of switches) ──────────────────────────
+//
+// No chip: each key joins one row wire to one column wire. The code makes one
+// column LOW at a time and reads the rows (pulled up): a pressed key on that
+// column pulls its row LOW. The rows are answered here the moment a column
+// changes, so scanning code sees the key within the same microsecond.
+
+interface PadBus {
+  id: string;
+  rows: (number | null)[];
+  cols: (number | null)[];
+}
+
+export class Keypads {
+  /** Keys held down: "partId#rc" (row, column from 0). */
+  readonly down = new Set<string>();
+  private pads: PadBus[] = [];
+  private byCol = new Map<number, PadBus[]>();
+  private sig = "";
+  constructor(private mode: (pin: number) => string, private setInput: (pin: number, high: boolean) => void) {}
+
+  configure(buses: Bus[]) {
+    const pads = buses
+      .filter((b) => b.chip === "keypad")
+      .map((b) => ({ id: b.id, rows: ["R1", "R2", "R3", "R4"].map((k) => (typeof b.pins[k] === "number" ? (b.pins[k] as number) : null)), cols: ["C1", "C2", "C3", "C4"].map((k) => (typeof b.pins[k] === "number" ? (b.pins[k] as number) : null)) }));
+    const sig = JSON.stringify(pads);
+    if (sig === this.sig) return;
+    this.sig = sig;
+    this.pads = pads;
+    this.byCol.clear();
+    for (const p of pads) for (const c of p.cols) if (c !== null) this.byCol.set(c, [...(this.byCol.get(c) ?? []), p]);
+    for (const p of pads) this.answer(p);
+  }
+
+  /** A key went down or up (a click on the keypad). */
+  press(id: string, row: number, col: number, isDown: boolean) {
+    const key = `${id}#${row}${col}`;
+    if (isDown) this.down.add(key);
+    else this.down.delete(key);
+    const p = this.pads.find((x) => x.id === id);
+    if (p) this.answer(p);
+  }
+
+  edge(pin: number) {
+    const list = this.byCol.get(pin);
+    if (list) for (const p of list) this.answer(p);
+  }
+
+  /** Each row reads LOW when a pressed key joins it to a column the code holds LOW. */
+  private answer(p: PadBus) {
+    p.rows.forEach((rowPin, r) => {
+      if (rowPin === null) return;
+      let low = false;
+      p.cols.forEach((colPin, c) => {
+        if (colPin !== null && this.down.has(`${p.id}#${r}${c}`) && this.mode(colPin) === "out-low") low = true;
+      });
+      this.setInput(rowPin, !low);
+    });
+  }
+}

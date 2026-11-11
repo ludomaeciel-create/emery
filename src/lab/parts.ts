@@ -6,6 +6,7 @@
 
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z } from "./modules";
 
 export const std = (color: THREE.ColorRepresentation, o: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, ...o });
@@ -1972,6 +1973,40 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
       paint([]);
       g.add(dots);
       set = (_a, levels) => { statusMat.emissiveIntensity = 0; paint(levels); };
+      break;
+    }
+    case "keypad": {
+      // A membrane keypad: the 8-pin connector, a flat ribbon, the pad with 16 keys.
+      g.clear();
+      const pinMat = std("#D9B84A", { metalness: 0.9, roughness: 0.3 });
+      box(g, 21, 5, 4, std("#141619"), 0, 8.5, 0, 0.3);
+      for (const x of xs) box(g, 0.64, 4, 0.64, pinMat, x, 12, 0);
+      box(g, 20, 0.3, 26, std("#C9A86A", { roughness: 0.5 }), 0, 0.2, 14);
+      box(g, def.w, 1.2, 80, std("#1A1C20", { roughness: 0.7 }), 0, 0.6, 64, 0.8);
+      const keys: THREE.Mesh[] = [];
+      KEYPAD_LABELS.forEach((row, r) => [...row].forEach((ch, c) => {
+        const letter = /[A-D]/.test(ch), sym = ch === "*" || ch === "#";
+        const bg = letter ? "#D33A3A" : sym ? "#2E68C9" : "#F2F2EE", fg = letter || sym ? "#FFFFFF" : "#1A1C20";
+        const tex = canvasTex(64, 64, (cx) => {
+          cx.fillStyle = bg;
+          cx.fillRect(0, 0, 64, 64);
+          cx.fillStyle = fg;
+          cx.font = `bold 40px ${FONT}`;
+          cx.textAlign = "center";
+          cx.textBaseline = "middle";
+          cx.fillText(ch, 32, 35);
+        });
+        const k = new THREE.Mesh(new RoundedBoxGeometry(13, 1.2, 14, 2, 0.8), [std(bg), std(bg), std("#ffffff", { map: tex, roughness: 0.5 }), std(bg), std(bg), std(bg)]);
+        k.position.set(KEYPAD_X[c], 1.8, KEYPAD_Z[r]);
+        g.add(k);
+        keys.push(k);
+      }));
+      // A pressed key sinks and glows pink, so you can see what the code is reading.
+      set = (_a, levels) => keys.forEach((k, i) => {
+        k.position.y = levels[i] ? 1.0 : 1.8;
+        k.scale.set(levels[i] ? 0.92 : 1, 1, levels[i] ? 0.92 : 1);
+        for (const m of k.material as THREE.MeshStandardMaterial[]) m.emissive.set(levels[i] ? "#FF4F79" : "#000000"), (m.emissiveIntensity = levels[i] ? 0.5 : 0);
+      });
       break;
     }
     case "vmotor": {

@@ -11,6 +11,12 @@ import { tmpdir } from "node:os";
 const root = resolve(import.meta.dirname, "..");
 const core = join(root, "lab-core");
 const out = join(root, "src/lab/projects");
+// The PC app carries its own copy of the core (src-tauri/src/labc.rs, CORE):
+// a file missing there would build here but fail for students. Stop if so.
+const labc = readFileSync(join(root, "src-tauri/src/labc.rs"), "utf8");
+const missing = readdirSync(core).filter((f) => /\.(h|cpp)$/.test(f) && !labc.includes(`("${f}", include_str!("../../lab-core/${f}"))`));
+if (missing.length) throw new Error(`Add to CORE in src-tauri/src/labc.rs: ${missing.join(", ")}`);
+
 const flags = ["-mmcu=atmega328p", "-DF_CPU=16000000UL", "-Os", "-std=gnu++11", "-fno-exceptions", "-ffunction-sections", "-fdata-sections", `-I${core}`];
 
 for (const f of readdirSync(join(root, "lab-projects")).filter((f) => f.endsWith(".ino"))) {

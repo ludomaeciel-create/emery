@@ -237,6 +237,57 @@ size_t SerialPort::readBytesUntil(char end, char *buf, size_t len) {
   return n;
 }
 
+size_t SerialPort::readBytes(char *buf, size_t len) {
+  size_t n = 0;
+  while (n < len) {
+    int c = timedRead(timeout);
+    if (c < 0) break;
+    buf[n++] = (char)c;
+  }
+  return n;
+}
+
+float SerialPort::parseFloat() {
+  int c;
+  while ((c = timedPeek(timeout)) >= 0 && c != '-' && c != '.' && (c < '0' || c > '9')) read();
+  if (c < 0) return 0;
+  bool neg = false, frac = false;
+  float n = 0, scale = 1;
+  if (c == '-') { neg = true; read(); }
+  while ((c = timedPeek(timeout)) >= 0 && ((c >= '0' && c <= '9') || (c == '.' && !frac))) {
+    read();
+    if (c == '.') { frac = true; continue; }
+    if (frac) { scale /= 10; n += (c - '0') * scale; }
+    else n = n * 10 + (c - '0');
+  }
+  return neg ? -n : n;
+}
+
+String SerialPort::readString() {
+  String s;
+  int c;
+  while ((c = timedRead(timeout)) >= 0) s += (char)c;
+  return s;
+}
+
+String SerialPort::readStringUntil(char end) {
+  String s;
+  int c;
+  while ((c = timedRead(timeout)) >= 0 && c != end) s += (char)c;
+  return s;
+}
+
+bool SerialPort::find(const char *target) {
+  size_t n = strlen(target), at = 0;
+  if (!n) return true;
+  int c;
+  while ((c = timedRead(timeout)) >= 0) {
+    at = (c == target[at]) ? at + 1 : (c == target[0] ? 1 : 0);
+    if (at == n) return true;
+  }
+  return false;
+}
+
 SerialPort Serial;
 void SerialPort::begin(unsigned long baud) {
   uint16_t ubrr = (uint16_t)(16000000UL / 8UL / baud - 1);
@@ -247,13 +298,20 @@ void SerialPort::begin(unsigned long baud) {
 }
 void SerialPort::write(char c) { while (!(UCSR0A & (1 << UDRE0))) {} UDR0 = c; }
 void SerialPort::print(const char *s) { while (*s) write(*s++); }
-void SerialPort::print(unsigned long n) {
-  char buf[11]; uint8_t i = 0;
-  do { buf[i++] = '0' + n % 10; n /= 10; } while (n);
+void SerialPort::print(unsigned long n, int base) {
+  if (base < 2 || base > 36) base = 10;
+  char buf[33]; uint8_t i = 0;
+  do { uint8_t d = n % base; buf[i++] = d < 10 ? '0' + d : 'A' + d - 10; n /= base; } while (n);
   while (i) write(buf[--i]);
 }
-void SerialPort::print(long n) { if (n < 0) { write('-'); n = -n; } print((unsigned long)n); }
+// Like the Arduino core: a minus sign only in base 10 (in HEX, -1 prints FFFFFFFF).
+void SerialPort::print(long n, int base) {
+  if (base == 10 && n < 0) { write('-'); print((unsigned long)(-n), 10); }
+  else print((unsigned long)n, base);
+}
 void SerialPort::print(double x, int digits) {
+  if (x != x) { print("nan"); return; }
+  if (x > 4294967040.0 || x < -4294967040.0) { print("ovf"); return; }
   if (x < 0) { write('-'); x = -x; }
   double r = 0.5;
   for (int i = 0; i < digits; i++) r /= 10;

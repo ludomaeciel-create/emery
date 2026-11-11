@@ -19,8 +19,14 @@ public:
   void print(long n);
   void print(int n) { print((long)n); }
   void print(unsigned long n);
-  void print(double x, int digits = 1);
+  void print(double x, int digits = 2);
   void print(char c) { write(c); }
+  void print(const String &s) { print(s.c_str()); }
+  void print(unsigned int n) { print((unsigned long)n); }
+  void print(unsigned char n) { print((unsigned long)n); }
+  // lcd.println is not in the real library's normal use, but students write it: print without moving lines.
+  void println(const char *s) { print(s); }
+  void println(const String &s) { print(s.c_str()); }
   void write(uint8_t c);
 private:
   void command(uint8_t c);

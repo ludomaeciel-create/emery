@@ -22,8 +22,8 @@ import { h, clear } from "../views/dom";
 import { Bench, type View } from "./bench";
 import { labLangFrom, lt, setLabLang, labLang, type LabKey } from "./i18n";
 import { BB_HEIGHT, allPins, pluggable, servoLeads, turn, clone, emptyCircuit, footprint, insertion, newId, pinWorld, riders, snap, type Circuit, type Linked, type LinkedType, type PinRef, type Placed, type PlacedType } from "./model";
-import { MODULES, moduleDef, moduleStart } from "./modules";
-import { Max7219s, ShiftRegisters, Tm1637s } from "./devices";
+import { KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z, MODULES, keypadKey, moduleDef, moduleStart } from "./modules";
+import { Keypads, Max7219s, ShiftRegisters, Tm1637s } from "./devices";
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
@@ -228,6 +228,16 @@ const maxLevels = (id: string) => {
   return [...k.slice(0, n), ...rows];
 };
 maxes.onShow = (id) => bench.setMod(id, true, maxLevels(id));
+const keypads = new Keypads((pin) => chip.mode(pin), (pin, high) => chip.setInput(pin, high));
+/** Which of a keypad's 16 keys are down (row by row). */
+const padLevels = (id: string) => Array.from({ length: 16 }, (_, i) => (keypads.down.has(`${id}#${Math.floor(i / 4)}${i % 4}`) ? 1 : 0));
+/** Press or release one key of a keypad. */
+function padPress(id: string, r: number, c: number, isDown: boolean) {
+  keypads.press(id, r, c, isDown);
+  bench.setMod(id, true, padLevels(id));
+}
+/** The key being held with the pointer on the bench. */
+let padHeld: { id: string; r: number; c: number } | null = null;
 
 const world: SensorWorld = {
   shift: (id) => shifts.state.get(id) ?? { latch: 0, stage: 0 },
@@ -460,6 +470,7 @@ function resolve() {
   shifts.configure(solved.buses);
   tms.configure(solved.buses);
   maxes.configure(solved.buses);
+  keypads.configure(solved.buses);
   busDirty = false;
   if (running) {
     for (const [pin, high] of solved.inputs) chip.setInput(pin, high);
@@ -473,6 +484,7 @@ function resolve() {
     const levels = p.kind === "joystick" ? [p.value ?? 0.5, p.value2 ?? 0.5]
       : p.kind === "tm1637" ? tmLevels(p.id)
       : moduleDef(p.kind)?.chip === "max7219" ? maxLevels(p.id)
+      : p.kind === "keypad" ? padLevels(p.id)
       : p.kind === "seg7" ? ["A", "G", "D", "F", "B", "E", "C", "DP"].map((seg) => solved!.leds.get(`${p.id}:${seg}`)?.level ?? 0)
       : m?.levels ?? [];
     bench.setMod(p.id, m?.active ?? false, levels);
@@ -1260,6 +1272,18 @@ function onPointerDown(e: PointerEvent) {
   const id = bench.pick(e);
   down.id = id;
   const p = id ? partOf(id) : undefined;
+  if (p && p.kind === "keypad" && (running || mode.kind === "hand")) {
+    // Which key is under the pointer: the hit on the pad, back in the keypad's own frame.
+    const hit = bench.ground(e, (p.y ?? 0) + 2.4);
+    const local = hit ? turn(new THREE.Vector3(hit.x - p.x, 0, hit.z - p.z), (4 - p.rot) % 4) : null;
+    const key = local ? keypadKey(local.x, local.z) : null;
+    if (key) {
+      padHeld = { id: p.id, r: key[0], c: key[1] };
+      padPress(p.id, key[0], key[1], true);
+      bench.controls.enabled = false;
+      return;
+    }
+  }
   if (p && p.type === "button" && (running || mode.kind === "hand")) {
     pressing = p.id;
     pressed.add(p.id);
@@ -1384,6 +1408,12 @@ function onPointerMove(e: PointerEvent) {
 
 function onPointerUp(e: PointerEvent) {
   bench.controls.enabled = true;
+  if (padHeld) {
+    padPress(padHeld.id, padHeld.r, padHeld.c, false);
+    padHeld = null;
+    down = null;
+    return;
+  }
   if (pressing) {
     pressed.delete(pressing);
     bench.setPressed(pressing, false);
@@ -3026,6 +3056,18 @@ function modControls(p: Placed, box: HTMLElement) {
     for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, up);
     box.append(h("div", { class: "lab-row" }, b));
   };
+  if (def.chip === "keypad") {
+    // The 16 keys as buttons: hold one to press it (on a phone too).
+    const grid = h("div", { class: "lab-keypad" });
+    KEYPAD_LABELS.forEach((row, r) => [...row].forEach((ch, c) => {
+      const b = h("button", { class: `lab-key${keypads.down.has(`${p.id}#${r}${c}`) ? " on" : ""}${/[A-D]/.test(ch) ? " letter" : ""}`, text: ch });
+      b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.classList.add("on"); padPress(p.id, r, c, true); });
+      for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, () => { if (!keypads.down.has(`${p.id}#${r}${c}`)) return; b.classList.remove("on"); padPress(p.id, r, c, false); });
+      grid.append(b);
+    }));
+    box.append(grid, h("span", { class: "lab-muted small", text: lt("lab.keypad.hint") }));
+    return;
+  }
   if (def.joystick) {
     slider("X", () => p.value ?? 0.5, (q, n) => (q.value = n), 100, "%");
     slider("Y", () => p.value2 ?? 0.5, (q, n) => (q.value2 = n), 100, "%");
@@ -4432,6 +4474,7 @@ async function start() {
     shifts.edge(pin, high);
     tms.edge(pin, high);
     maxes.edge(pin, high);
+    keypads.edge(pin);
   };
   chip.onSerial = (line) => {
     radarFeed(line);
@@ -4539,9 +4582,13 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     zoom: (f: number) => bench.zoom(f),
     focus: (id: string) => bench.focus(id),
     pressed: () => [...pressed],
+    padPress: (id: string, r: number, c: number, d: boolean) => padPress(id, r, c, d),
+    padDown: () => [...keypads.down].join(","),
+    keyScreen: (id: string, r: number, c: number) => { const p = partOf(id)!; const w = turn(new THREE.Vector3(KEYPAD_X[c], 0, KEYPAD_Z[r]), p.rot); return bench.screen(new THREE.Vector3(p.x + w.x, (p.y ?? 0) + 2.4, p.z + w.z)); },
     maxState: () => [...maxes.state].map(([id, s]) => ({ id, ...s })),
     tmState: () => [...tms.state].map(([id, s]) => ({ id, ...s })),
     shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
+    pin: (n: number) => chip.isHigh(n),
     press: (id: string, down: boolean) => { if (down) pressed.add(id); else pressed.delete(id); resolve(); },
     pick: (x: number, y: number) => bench.pick({ clientX: x, clientY: y }),
     mode: (pin: number) => chip.mode(pin),

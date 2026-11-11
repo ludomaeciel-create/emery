@@ -382,6 +382,28 @@ Parts → Sensors / Inputs / Lights / Motors / Sound: tilt, reed, Hall, touch, k
 - [ ] **Project Builder**: a plan with "soil moisture sensor", "relay module", "joystick"… places the right modules ("Build it for me").
 - [ ] **Shopping list** and **schematic** include the modules.
 
+## 22. Chips and displays (new)
+
+Each one checked in the lab with compiled code; try them yourself:
+
+- [ ] **74HC595** (Chips): sits across the breadboard's middle. VCC and MR to 5V, GND and OE to GND, DS / SHCP / STCP to three pins, Q0–Q7 to LEDs with resistors. `shiftOut(DS, SHCP, MSBFIRST, b)` then a pulse on STCP lights the LEDs. Two chips chained (Q7S → DS of the second) give 16 outputs. MR or OE left loose: the safety check says so.
+- [ ] **7-segment display** (Screens): across the middle; both COM to GND, each segment through a 220 Ω resistor. Digits light as the code sets the pins (directly or through a 74HC595).
+- [ ] **4-digit display TM1637** (Screens): CLK and DIO to two pins. `#include <TM1637Display.h>`; `display.setBrightness(7); display.showNumberDec(1234);` `showNumberDecEx(1230, 0b01000000)` lights the colon.
+- [ ] **LED matrix 8×8 MAX7219** and **32×8 (4 in 1)** (Screens): `#include <LedControl.h>`; it starts asleep: `lc.shutdown(0, false)`. setLed / setRow / setColumn / setIntensity. The 4 in 1 sits on the mat and takes wires on its pins.
+- [ ] **Keypad 4×4** (Inputs): on the mat, 8 wires (R1–R4, C1–C4). `#include <Keypad.h>`; `pad.getKey()`. While the code runs, click a key on the bench (it sinks and glows) or hold one in "This part": the serial monitor prints it.
+
+## 23. Arduino language in the lab (new)
+
+The lab's compiler now knows what beginner programs use every day. Each line below compiles and prints what a real Uno prints:
+
+- [ ] **String**: `String s = "Hi"; s += ' '; s += 42; s = s + "!" + 3.5;` → `Hi 42!3.50`. Also length, indexOf, substring, toInt, toFloat, trim, replace, toUpperCase, equals, startsWith…
+- [ ] **Print bases**: `Serial.println(255, HEX)` → `FF`, `(5, BIN)` → `101`; a `byte` prints as a number; `Serial.println(F("text"))` works.
+- [ ] **Reading text**: `Serial.readStringUntil('\n')`, `readString()`, `parseFloat()`.
+- [ ] **isDigit, isAlpha…**, `word`, `bitToggle`, `PROGMEM`.
+- [ ] **Keypad door code**: keypad R1–R4 on 9, 8, 7, 6 and C1–C4 on 5, 4, 3, 2; a program that collects keys in a String and opens on `1234#` lights pin 13.
+- [ ] **On the PC app**: programs using TM1637Display, LedControl or Keypad now build (before, the app forgot to compile those libraries).
+
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

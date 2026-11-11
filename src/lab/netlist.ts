@@ -430,6 +430,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const modules = new Map<string, { active: boolean; levels: number[] }>();
   const buses: Solved["buses"] = [];
   const busPins = new Set<number>();
+  /** Input pins a device answers itself (a keypad's rows): left alone below. */
+  const quietPins = new Set<number>();
   const modOuts: { id: string; pins: string[]; ohms: number; g: string }[] = [];
   for (const p of c.parts) {
     if (p.type !== "mod") continue;
@@ -470,6 +472,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         else busPins.add(found);
       }
       buses.push({ id: p.id, chip: def.chip ?? def.kind, pins });
+      if (def.chip === "keypad") for (const k of ["R1", "R2", "R3", "R4"]) if (typeof pins[k] === "number") quietPins.add(pins[k] as number);
       modules.set(p.id, { active: true, levels: [] });
       continue;
     }
@@ -776,7 +779,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       if (mode !== "in" && mode !== "in-pullup") continue;
       const name = pin < 14 ? `D${pin}` : `A${pin - 14}`;
       const n = net(`${uno.id}:${name}`);
-      if (echoNets.has(n)) continue;
+      if (echoNets.has(n) || quietPins.has(pin)) continue;
       inputs.set(pin, live ? live.v(n) > 2.5 : mode === "in-pullup");
     }
   }
