@@ -590,3 +590,28 @@ body.focus .lab-rail { display: none !important; }
 .lab-rkey.on { background: var(--pink); color: #2a0a12; transform: translateY(1px); }
 /* Part descriptions hold code words (IrReceiver.decodedIRData.command): let them wrap */
 .lab-about { overflow-wrap: anywhere; }
+
+/* My projects, people on a shared device */
+.lab-mp { display: flex; flex-direction: column; gap: 12px; }
+.lab-mp-head { display: flex; align-items: center; gap: 8px; }
+.lab-mp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.lab-mp-card { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.lab-mp-card.on { border-color: var(--pink); }
+.lab-mp-pic { aspect-ratio: 8 / 5; border: 0; padding: 0; border-radius: 8px; overflow: hidden; background: #121a24; color: var(--muted); font-size: 28px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.lab-mp-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.lab-mp-name { overflow-wrap: anywhere; }
+.lab-mp-acts { flex-wrap: wrap; gap: 6px; }
+.lab-mp-acts .lab-chip { padding: 4px 9px; font-size: 12px; }
+.lab-mp-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.lab-mp-people.col { display: flex; flex-direction: column; gap: 8px; }
+.lab-mp-person { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; border: 1px solid var(--line); border-radius: 12px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.lab-mp-person.on, .lab-mp-prow.on { border-color: var(--pink); }
+.lab-mp-prow { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; flex-wrap: wrap; }
+.lab-mp-av { width: 36px; height: 36px; border-radius: 50%; background: var(--pink); color: #0b0f14; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.lab-set-row.col { flex-direction: column; align-items: stretch; gap: 4px; }
+.lab-pin { letter-spacing: 8px; font-size: 20px; text-align: center; max-width: 160px; }
+.lab-muted.bad { color: #ffb347; }
+@media (max-width: 760px) {
+  .lab-mp-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .lab-mp-acts .lab-chip { padding: 6px 9px; }
+}

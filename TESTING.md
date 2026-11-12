@@ -414,6 +414,19 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 - [ ] **On the PC app**: programs using TM1637Display, LedControl or Keypad now build (before, the app forgot to compile those libraries).
 
 
+## 24. The lab remembers (new)
+
+- [ ] Start a new project and add one part. Wait 5 seconds: **My projects** (File menu → Open my projects) lists "My project 1" with a picture. You never pressed Save.
+- [ ] Add another part, then close the lab right away (or pull the phone's charger and let it die). Open it again: "Welcome back!" and both parts are there.
+- [ ] Open a ready project, change something, then open another ready project. A toast says your changes are kept as "<project> - mine", and it is in My projects.
+- [ ] In My projects: Rename, Copy, Delete (asks "Delete for good?" first) each work.
+- [ ] Download a project. On a phone it goes to Downloads; on the PC Emery says where the file is.
+- [ ] Upload that file (on another phone, or the PC): it opens exactly as it was, and is added to My projects.
+- [ ] Upload a file that is not a project (any other .json): "That file is not an Emery Lab project." Nothing changes.
+- [ ] People: in My projects press 👤 People → Add a person. Give your own name and a new person (with a 4-number PIN). The lab switches to the new person: an empty bench and no projects.
+- [ ] Close and open the lab: "Who is working?" shows both names. The PIN person asks for the PIN; a wrong PIN says so; the right one opens their work where they left it.
+- [ ] Each person sees only their own projects.
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

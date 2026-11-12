@@ -9,6 +9,7 @@
 //   • Save and open your own circuits (on this PC), shopping list with prices.
 //   • English, French, Swahili. Emery's "Why?" needs internet; nothing else does.
 
+import { ME, type Snapshot, addProfile, checkCircuit, cleanName, currentProfile, freshName, moveThumb, pinHash, profiles, projectFile, readAutosave, removeProfile, setCurrentProfile, setThumb, shownName, storedName, thumbs, updateProfile, writeAutosave } from "./memory";
 import { Ssd1306 } from "./oled";
 import "./lab.css";
 import * as THREE from "three";
@@ -1123,7 +1124,9 @@ function renderLeft() {
       h("div", { class: "lab-row" }, h("button", { class: "lab-chip pink", text: lt("lab.open"), onclick: () => openReady(r) }))));
   }
   list.append(h("div", { class: "lab-list-head", text: lt("lab.mine") }));
-  list.append(h("button", { class: "lab-chip wide", text: `+ ${lt("lab.emptyBench")}`, onclick: () => newBench() }));
+  list.append(h("div", { class: "lab-row" },
+    h("button", { class: "lab-chip", text: `+ ${lt("lab.emptyBench")}`, onclick: () => newBench() }),
+    h("button", { class: "lab-chip pink", text: lt("lab.mem.all"), onclick: () => showProjectsPage() })));
   if (!ui.saved.length) list.append(h("p", { class: "lab-muted small", text: lt("lab.mine.none") }));
   for (const s of ui.saved) {
     const sure = ui.confirmDelete === s.name;
@@ -4050,7 +4053,8 @@ function toggleFileMenu() {
       line(),
       item("lab.save", () => saveDialog(), "Ctrl+S"),
       item("lab.fm.saveAs", () => saveDialog(true)),
-      item("lab.fm.import", importProject),
+      item("lab.mem.upload", importProject),
+      item("lab.mem.people", peopleDialog),
       head("lab.fm.export"),
       item("lab.fm.exportFile", () => void exportProject()),
       item("lab.tool.photo", () => void savePicture()),
@@ -4086,7 +4090,7 @@ function toggleMoreMenu() {
       line(),
       head("lab.more.help"),
       item("lab.tool.keys", shortcutsDialog, "?"),
-      item("lab.more.lessons", () => { showMyProjects(); ui.leftTab = "projects"; renderLeft(); }),
+      item("lab.more.lessons", () => { ui.leftTab = "projects"; document.body.classList.remove("fold-left"); if (PHONE.matches) phonePanel("left"); renderLeft(); }),
       head("lab.more.project"),
       item("lab.fm.open", showMyProjects),
       item("lab.real.title", buildForReal),
@@ -4114,33 +4118,22 @@ function toggleMoreMenu() {
 }
 
 function showMyProjects() {
-  ui.leftTab = "projects";
-  document.body.classList.remove("fold-left");
-  void refreshSaved();
-  renderLeft();
+  showProjectsPage();
 }
 
-/** Export the circuit as a file that can be copied to another PC. */
+/** Downloads what is open as a project file (to carry to another PC or phone). */
 async function exportProject() {
-  const data = JSON.stringify({ version: 1, app: "Emery Lab", name: projectTitle(), circuit }, null, 1);
-  if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
-    a.download = `${projectTitle()}.emerylab.json`;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    return;
-  }
   try {
-    const where = await Bridge.labExport(projectTitle(), data);
-    toast(lt("lab.fm.exported", { where }));
+    await downloadFile(projectTitle(), projectFile(projectTitle(), circuit));
   } catch (e) {
     toast(String(e));
   }
 }
 
-/** Open a project file someone exported (from a USB stick, a message…). */
+/**
+ * Uploads a project file: checked part by part, then kept in My projects
+ * (a new name if that one is taken) and opened exactly as it was.
+ */
 function importProject() {
   const input = h("input", { type: "file", accept: ".json,application/json" }) as HTMLInputElement;
   input.addEventListener("change", async () => {
@@ -4148,20 +4141,28 @@ function importProject() {
     if (!f) return;
     try {
       if (f.size > 2_000_000) throw new Error("too big");
-      const data = JSON.parse(await f.text()) as { circuit?: Circuit; name?: string };
-      const c = data.circuit;
-      if (!c || !Array.isArray(c.parts) || !Array.isArray(c.links)) throw new Error("not a circuit");
+      const data = JSON.parse(await f.text()) as { circuit?: unknown; name?: unknown };
+      const checked = checkCircuit(data.circuit);
+      if (!checked.ok || !checked.circuit.parts.length) throw new Error("not a circuit");
+      const c = checked.circuit;
       if (!PROGRAMS[c.program] && !(c.program === "custom" && c.code)) c.program = "blink";
+      const base = cleanName(typeof data.name === "string" ? data.name : f.name.replace(/(\.emerylab)?\.json$/i, "")) || lt("lab.mem.base");
+      const taken = ui.saved.map((s) => s.name);
+      const name = await saveMine(taken.includes(base) ? freshName(taken, base) : base, c);
+      await keepWork();
       if (running) setRunning(false);
       history.push(clone(circuit));
-      project = { kind: "free", name: typeof data.name === "string" ? data.name.slice(0, 60) : null };
-      dirty = true;
+      project = { kind: "free", name };
+      dirty = false;
       selected = null;
       setCircuit(c, true);
+      lastAutosave = "";
+      closeModal();
       renderLeft();
       renderTop();
-      setTimeout(() => bench.setView("home"), 60);
-      toast(lt("lab.fm.imported", { name: data.name ?? f.name }));
+      setTimeout(() => { bench.setView("home"); takeThumb(name); }, 400);
+      toast(checked.dropped ? lt("lab.mem.upDropped", { name, n: checked.dropped }) : lt("lab.mem.uploaded", { name }));
+      void refreshSaved();
     } catch {
       toast(lt("lab.fm.badFile"));
     }
@@ -4197,6 +4198,7 @@ function settingsDialog() {
 // ─── Projects: new, ready, save, open ──────────────────────────────────────────
 
 function newBench() {
+  void keepWork();
   if (running) setRunning(false);
   history.push(clone(circuit));
   project = { kind: "free", name: null };
@@ -4265,6 +4267,7 @@ function importDialog(plan: Plan) {
 }
 
 function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
+  void keepWork();
   const pinLine = (q: { pin: string; to: string[] }) => `• ${q.pin} → ${q.to.join(", ")}`;
   const steps = placed.steps.map((s) => (s.part ? lt("lab.plan.add", { part: s.part.name }) : lt("lab.plan.s0")));
   const hints = placed.steps.map((s) => (s.part ? [s.part.why ?? "", ...s.pins.map(pinLine)].filter(Boolean).join("\n") : lt("lab.plan.h0")));
@@ -4300,6 +4303,7 @@ function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
 
 function openReady(r: ReadyProject) {
   if (PHONE.matches) phonePanel(null);
+  void keepWork();
   if (running) setRunning(false);
   history.push(clone(circuit));
   project = { kind: "ready", ready: r, step: r.steps.length, fixed: false };
@@ -4313,11 +4317,166 @@ function openReady(r: ReadyProject) {
 
 async function refreshSaved() {
   try {
-    ui.saved = await Bridge.labList();
+    ui.saved = await listMine();
   } catch {
     ui.saved = [];
   }
   if (ui.leftTab === "projects") renderLeft();
+  if (document.querySelector(".lab-mp")) renderProjectsPage();
+}
+
+// ─── The lab's memory: this person's projects, autosave, "welcome back" ─────────
+
+let me = currentProfile();
+
+/** This person's saved projects (names as they see them), newest first. */
+async function listMine(): Promise<{ name: string; saved_at: number }[]> {
+  const all = await Bridge.labList();
+  return all.flatMap((s) => {
+    const name = shownName(me.id, s.name);
+    return name === null ? [] : [{ name, saved_at: s.saved_at }];
+  });
+}
+async function saveMine(name: string, circ: Circuit): Promise<string> {
+  const stored = await Bridge.labSave(storedName(me.id, cleanName(name)), JSON.stringify({ version: 1, circuit: circ }));
+  return shownName(me.id, stored) ?? cleanName(name);
+}
+const loadMine = (name: string) => Bridge.labLoad(storedName(me.id, name));
+const deleteMine = (name: string) => Bridge.labDelete(storedName(me.id, name));
+
+/** What is open, for the autosave. */
+function snapshotNow(): Snapshot {
+  const open: Snapshot["open"] = project.kind === "ready" && project.ready.id !== "plan"
+    ? { kind: "ready", id: project.ready.id, step: project.step, ...(project.diy ? { diy: true } : {}) }
+    : { kind: "free", name: project.kind === "free" ? project.name : null };
+  return { v: 1, at: Date.now(), open, circuit };
+}
+
+let lastAutosave = "";
+let lastThumb = 0;
+let autosaving = false;
+/** True while "Who is working?" is open at start: nothing is kept until someone is picked. */
+let picking = false;
+/**
+ * Keeps the work: every few seconds (and when the page is hidden or closed).
+ * New work gets a name on its first change ("My project 3") and is saved
+ * under it, so it is in "My projects" even if Save is never pressed.
+ */
+async function autosave() {
+  if (!started || autosaving || picking) return;
+  autosaving = true;
+  try {
+    if (project.kind === "free" && !project.name && dirty && circuit.parts.length) {
+      project = { kind: "free", name: freshName(ui.saved.map((s) => s.name), lt("lab.mem.base")) };
+      renderTop();
+    }
+    const snap = snapshotNow();
+    const sig = JSON.stringify([snap.open, circuit]);
+    if (sig === lastAutosave) return;
+    lastAutosave = sig;
+    writeAutosave(me.id, snap);
+    if (project.kind === "free" && project.name && dirty) {
+      const name = await saveMine(project.name, circuit);
+      if (project.kind === "free") project.name = name;
+      dirty = false;
+      renderTop();
+      if (Date.now() - lastThumb > 15_000 || !thumbs(me.id)[name]) {
+        lastThumb = Date.now();
+        takeThumb(name);
+      }
+      void refreshSaved();
+    }
+  } catch {
+    /* storage full or blocked: try again next time */
+  } finally {
+    autosaving = false;
+  }
+}
+
+/** A small picture of the bench for "My projects". */
+function takeThumb(name: string) {
+  try {
+    thumbFrom(name, bench.snapshot());
+  } catch {
+    /* no picture: fine */
+  }
+}
+function thumbFrom(name: string, dataUrl: string) {
+  try {
+    const src = new Image();
+    src.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = 240;
+      c.height = 150;
+      const ctx = c.getContext("2d")!;
+      const k = Math.max(240 / src.width, 150 / src.height);
+      ctx.drawImage(src, (240 - src.width * k) / 2, (150 - src.height * k) / 2, src.width * k, src.height * k);
+      setThumb(me.id, name, c.toDataURL("image/jpeg", 0.72));
+      if (document.querySelector(".lab-mp")) renderProjectsPage();
+    };
+    src.src = dataUrl;
+  } catch {
+    /* no picture: fine */
+  }
+}
+
+/**
+ * Before opening something else: the work on the bench is kept, so nothing
+ * is lost. A saved project is saved again, new work gets a name, and a ready
+ * project the student changed becomes their own copy ("Traffic light (mine)").
+ * What to keep is read right away, so the caller may open the next thing at once.
+ */
+async function keepWork() {
+  if (!started || picking || !dirty || !circuit.parts.length) return;
+  const was = project;
+  if (was.kind === "ready" && was.ready.id === "plan") return;
+  const circ = clone(circuit);
+  const taken = ui.saved.map((s) => s.name);
+  let name: string;
+  if (was.kind === "free") name = was.name ?? freshName(taken, lt("lab.mem.base"));
+  else {
+    const base = cleanName(`${projectTitle()} - ${lt("lab.mem.mine")}`);
+    name = taken.includes(base) ? freshName(taken, base) : base;
+  }
+  const pic = (() => { try { return bench.snapshot(); } catch { return ""; } })();
+  dirty = false;
+  try {
+    const saved = await saveMine(name, circ);
+    if (pic) thumbFrom(saved, pic);
+    if (was.kind === "ready") toast(lt("lab.mem.kept", { name: saved }));
+    void refreshSaved();
+  } catch {
+    /* fine: the autosave still has it */
+  }
+}
+
+/** Opens what was open last time; false if there is nothing to go back to. */
+function restoreLast(): boolean {
+  const s = readAutosave(me.id);
+  if (!s || !s.circuit.parts.length) return false;
+  if (s.open.kind === "ready") {
+    const id = s.open.id;
+    const r = READY.find((x) => x.id === id);
+    if (!r) return false;
+    const step = Math.max(0, Math.min(r.steps.length, s.open.step));
+    project = { kind: "ready", ready: r, step, fixed: false, ...(s.open.diy ? { diy: true } : {}) };
+    ui.guideOpen = !!s.open.diy;
+    const fresh = checkCircuit(circuitAt(r, step, false));
+    dirty = !fresh.ok || JSON.stringify(s.circuit) !== JSON.stringify(fresh.circuit);
+  } else {
+    project = { kind: "free", name: s.open.name };
+    dirty = !s.open.name;
+  }
+  selected = null;
+  loadedProgram = "";
+  setCircuit(s.circuit, false);
+  lastAutosave = JSON.stringify([snapshotNow().open, circuit]);
+  renderLeft();
+  renderTop();
+  renderCode();
+  setTimeout(() => bench.setView("home"), 60);
+  toast(lt("lab.mem.back", { name: projectTitle() }));
+  return true;
 }
 
 function closeModal() {
@@ -4344,8 +4503,11 @@ function saveDialog(asNew = false) {
     const name = input.value.trim();
     if (!name) return;
     try {
-      const saved = await Bridge.labSave(name, JSON.stringify({ version: 1, circuit }));
+      const saved = await saveMine(name, circuit);
+      if (project.kind === "free" && project.name && project.name !== saved && asNew === false) moveThumb(me.id, project.name, null);
       project = { kind: "free", name: saved };
+      takeThumb(saved);
+      lastAutosave = "";
       dirty = false;
       closeModal();
       toast(`${lt("lab.saved")}: ${saved}`);
@@ -4365,9 +4527,11 @@ function saveDialog(asNew = false) {
 async function openSaved(name: string) {
   if (PHONE.matches) phonePanel(null);
   try {
-    const raw = await Bridge.labLoad(name);
-    const data = JSON.parse(raw) as { circuit?: Circuit };
-    if (!data.circuit) return;
+    await keepWork();
+    const raw = await loadMine(name);
+    const checked = checkCircuit((JSON.parse(raw) as { circuit?: unknown }).circuit);
+    if (!checked.ok) throw new Error(lt("lab.fm.badFile"));
+    const data = { circuit: checked.circuit };
     if (running) setRunning(false);
     history.push(clone(circuit));
     project = { kind: "free", name };
@@ -4389,11 +4553,318 @@ async function deleteSaved(name: string) {
   }
   ui.confirmDelete = null;
   try {
-    await Bridge.labDelete(name);
+    await deleteMine(name);
+    moveThumb(me.id, name, null);
   } catch (e) {
     toast(String(e));
   }
   void refreshSaved();
+}
+
+// ─── My projects: pictures, rename, copy, download, upload ──────────────────────
+
+const mp = { confirm: null as string | null, rename: null as string | null };
+
+function showProjectsPage() {
+  mp.confirm = mp.rename = null;
+  if (PHONE.matches) phonePanel(null);
+  modal(h("div", { class: "lab-mp" }));
+  $("#modal").firstElementChild?.classList.add("wide");
+  void refreshSaved();
+  renderProjectsPage();
+}
+
+function personName(p: { id: string; name: string }, i = profiles().findIndex((x) => x.id === p.id)): string {
+  return p.name || lt("lab.mem.person", { n: Math.max(1, i + 1) });
+}
+
+function renderProjectsPage() {
+  const page = document.querySelector<HTMLElement>(".lab-mp");
+  if (!page) return;
+  clear(page);
+  const pics = thumbs(me.id);
+  const many = profiles().length > 1;
+  page.append(h("div", { class: "lab-mp-head" },
+    h("b", { class: "lab-modal-title", text: lt("lab.mem.title") }),
+    h("span", { class: "lab-grow" }),
+    h("button", { class: "lab-chip", title: lt("lab.mem.people"), text: `👤 ${many ? personName(me) : lt("lab.mem.people")}`, onclick: () => peopleDialog() }),
+    h("button", { class: "lab-chip", text: "✕", title: lt("lab.shop.close"), onclick: closeModal })));
+  page.append(h("div", { class: "lab-row" },
+    h("button", { class: "lab-chip pink", text: `+ ${lt("lab.fm.new")}`, onclick: () => { closeModal(); newBench(); } }),
+    h("button", { class: "lab-chip", text: `⤒ ${lt("lab.mem.upload")}`, onclick: () => importProject() })));
+  page.append(h("p", { class: "lab-muted small", text: lt("lab.mem.note") }));
+  const grid = h("div", { class: "lab-mp-grid" });
+  if (!ui.saved.length) grid.append(h("p", { class: "lab-muted", text: lt("lab.mem.none") }));
+  for (const s of ui.saved) {
+    const open = project.kind === "free" && project.name === s.name;
+    const pic = pics[s.name]?.img;
+    const card = h("div", { class: `lab-mp-card${open ? " on" : ""}` },
+      h("button", { class: "lab-mp-pic", title: lt("lab.open"), onclick: () => { closeModal(); void openSaved(s.name); } },
+        pic ? h("img", { src: pic, alt: "" }) : h("span", { text: "⌁" })));
+    if (mp.rename === s.name) {
+      const input = h("input", { class: "lab-input", value: s.name, maxlength: 50 }) as HTMLInputElement;
+      const go = () => void renameSaved(s.name, input.value);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); if (e.key === "Escape") { mp.rename = null; renderProjectsPage(); } });
+      card.append(input, h("div", { class: "lab-row" },
+        h("button", { class: "lab-chip pink", text: lt("lab.mem.rename"), onclick: go }),
+        h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: () => { mp.rename = null; renderProjectsPage(); } })));
+      setTimeout(() => { input.focus(); input.select(); }, 20);
+    } else {
+      const sure = mp.confirm === s.name;
+      card.append(
+        h("b", { class: "lab-mp-name", text: s.name }),
+        h("span", { class: "lab-muted small", text: `${open ? `${lt("lab.mem.openNow")} · ` : ""}${new Date(s.saved_at).toLocaleString(labLang(), { dateStyle: "medium", timeStyle: "short" })}` }),
+        h("div", { class: "lab-row lab-mp-acts" },
+          h("button", { class: "lab-chip pink", text: lt("lab.open"), onclick: () => { closeModal(); void openSaved(s.name); } }),
+          h("button", { class: "lab-chip", text: lt("lab.mem.rename"), onclick: () => { mp.rename = s.name; mp.confirm = null; renderProjectsPage(); } }),
+          h("button", { class: "lab-chip", text: lt("lab.mem.copy"), onclick: () => void copySaved(s.name) }),
+          h("button", { class: "lab-chip", text: lt("lab.mem.download"), onclick: () => void downloadSaved(s.name) }),
+          h("button", { class: `lab-chip${sure ? " amber solid" : ""}`, text: sure ? lt("lab.mem.sure") : lt("lab.delete"), onclick: () => {
+            if (!sure) { mp.confirm = s.name; renderProjectsPage(); return; }
+            mp.confirm = null;
+            ui.confirmDelete = s.name;
+            void deleteSaved(s.name);
+          } })));
+    }
+    grid.append(card);
+  }
+  page.append(grid);
+}
+
+async function readSaved(name: string): Promise<Circuit> {
+  const checked = checkCircuit((JSON.parse(await loadMine(name)) as { circuit?: unknown }).circuit);
+  if (!checked.ok) throw new Error(lt("lab.fm.badFile"));
+  return checked.circuit;
+}
+
+async function renameSaved(from: string, to: string) {
+  const name = cleanName(to);
+  mp.rename = null;
+  if (!name || name === from) return renderProjectsPage();
+  if (ui.saved.some((s) => s.name === name)) {
+    toast(lt("lab.mem.taken", { name }));
+    return renderProjectsPage();
+  }
+  try {
+    const circ = await readSaved(from);
+    const saved = await saveMine(name, circ);
+    await deleteMine(from);
+    moveThumb(me.id, from, saved);
+    if (project.kind === "free" && project.name === from) {
+      project.name = saved;
+      renderTop();
+    }
+  } catch (e) {
+    toast(String(e));
+  }
+  void refreshSaved();
+}
+
+async function copySaved(name: string) {
+  try {
+    const circ = await readSaved(name);
+    const copy = freshName(ui.saved.map((s) => s.name), cleanName(`${name} ${lt("lab.mem.copyOf")}`));
+    const saved = await saveMine(copy, circ);
+    const pic = thumbs(me.id)[name];
+    if (pic) setThumb(me.id, saved, pic.img);
+    toast(lt("lab.mem.copied", { name: saved }));
+  } catch (e) {
+    toast(String(e));
+  }
+  void refreshSaved();
+}
+
+async function downloadSaved(name: string) {
+  try {
+    await downloadFile(name, projectFile(name, await readSaved(name)));
+  } catch (e) {
+    toast(String(e));
+  }
+}
+
+/** Gives a project file to the person: the browser's Downloads, or a file on the PC. */
+async function downloadFile(name: string, data: string) {
+  if (!(window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([data], { type: "application/json" }));
+    a.download = `${cleanName(name) || "project"}.emerylab.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(lt("lab.mem.downloaded", { name }));
+    return;
+  }
+  const where = await Bridge.labExport(cleanName(name) || "project", data);
+  toast(lt("lab.fm.exported", { where }));
+}
+
+// ─── People on a shared PC or phone ─────────────────────────────────────────────
+
+/** Switches to another person: their projects, and where they left off. */
+async function switchTo(id: string) {
+  await keepWork();
+  setCurrentProfile(id);
+  me = currentProfile();
+  lastAutosave = "";
+  ui.saved = [];
+  if (!restoreLast()) {
+    if (running) setRunning(false);
+    project = { kind: "free", name: null };
+    dirty = false;
+    selected = null;
+    setCircuit(emptyCircuit(), false);
+    renderLeft();
+    renderTop();
+    toast(lt("lab.mem.hello", { name: personName(me) }));
+  }
+  void refreshSaved();
+}
+
+/** "Who's working?": each person taps their name (and their PIN, if they set one). */
+function whoIsWorking(done: () => void, title: LabKey = "lab.mem.who") {
+  const list = h("div", { class: "lab-mp-people" });
+  const people = profiles();
+  people.forEach((p, i) => {
+    list.append(h("button", { class: `lab-mp-person${p.id === me.id ? " on" : ""}`, onclick: () => askPin(p, () => {
+      closeModal();
+      if (p.id === me.id) return done();
+      if (picking) {
+        // At start: nothing is open yet, so just change who is working.
+        setCurrentProfile(p.id);
+        me = currentProfile();
+        return done();
+      }
+      void switchTo(p.id).then(done);
+    }) }, h("span", { class: "lab-mp-av", text: personName(p, i).slice(0, 1).toUpperCase() }), h("b", { text: personName(p, i) }), p.pin ? h("i", { text: "🔒" }) : null));
+  });
+  modal(
+    h("b", { class: "lab-modal-title", text: lt(title) }),
+    list,
+    h("div", { class: "lab-row" }, h("button", { class: "lab-chip", text: `+ ${lt("lab.mem.addPerson")}`, onclick: () => addPersonDialog(done) })),
+  );
+  // Closing it keeps whoever was working last.
+  $("#modal").onclick = (e) => { if (e.target === $("#modal")) { closeModal(); done(); } };
+}
+
+function askPin(p: { id: string; name: string; pin?: string }, ok: () => void) {
+  if (!p.pin) return ok();
+  const input = h("input", { class: "lab-input lab-pin", type: "password", inputmode: "numeric", maxlength: 4, autocomplete: "off", placeholder: "••••" }) as HTMLInputElement;
+  const msg = h("p", { class: "lab-muted small", text: lt("lab.mem.pinAsk") });
+  const check = () => {
+    if (pinHash(input.value) === p.pin) return ok();
+    msg.textContent = lt("lab.mem.pinWrong");
+    msg.classList.add("bad");
+    input.value = "";
+    input.focus();
+  };
+  input.addEventListener("input", () => input.value.length === 4 && check());
+  input.addEventListener("keydown", (e) => e.key === "Enter" && check());
+  modal(h("b", { class: "lab-modal-title", text: personName(p) }), msg, input,
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: () => whoIsWorking(() => undefined) }), h("button", { class: "lab-chip pink", text: lt("lab.ok"), onclick: check })));
+  setTimeout(() => input.focus(), 30);
+}
+
+function addPersonDialog(done: () => void = () => undefined) {
+  const name = h("input", { class: "lab-input", maxlength: 30, placeholder: lt("lab.mem.namePh") }) as HTMLInputElement;
+  const pin = h("input", { class: "lab-input lab-pin", type: "password", inputmode: "numeric", maxlength: 4, autocomplete: "off", placeholder: "••••" }) as HTMLInputElement;
+  const first = profiles().length === 1 && !profiles()[0].name;
+  const firstName = h("input", { class: "lab-input", maxlength: 30, placeholder: lt("lab.mem.namePh") }) as HTMLInputElement;
+  const msg = h("p", { class: "lab-muted small", text: lt("lab.mem.pinNote") });
+  const add = () => {
+    if (!name.value.trim()) return name.focus();
+    if (pin.value && !/^\d{4}$/.test(pin.value)) {
+      msg.textContent = lt("lab.mem.pinFour");
+      msg.classList.add("bad");
+      return pin.focus();
+    }
+    if (first && firstName.value.trim()) updateProfile(ME, { name: firstName.value });
+    const p = addProfile(name.value, pin.value);
+    closeModal();
+    void switchTo(p.id).then(done);
+  };
+  for (const i of [name, pin, firstName]) i.addEventListener("keydown", (e) => e.key === "Enter" && add());
+  pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.mem.addPerson") }),
+    first ? h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.mem.firstName") }), firstName) : null,
+    h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.mem.newName") }), name),
+    h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.mem.pinOpt") }), pin),
+    msg,
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: () => peopleDialog() }), h("button", { class: "lab-chip pink", text: lt("lab.mem.addPerson"), onclick: add })),
+  );
+  setTimeout(() => (first ? firstName : name).focus(), 30);
+}
+
+/** The people on this device: switch, rename, PIN, remove. */
+function peopleDialog() {
+  const people = profiles();
+  const list = h("div", { class: "lab-mp-people col" });
+  people.forEach((p, i) => {
+    const isMe = p.id === me.id;
+    const row = h("div", { class: `lab-mp-prow${isMe ? " on" : ""}` },
+      h("span", { class: "lab-mp-av", text: personName(p, i).slice(0, 1).toUpperCase() }),
+      h("b", { text: personName(p, i) }), p.pin ? h("i", { text: "🔒" }) : null, h("span", { class: "lab-grow" }));
+    if (!isMe) row.append(h("button", { class: "lab-chip pink", text: lt("lab.mem.switch"), onclick: () => askPin(p, () => { closeModal(); void switchTo(p.id); }) }));
+    else {
+      row.append(h("span", { class: "lab-muted small", text: lt("lab.mem.you") }),
+        h("button", { class: "lab-chip", text: lt("lab.mem.rename"), onclick: () => editMeDialog() }));
+    }
+    if (p.id !== ME && !isMe) row.append(h("button", { class: "lab-chip", text: lt("lab.delete"), onclick: () => removePersonDialog(p) }));
+    list.append(row);
+  });
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.mem.people") }),
+    h("p", { class: "lab-muted small", text: lt("lab.mem.peopleNote") }),
+    list,
+    h("div", { class: "lab-row" },
+      h("button", { class: "lab-chip", text: `+ ${lt("lab.mem.addPerson")}`, onclick: () => addPersonDialog() }),
+      h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-chip pink", text: lt("lab.mem.title"), onclick: () => showProjectsPage() })),
+  );
+}
+
+function editMeDialog() {
+  const name = h("input", { class: "lab-input", maxlength: 30, value: me.name, placeholder: lt("lab.mem.namePh") }) as HTMLInputElement;
+  const pin = h("input", { class: "lab-input lab-pin", type: "password", inputmode: "numeric", maxlength: 4, autocomplete: "off", placeholder: me.pin ? lt("lab.mem.pinKeep") : "••••" }) as HTMLInputElement;
+  const noPin = h("input", { type: "checkbox" }) as HTMLInputElement;
+  const msg = h("p", { class: "lab-muted small", text: lt("lab.mem.pinNote") });
+  pin.addEventListener("input", () => { pin.value = pin.value.replace(/\D/g, "").slice(0, 4); });
+  const save = () => {
+    if (pin.value && pin.value.length !== 4) {
+      msg.textContent = lt("lab.mem.pinFour");
+      msg.classList.add("bad");
+      return;
+    }
+    updateProfile(me.id, { name: name.value, ...(noPin.checked ? { pin: "" } : pin.value ? { pin: pin.value } : {}) });
+    me = currentProfile();
+    peopleDialog();
+  };
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.mem.rename") }),
+    h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.mem.newName") }), name),
+    h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.mem.pinOpt") }), pin),
+    me.pin ? h("label", { class: "lab-set-row" }, noPin, h("span", { text: lt("lab.mem.pinRemove") })) : null,
+    msg,
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: () => peopleDialog() }), h("button", { class: "lab-chip pink", text: lt("lab.save"), onclick: save })),
+  );
+}
+
+function removePersonDialog(p: { id: string; name: string }) {
+  const go = async () => {
+    try {
+      for (const s of await Bridge.labList()) if (shownName(p.id, s.name) !== null) await Bridge.labDelete(s.name);
+    } catch {
+      /* fine */
+    }
+    removeProfile(p.id);
+    peopleDialog();
+  };
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.mem.removeQ", { name: personName(p) }) }),
+    h("p", { class: "lab-muted", text: lt("lab.mem.removeNote") }),
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: () => peopleDialog() }), h("button", { class: "lab-chip amber solid", text: lt("lab.delete"), onclick: () => void go() })),
+  );
 }
 
 function shoppingList() {
@@ -4713,9 +5184,24 @@ async function start() {
   setInterval(() => running && renderStatus(), 1000);
 
   renderAll();
-  openReady(READY[0]);
+  // The memory: who is working (on a shared device), then where they left off.
   void refreshSaved();
-  checkImport();
+  const startWork = () => {
+    if (!restoreLast()) openReady(READY[0]);
+    void refreshSaved();
+    checkImport();
+  };
+  if (profiles().length > 1) {
+    picking = true;
+    whoIsWorking(() => {
+      picking = false;
+      startWork();
+    });
+  } else startWork();
+  setInterval(() => void autosave(), 2500);
+  // A phone locked, a tab switched, the window closed: keep the work right now.
+  document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && void autosave());
+  window.addEventListener("pagehide", () => void autosave());
 }
 
 // The lab window is created hidden when Emery starts. Build the 3D scene only
@@ -4747,6 +5233,12 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
   // Test hook for the automated browser checks (never present inside Emery).
   (window as unknown as { __lab: unknown }).__lab = {
     circuit: () => circuit,
+    mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
+    addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
+    newBench: () => newBench(),
+    openReadyAt: (i: number) => openReady(READY[i]),
+    autosave: () => autosave(),
+    projectsPage: () => showProjectsPage(),
     solved: () => solved,
     pinScreen: (part: string, pin: string) => { const p = pinWorld(circuit, { part, pin }); return p ? bench.screen(p) : null; },
     partScreen: (id: string) => { const p = partOf(id); return p ? bench.screen(new THREE.Vector3(p.x, (pluggable(p.type) && insertion(circuit, p) ? 9 : 0) + 6, p.z)) : null; },
