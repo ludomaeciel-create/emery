@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "irrecv";
+  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "irrecv" | "oled";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,7 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper" | "irrecv";
+  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper" | "irrecv" | "oled";
   /** How many chips in one part (a "4 in 1" LED matrix has 4). */
   chips?: number;
   /** Where the header row sits along the board (mm from its centre). */
@@ -134,6 +134,16 @@ export const MODULES: ModuleDef[] = [
       "16 keys in 4 rows and 4 columns, on 8 wires (R1–R4, then C1–C4). #include <Keypad.h>, a char keys[4][4] map, byte rowPins[4] and colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); then char k = pad.getKey(); if (k) Serial.println(k); Click a key on the bench to press it while the code runs.",
       "16 touches en 4 lignes et 4 colonnes, sur 8 fils (R1–R4 puis C1–C4). #include <Keypad.h>, une table char keys[4][4], byte rowPins[4] et colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); puis char k = pad.getKey(); if (k) Serial.println(k); Clique une touche sur l'établi pour l'appuyer pendant que le code tourne.",
       "Vitufe 16 katika safu 4 na nguzo 4, kwenye waya 8 (R1–R4, kisha C1–C4). #include <Keypad.h>, jedwali char keys[4][4], byte rowPins[4] na colPins[4], Keypad pad = Keypad(makeKeymap(keys), rowPins, colPins, 4, 4); kisha char k = pad.getKey(); if (k) Serial.println(k); Bofya kitufe kwenye meza kukibonyeza msimbo ukiendeshwa.",
+    ],
+  },
+  {
+    kind: "oled", look: "oled", chip: "oled", bus: ["SDA", "SCL"], pcb: "#1F5FB0", w: 27, d: 28, pins: ["GND", "VCC", "SCL", "SDA"], powered: true, price: 3.5,
+    search: "0.96 inch I2C OLED display SSD1306 128x64", tags: "oled screen écran skrini display ssd1306 128x64 0.96 i2c adafruit gfx graphics graphique",
+    name: ["OLED screen 0.96\"", "Écran OLED 0,96\"", "Skrini ya OLED 0.96\""],
+    about: [
+      "A sharp little screen, 128 × 64 dots, for text, numbers, shapes and pictures. It talks over I2C: SDA to A4, SCL to A5, VCC to 5V, GND to GND. #include <Adafruit_GFX.h> and <Adafruit_SSD1306.h>; Adafruit_SSD1306 display(128, 64, &Wire, -1); display.begin(SSD1306_SWITCHCAPVCC, 0x3C); then clearDisplay, setTextSize, setTextColor(SSD1306_WHITE), setCursor, println, drawLine, drawRect, fillCircle… Nothing shows until display.display(). Its picture takes 1 KB of the Uno's 2 KB memory. Address 0x3C. Pins: GND, VCC, SCL, SDA.",
+      "Un petit écran net, 128 × 64 points, pour du texte, des nombres, des formes et des images. Il parle en I2C : SDA sur A4, SCL sur A5, VCC sur 5V, GND sur GND. #include <Adafruit_GFX.h> et <Adafruit_SSD1306.h> ; Adafruit_SSD1306 display(128, 64, &Wire, -1); display.begin(SSD1306_SWITCHCAPVCC, 0x3C); puis clearDisplay, setTextSize, setTextColor(SSD1306_WHITE), setCursor, println, drawLine, drawRect, fillCircle… Rien n'apparaît avant display.display(). Son image prend 1 Ko des 2 Ko de mémoire de l'Uno. Adresse 0x3C. Broches : GND, VCC, SCL, SDA.",
+      "Skrini ndogo safi, nukta 128 × 64, kwa maandishi, namba, maumbo na picha. Inazungumza kwa I2C: SDA kwa A4, SCL kwa A5, VCC kwa 5V, GND kwa GND. #include <Adafruit_GFX.h> na <Adafruit_SSD1306.h>; Adafruit_SSD1306 display(128, 64, &Wire, -1); display.begin(SSD1306_SWITCHCAPVCC, 0x3C); kisha clearDisplay, setTextSize, setTextColor(SSD1306_WHITE), setCursor, println, drawLine, drawRect, fillCircle… Hakuna kinachoonekana kabla ya display.display(). Picha yake inachukua KB 1 kati ya KB 2 za kumbukumbu ya Uno. Anwani 0x3C. Pini: GND, VCC, SCL, SDA.",
     ],
   },
   {

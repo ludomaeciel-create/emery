@@ -2009,6 +2009,27 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
       });
       break;
     }
+    case "oled": {
+      // The glass: a black panel with the 128×64 picture drawn on a canvas.
+      box(g, 27, 1.4, 19, std("#0B0C0E", { roughness: 0.15, metalness: 0.2 }), 0, top + 0.7, 15.5, 0.3);
+      const canvas = document.createElement("canvas");
+      canvas.width = 128;
+      canvas.height = 64;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = "#020304";
+      ctx.fillRect(0, 0, 128, 64);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.LinearFilter;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(22, 11), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+      glass.rotation.x = -Math.PI / 2;
+      glass.position.set(0, top + 1.42, 15);
+      glass.userData.screen = { canvas, ctx, tex };
+      g.add(glass);
+      set = (active) => { statusMat.emissiveIntensity = 0; void active; };
+      break;
+    }
     case "irrecv": {
       // The VS1838B: a black block standing up, with a round window (dome) facing out.
       const body = std("#1B1D21", { roughness: 0.35 });

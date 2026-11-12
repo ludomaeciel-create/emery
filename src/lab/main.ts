@@ -9,6 +9,7 @@
 //   • Save and open your own circuits (on this PC), shopping list with prices.
 //   • English, French, Swahili. Emery's "Why?" needs internet; nothing else does.
 
+import { Ssd1306 } from "./oled";
 import "./lab.css";
 import * as THREE from "three";
 import { listen } from "@tauri-apps/api/event";
@@ -780,9 +781,38 @@ function airTemp(p: Placed) {
   const base = p.type === "dht" ? p.value ?? 25 : dht?.value ?? 25;
   return base + (world.heat?.(p.id) ?? 0);
 }
+// ─── OLED screens (SSD1306 on I2C, address 0x3C) ─────────────────────────────
+const oleds = new Map<string, Ssd1306>();
+const oledShown = new Map<string, number>();
+/** Which screens are wired right (powered, SDA on A4, SCL on A5). */
+function oledsOk() {
+  const ok: string[] = [];
+  for (const b of solved?.buses ?? []) if (b.chip === "oled" && b.pins.SDA === 18 && b.pins.SCL === 19) ok.push(b.id);
+  return ok;
+}
+/** Each frame: repaint a screen whose picture changed. */
+function oledFrame() {
+  const ok = new Set(oledsOk());
+  for (const p of circuit.parts) {
+    if (p.kind !== "oled") continue;
+    const o = oleds.get(p.id);
+    const live = running && ok.has(p.id) && o;
+    const v = live ? o.version : -1;
+    if (oledShown.get(p.id) === v) continue;
+    oledShown.set(p.id, v);
+    bench.drawOled(p.id, live ? (x, y) => o.lit(x, y) : null, live ? o.brightness() : 1);
+  }
+}
+
 function updateSensorsOnBus() {
   chip.i2cSlaves.clear();
   if (!running) return;
+  // OLEDs: one chip each (two on the same address would answer together: the first one is heard).
+  for (const id of oledsOk()) {
+    const o = oleds.get(id) ?? new Ssd1306();
+    oleds.set(id, o);
+    if (!chip.i2cSlaves.has(0x3c)) chip.i2cSlaves.set(0x3c, o);
+  }
   for (const b of solved?.bmps ?? []) {
     const p = partOf(b.id);
     if (!b.ok || !p) continue;
@@ -851,6 +881,7 @@ function setRunning(on: boolean) {
     chip.reset();
     shifts.reset();
     tms.reset();
+    for (const o of oleds.values()) o.reset();
     steppers.reset();
     maxes.reset();
     ui.history = [];
@@ -3159,6 +3190,18 @@ function modControls(p: Placed, box: HTMLElement) {
     for (const t of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(t, up);
     box.append(h("div", { class: "lab-row" }, b));
   };
+  if (def.chip === "oled") {
+    // What the screen got: nothing at all is the usual sign of a wrong address or display() forgotten.
+    const o = oleds.get(p.id);
+    const stats = h("div", { class: "lab-stats" });
+    const stat = (k: string, v: string) => stats.append(h("div", {}, h("span", { text: k }), h("b", { text: v })));
+    stat(lt("lab.oled.addr"), "0x3C");
+    stat(lt("lab.oled.state"), !running ? "—" : !o?.spoken ? lt("lab.oled.silent") : !o.on ? lt("lab.oled.off") : !o.pump ? lt("lab.oled.noPump") : lt("lab.on"));
+    box.append(stats);
+    if (running && o && !o.spoken) box.append(h("div", { class: "lab-muted small", text: lt("lab.oled.silentHint") }));
+    if (running && o?.spoken && o.on && !o.pump) box.append(h("div", { class: "lab-muted small", text: lt("lab.oled.pumpHint") }));
+    return;
+  }
   if (def.chip === "irrecv") {
     // The kit's remote: hold a key to send it (and its repeats) while the code runs.
     const remote = h("div", { class: "lab-remote" });
@@ -4646,6 +4689,7 @@ async function start() {
       steppers.settle();
       irFrame();
     }
+    oledFrame();
   };
 
   bench.canvas.addEventListener("pointerdown", onPointerDown, true);
@@ -4720,6 +4764,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     maxState: () => [...maxes.state].map(([id, s]) => ({ id, ...s })),
     tmState: () => [...tms.state].map(([id, s]) => ({ id, ...s })),
     stepState: () => [...steppers.state].map(([id, s]) => ({ id, ...s })),
+    lcdLines: () => screenCtl.lines(),
+    oledArt: (id: string) => { const o = oleds.get(id); if (!o) return null; const rows: string[] = []; for (let y = 0; y < 64; y++) { let r = ""; for (let x = 0; x < 128; x++) r += o.lit(x, y) ? "#" : "."; rows.push(r); } return { rows, on: o.on, pump: o.pump, spoken: o.spoken }; },
     irPress: (id: string, label: string, command: number, down: boolean) => irPress(id, label, command, down),
     shiftState: () => [...shifts.state].map(([id, s]) => `${id}:${s.latch.toString(2).padStart(8, "0")}`).join(" "),
     pin: (n: number) => chip.isHigh(n),

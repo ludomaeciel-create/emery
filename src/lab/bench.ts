@@ -610,6 +610,30 @@ export class Bench {
     this.drawn.get(id)?.buzzer?.setOn(on);
   }
 
+  /** Paint an OLED's glass: lit(x, y) for each of its 128×64 pixels, at a brightness 0–1. */
+  drawOled(id: string, lit: ((x: number, y: number) => boolean) | null, brightness = 1) {
+    let screen: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; tex: THREE.CanvasTexture } | undefined;
+    this.drawn.get(id)?.group.traverse((o) => (screen ??= o.userData.screen));
+    if (!screen) return;
+    const { ctx, tex } = screen;
+    const img = ctx.createImageData(128, 64);
+    // Lit: a slightly blue white, like the real panels; dark: nearly black glass.
+    const on = [Math.round(205 * brightness + 30), Math.round(232 * brightness + 20), Math.round(255 * brightness)];
+    for (let y = 0; y < 64; y++) {
+      for (let x = 0; x < 128; x++) {
+        const i = (y * 128 + x) * 4;
+        const l = lit?.(x, y);
+        img.data[i] = l ? on[0] : 3;
+        img.data[i + 1] = l ? on[1] : 4;
+        img.data[i + 2] = l ? on[2] : 6;
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    tex.needsUpdate = true;
+    this.wake();
+  }
+
   /** A kit module's board light and output levels. */
   setMod(id: string, active: boolean, levels: number[]) {
     this.drawn.get(id)?.mod?.set(active, levels);

@@ -80,6 +80,19 @@ function model(it: CatalogItem): THREE.Object3D {
       // Show outputs lit, so the shelf picture says what they do.
       m.set(true, def.look === "laser" ? [0] : def.look === "seg7" ? [1, 1, 1, 1, 1, 1, 1, 0] : def.look === "tm1637" ? [1, 0x06, 0x5b | 0x80, 0x4f, 0x66] : def.look === "matrix" ? matrixPicture(def.chips ?? 1) : def.look === "keypad" ? [] : def.look === "stepper" ? [1, 1, 0, 0, 30, 0] : [1, 1, 1]);
       m.tick?.(1200);
+      // An OLED shows a little text on the shelf.
+      m.group.traverse((o) => {
+        const sc = o.userData.screen as { ctx: CanvasRenderingContext2D; tex: { needsUpdate: boolean } } | undefined;
+        if (!sc) return;
+        sc.ctx.fillStyle = "#DDEFFF";
+        sc.ctx.font = "bold 22px monospace";
+        sc.ctx.fillText("Hello!", 22, 30);
+        sc.ctx.strokeStyle = "#DDEFFF";
+        sc.ctx.lineWidth = 2;
+        sc.ctx.strokeRect(10, 40, 108, 16);
+        sc.ctx.fillRect(12, 42, 60, 12);
+        sc.tex.needsUpdate = true;
+      });
       return m.group;
     }
     case "lcd": {

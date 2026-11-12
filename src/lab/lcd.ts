@@ -59,7 +59,9 @@ export class Hd44780 {
 
   /** The two lines you see (16 characters each). */
   lines(): [string, string] {
-    const row = (start: number) => String.fromCharCode(...this.ram.slice(start, start + 16)).replace(/[^\x20-\x7e]/g, " ");
+    // The HD44780's own symbols students use: 223 is the degree sign, 0xE4 µ, 0xF4 Ω, 0x7E →, 0x7F ←.
+    const SPECIAL: Record<number, string> = { 0xdf: "°", 0xe4: "µ", 0xf4: "Ω", 0x7e: "→", 0x7f: "←", 0xa5: "·" };
+    const row = (start: number) => [...this.ram.slice(start, start + 16)].map((c) => SPECIAL[c] ?? (c >= 0x20 && c < 0x7e ? String.fromCharCode(c) : " ")).join("");
     return [row(0), row(0x40)];
   }
 }

@@ -475,6 +475,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       if (def.chip === "keypad") for (const k of ["R1", "R2", "R3", "R4"]) if (typeof pins[k] === "number") quietPins.add(pins[k] as number);
       // An IR receiver's output is played by the lab itself, flash by flash.
       if (def.chip === "irrecv" && typeof pins.S === "number") quietPins.add(pins.S as number);
+      // An I2C screen only hears the Uno's I2C pins: SDA on A4, SCL on A5.
+      if (def.chip === "oled" && (pins.SDA !== 18 || pins.SCL !== 19)) problems.push({ kind: "i2cWires", part: p.id });
       modules.set(p.id, { active: true, levels: [] });
       continue;
     }

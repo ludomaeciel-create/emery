@@ -28,7 +28,14 @@ const CORE: &[(&str, &str)] = &[
     ("lab_internal.h", include_str!("../../lab-core/lab_internal.h")),
     ("Print.h", include_str!("../../lab-core/Print.h")),
     ("print.cpp", include_str!("../../lab-core/print.cpp")),
+    ("abi.cpp", include_str!("../../lab-core/abi.cpp")),
     ("labfont.h", include_str!("../../lab-core/labfont.h")),
+    ("Adafruit_GFX.h", include_str!("../../lab-core/Adafruit_GFX.h")),
+    ("gfx.cpp", include_str!("../../lab-core/gfx.cpp")),
+    ("Adafruit_SSD1306.h", include_str!("../../lab-core/Adafruit_SSD1306.h")),
+    ("ssd1306.cpp", include_str!("../../lab-core/ssd1306.cpp")),
+    ("SPI.h", include_str!("../../lab-core/SPI.h")),
+    ("spi.cpp", include_str!("../../lab-core/spi.cpp")),
     ("tone.cpp", include_str!("../../lab-core/tone.cpp")),
     ("winterrupts.cpp", include_str!("../../lab-core/winterrupts.cpp")),
     ("WString.h", include_str!("../../lab-core/WString.h")),
@@ -373,9 +380,9 @@ mod tests {
         assert!(r3.ok, "{}", r3.log);
         // Every library of the core builds (the PC app once forgot some), with String,
         // print in HEX and the libraries' own classes.
-        let libs = "#include <TM1637Display.h>\n#include <LedControl.h>\n#include <Keypad.h>\n#include <Stepper.h>\n#include <IRremote.hpp>\n#include <LiquidCrystal_I2C.h>\n#include <DHT.h>\n\
+        let libs = "#include <TM1637Display.h>\n#include <LedControl.h>\n#include <Keypad.h>\n#include <Stepper.h>\n#include <IRremote.hpp>\n#include <LiquidCrystal_I2C.h>\n#include <DHT.h>\n#include <Adafruit_GFX.h>\n#include <Adafruit_SSD1306.h>\n#include <SPI.h>\nAdafruit_SSD1306 oled(128, 64, &Wire, -1);\n\
             TM1637Display d(2, 3);\nLedControl lc(12, 11, 10, 1);\nchar keys[1][1] = {{'1'}};\nbyte r[1] = {4}, c[1] = {5};\nKeypad pad(makeKeymap(keys), r, c, 1, 1);\nStepper m(2048, 6, 8, 7, 9);\nString s = \"x\";\n\
-            void setup(){ Serial.begin(9600); IrReceiver.begin(A0); d.showNumberDec(12); lc.shutdown(0, false); m.setSpeed(10); s += 5; Serial.println(s); Serial.println(255, HEX); }\n\
+            void setup(){ Serial.begin(9600); oled.begin(SSD1306_SWITCHCAPVCC, 0x3C); oled.println(3.5); oled.display(); IrReceiver.begin(A0); d.showNumberDec(12); lc.shutdown(0, false); m.setSpeed(10); s += 5; Serial.println(s); Serial.println(255, HEX); }\n\
             void loop(){ if (pad.getKey()) m.step(1); if (IrReceiver.decode()) IrReceiver.resume(); }";
         let r4 = compile(libs, "").unwrap();
         assert!(r4.ok, "{}", r4.log);
