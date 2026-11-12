@@ -39,6 +39,8 @@ export interface LabTestApi {
   press(id: string, down: boolean): void;
   /** Starts the code from the beginning and runs it `sec` seconds, calling `each` every `every` seconds. */
   run(sec: number, every: number, each: () => void): void;
+  /** Keeps the code running `sec` more seconds (without starting again). */
+  wait(sec: number): void;
   /** Everything the code printed to the serial monitor. */
   serial(): string;
 }
@@ -851,7 +853,475 @@ const UNIT3: Unit = {
   ],
 };
 
-export const UNITS: Unit[] = [UNIT1, UNIT2, UNIT3];
+// ─── Units 4 and 5 ──────────────────────────────────────────────────────────
+
+/** LED on 13, and a button in column 20 whose other side goes to GND (like the Button LED project). */
+const buttonBench = (wired: boolean, code?: keyof typeof CODE): Circuit => {
+  const c = bench(
+    [kit.led("led1", "e10", "#FF3B4E"), kit.button("btn", 20)],
+    [kit.wire("w13", ["uno", "D13"], ["bb", "c10"], RED), kit.res("r1", "a11", "tn11"), kit.wire("gnd", ["uno", "GND"], ["bb", "tn2"], BLACK), kit.wire("gnd2", ["uno", "GND2"], ["bb", "bn2"], BLACK),
+      ...(wired ? [kit.wire("w2", ["uno", "D2"], ["bb", "c20"], "#3A8DDE"), kit.wire("wb", ["bb", "h23"], ["bb", "bn23"], BLACK)] : [])],
+  );
+  if (code) {
+    c.program = "custom";
+    c.code = codeExercise(code).pick(0);
+  }
+  return c;
+};
+
+const level = (api: LabTestApi, id: string) => api.leds().find((l) => l.id === id)?.level ?? 0;
+
+/** The LED with the button released, pressed, then released again (the code runs). */
+function pressTest(api: LabTestApi): { off: boolean; on: boolean; off2: boolean } | null {
+  const btn = api.circuit.parts.find((p) => p.type === "button");
+  if (!btn) return null;
+  api.press(btn.id, false);
+  api.run(0.3, 0.02, () => undefined);
+  const off = level(api, "led1") < LIT;
+  api.press(btn.id, true);
+  api.wait(0.3);
+  const on = level(api, "led1") >= LIT;
+  api.press(btn.id, false);
+  api.wait(0.3);
+  return { off, on, off2: level(api, "led1") < LIT };
+}
+
+const lastLine = (api: LabTestApi) => api.serial().trim().split("\n").pop()?.trim() ?? "";
+
+const UNIT4: Unit = {
+  title: t("Variables and decisions", "Variables et décisions", "Vigeu na maamuzi"),
+  lessons: [
+    {
+      id: "var",
+      title: t("Variables: boxes for numbers", "Les variables : des boîtes pour les nombres", "Vigeu: masanduku ya namba"),
+      learn: [
+        { p: t(
+          "A variable is a box with a name, that holds a value. int wait = 500; makes a box called wait, for a whole number (int), and puts 500 in it. After that, writing wait is the same as writing 500.",
+          "Une variable est une boîte avec un nom, qui garde une valeur. int wait = 500; crée une boîte appelée wait, pour un nombre entier (int), et y met 500. Ensuite, écrire wait revient à écrire 500.",
+          "Kigeu ni sanduku lenye jina, linalobeba thamani. int wait = 500; inatengeneza sanduku linaloitwa wait, kwa namba kamili (int), na kuweka 500 ndani. Baada ya hapo, kuandika wait ni sawa na kuandika 500.",
+        ) },
+        { code: "int wait = 500;      // a box called wait, holding 500\n\nvoid loop() {\n  digitalWrite(13, HIGH);\n  delay(wait);       // the same as delay(500)\n  digitalWrite(13, LOW);\n  delay(wait);\n}" },
+        { p: t(
+          "Why bother? Change the number in one place and every delay(wait) changes with it. And a name like wait says what the number is for — code you can read is code you can fix.",
+          "Pourquoi ? Change le nombre à un seul endroit et chaque delay(wait) change avec lui. Et un nom comme wait dit à quoi sert le nombre — un code qu'on peut lire est un code qu'on peut réparer.",
+          "Kwa nini? Badilisha namba mahali pamoja na kila delay(wait) inabadilika pamoja nayo. Na jina kama wait linaeleza namba ni ya nini — msimbo unaosomeka ni msimbo unaoweza kurekebishwa.",
+        ) },
+        { p: t(
+          "A variable can also change while the code runs: wait = wait + 100; makes the box 100 bigger. You will use that to count things soon.",
+          "Une variable peut aussi changer pendant que le code tourne : wait = wait + 100; agrandit la boîte de 100. Tu t'en serviras bientôt pour compter.",
+          "Kigeu kinaweza pia kubadilika msimbo ukiendelea: wait = wait + 100; inaongeza sanduku kwa 100. Utatumia hiyo kuhesabu vitu hivi karibuni.",
+        ) },
+      ],
+      quiz: [
+        { q: t("What is a variable?", "Qu'est-ce qu'une variable ?", "Kigeu ni nini?"),
+          a: [t("A box with a name that holds a value", "Une boîte avec un nom qui garde une valeur", "Sanduku lenye jina linalobeba thamani"), t("A kind of wire", "Une sorte de fil", "Aina ya waya"), t("An Arduino pin", "Une broche de l'Arduino", "Pini ya Arduino")], right: 0,
+          why: t("You give it a name and put a value in it.", "Tu lui donnes un nom et tu y mets une valeur.", "Unalipa jina na kuweka thamani ndani.") },
+        { q: t("What does int mean in int wait = 500; ?", "Que veut dire int dans int wait = 500; ?", "int inamaanisha nini kwenye int wait = 500; ?"),
+          a: [t("Internet", "Internet", "Intaneti"), t("A whole number", "Un nombre entier", "Namba kamili"), t("Into", "Dans", "Ndani")], right: 1,
+          why: t("int boxes hold whole numbers like 3, 500 or -20.", "Les boîtes int gardent des nombres entiers comme 3, 500 ou -20.", "Masanduku ya int yanabeba namba kamili kama 3, 500 au -20.") },
+        { q: t("After int wait = 500; what does delay(wait) do?", "Après int wait = 500; que fait delay(wait) ?", "Baada ya int wait = 500; delay(wait) inafanya nini?"),
+          a: [t("Waits 1 second", "Attend 1 seconde", "Inasubiri sekunde 1"), t("Nothing", "Rien", "Hakuna kitu"), t("Waits 500 ms", "Attend 500 ms", "Inasubiri ms 500")], right: 2,
+          why: t("wait holds 500, so it is delay(500).", "wait contient 500, donc c'est delay(500).", "wait ina 500, kwa hiyo ni delay(500).") },
+        { q: t("Why use a variable instead of writing 500 everywhere?", "Pourquoi une variable plutôt que d'écrire 500 partout ?", "Kwa nini kutumia kigeu badala ya kuandika 500 kila mahali?"),
+          a: [t("You change it in one place, and the name explains it", "On le change à un seul endroit, et le nom l'explique", "Unaibadilisha mahali pamoja, na jina linaieleza"), t("It makes the LED brighter", "Ça rend la LED plus forte", "Inafanya LED ing'ae zaidi"), t("It is required", "C'est obligatoire", "Ni lazima")], right: 0,
+          why: t("One change updates every place that uses it.", "Un seul changement met à jour chaque endroit qui l'utilise.", "Badiliko moja linasasisha kila mahali inapotumika.") },
+        { q: t("wait is 500. After wait = wait + 100; what is wait?", "wait vaut 500. Après wait = wait + 100; combien vaut wait ?", "wait ni 500. Baada ya wait = wait + 100; wait ni ngapi?"),
+          a: [t("100", "100", "100"), t("600", "600", "600"), t("500", "500", "500")], right: 1,
+          why: t("Take the old value (500), add 100, put it back in the box.", "On prend l'ancienne valeur (500), on ajoute 100, on la remet dans la boîte.", "Chukua thamani ya zamani (500), ongeza 100, irudishe kwenye sanduku.") },
+      ],
+      test: {
+        task: t("Pick the value of wait so the LED blinks twice every second (a quarter second on, a quarter second off).", "Choisis la valeur de wait pour que la LED clignote deux fois par seconde (un quart de seconde allumée, un quart éteinte).", "Chagua thamani ya wait ili LED iwake na kuzima mara mbili kila sekunde (robo sekunde inawaka, robo sekunde inazima)."),
+        tips: [t("A quarter of 1000 ms is…", "Un quart de 1000 ms, c'est…", "Robo ya ms 1000 ni…")],
+        start: () => blinkBench(),
+        code: "c_var",
+        check: (api) => {
+          const n = sample(api, 4).blinks("led1");
+          if (n >= 7 && n <= 9) return OK;
+          return n > 9 ? fail(t("Too fast! Your wait is too small.", "Trop vite ! Ton wait est trop petit.", "Haraka mno! wait yako ni ndogo mno."))
+            : fail(t("Too slow! Your wait is too big.", "Trop lent ! Ton wait est trop grand.", "Polepole mno! wait yako ni kubwa mno."));
+        },
+      },
+    },
+    {
+      id: "read",
+      title: t("Reading a button", "Lire un bouton", "Kusoma kitufe"),
+      learn: [
+        { p: t(
+          "Pins can also listen. digitalRead(2) looks at pin 2 and answers HIGH (5V there) or LOW (0V there). That is how the Arduino knows a button is pressed.",
+          "Les broches peuvent aussi écouter. digitalRead(2) regarde la broche 2 et répond HIGH (5V) ou LOW (0V). C'est comme ça que l'Arduino sait qu'un bouton est appuyé.",
+          "Pini zinaweza pia kusikiliza. digitalRead(2) inaangalia pini 2 na kujibu HIGH (5V ipo) au LOW (0V ipo). Hivyo ndivyo Arduino inajua kitufe kimebonyezwa.",
+        ) },
+        { p: t(
+          "The easiest wiring: one side of the button to pin 2, the other side to GND. In setup(), pinMode(2, INPUT_PULLUP) makes the pin HIGH by itself. Pressing joins it to GND, so it reads LOW.",
+          "Le câblage le plus simple : un côté du bouton à la broche 2, l'autre côté au GND. Dans setup(), pinMode(2, INPUT_PULLUP) rend la broche HIGH toute seule. Appuyer la relie au GND, donc elle lit LOW.",
+          "Muunganisho rahisi zaidi: upande mmoja wa kitufe kwa pini 2, upande mwingine kwa GND. Ndani ya setup(), pinMode(2, INPUT_PULLUP) inafanya pini kuwa HIGH yenyewe. Kubonyeza kunaiunganisha na GND, kwa hiyo inasoma LOW.",
+        ) },
+        { p: t(
+          "Remember it this way: with INPUT_PULLUP, pressed = LOW and released = HIGH. It looks upside down, but it is what almost every Arduino project does.",
+          "Retiens-le comme ça : avec INPUT_PULLUP, appuyé = LOW et relâché = HIGH. Ça semble à l'envers, mais c'est ce que font presque tous les projets Arduino.",
+          "Kumbuka hivi: kwa INPUT_PULLUP, imebonyezwa = LOW na imeachiliwa = HIGH. Inaonekana kinyume, lakini ndivyo karibu kila mradi wa Arduino unavyofanya.",
+        ) },
+        { code: "void setup() {\n  pinMode(2, INPUT_PULLUP);  // pin 2 listens\n  pinMode(13, OUTPUT);\n}\n\nvoid loop() {\n  if (digitalRead(2) == LOW) {   // pressed?\n    digitalWrite(13, HIGH);\n  } else {\n    digitalWrite(13, LOW);\n  }\n}" },
+      ],
+      quiz: [
+        { q: t("What does digitalRead(2) do?", "Que fait digitalRead(2) ?", "digitalRead(2) inafanya nini?"),
+          a: [t("Puts 5V on pin 2", "Met 5V sur la broche 2", "Inaweka 5V kwenye pini 2"), t("Looks at pin 2: HIGH or LOW", "Regarde la broche 2 : HIGH ou LOW", "Inaangalia pini 2: HIGH au LOW"), t("Prints the number 2", "Affiche le nombre 2", "Inachapisha namba 2")], right: 1,
+          why: t("Read listens; write sends.", "Read écoute ; write envoie.", "Read inasikiliza; write inatuma.") },
+        { q: t("With INPUT_PULLUP, what does a pressed button read?", "Avec INPUT_PULLUP, que lit un bouton appuyé ?", "Kwa INPUT_PULLUP, kitufe kilichobonyezwa kinasoma nini?"),
+          a: [t("LOW", "LOW", "LOW"), t("HIGH", "HIGH", "HIGH"), t("13", "13", "13")], right: 0,
+          why: t("Pressing joins the pin to GND: 0V, LOW.", "Appuyer relie la broche au GND : 0V, LOW.", "Kubonyeza kunaunganisha pini na GND: 0V, LOW.") },
+        { q: t("How is the button wired for INPUT_PULLUP?", "Comment câbler le bouton pour INPUT_PULLUP ?", "Kitufe kinaunganishwaje kwa INPUT_PULLUP?"),
+          a: [t("Both sides to 5V", "Les deux côtés au 5V", "Pande zote kwa 5V"), t("To an LED only", "Seulement à une LED", "Kwa LED tu"), t("One side to the pin, the other to GND", "Un côté à la broche, l'autre au GND", "Upande mmoja kwa pini, mwingine kwa GND")], right: 2,
+          why: t("The pull-up gives HIGH; the button pulls it down to GND.", "Le pull-up donne HIGH ; le bouton la tire vers le GND.", "Pull-up inatoa HIGH; kitufe kinaivuta chini hadi GND.") },
+        { q: t("With INPUT_PULLUP and nobody pressing, the pin reads…", "Avec INPUT_PULLUP et personne n'appuie, la broche lit…", "Kwa INPUT_PULLUP na hakuna anayebonyeza, pini inasoma…"),
+          a: [t("HIGH", "HIGH", "HIGH"), t("LOW", "LOW", "LOW"), t("Nothing", "Rien", "Hakuna kitu")], right: 0,
+          why: t("The pull-up holds it at 5V until the button pulls it down.", "Le pull-up la garde à 5V jusqu'à ce que le bouton la tire vers le bas.", "Pull-up inaishikilia kwenye 5V hadi kitufe kiivute chini.") },
+        { q: t("Which line makes pin 2 listen, with the pull-up?", "Quelle ligne fait écouter la broche 2, avec le pull-up ?", "Mstari upi unafanya pini 2 isikilize, kwa pull-up?"),
+          a: [t("pinMode(2, OUTPUT);", "pinMode(2, OUTPUT);", "pinMode(2, OUTPUT);"), t("pinMode(2, INPUT_PULLUP);", "pinMode(2, INPUT_PULLUP);", "pinMode(2, INPUT_PULLUP);"), t("digitalWrite(2, LOW);", "digitalWrite(2, LOW);", "digitalWrite(2, LOW);")], right: 1,
+          why: t("INPUT_PULLUP: listen, with the inside pull-up switched on.", "INPUT_PULLUP : écouter, avec le pull-up intérieur allumé.", "INPUT_PULLUP: sikiliza, pull-up ya ndani ikiwa imewashwa.") },
+      ],
+      test: {
+        task: t("The code is ready. Wire the button: one side to pin 2, the other side to GND. Then holding the button must light the LED.", "Le code est prêt. Câble le bouton : un côté à la broche 2, l'autre au GND. Ensuite, appuyer sur le bouton doit allumer la LED.", "Msimbo uko tayari. Unganisha kitufe: upande mmoja kwa pini 2, upande mwingine kwa GND. Kisha kubonyeza kitufe lazima kuwashe LED."),
+        tips: [
+          t("The button's left legs are in column 20; its right legs in column 23 (across the gap).", "Les pattes gauches du bouton sont dans la colonne 20 ; ses pattes droites dans la colonne 23 (de l'autre côté du creux).", "Miguu ya kushoto ya kitufe iko kwenye safu 20; ya kulia kwenye safu 23 (ng'ambo ya pengo)."),
+          t("Pin 2 → a hole in column 20. A hole in column 23 → the − rail (GND).", "Broche 2 → un trou de la colonne 20. Un trou de la colonne 23 → le rail − (GND).", "Pini 2 → tundu la safu 20. Tundu la safu 23 → reli ya − (GND)."),
+        ],
+        start: () => buttonBench(false, "c_button"),
+        check: (api) => {
+          const r = pressTest(api);
+          if (!r) return fail(t("The button is gone. Press Start again.", "Le bouton a disparu. Appuie sur Recommencer.", "Kitufe kimepotea. Bofya Anza upya."));
+          if (!r.off || !r.off2) return fail(t("The LED is on without pressing. Is pin 2 joined straight to GND? The button must be between them.", "La LED est allumée sans appuyer. La broche 2 est-elle reliée directement au GND ? Le bouton doit être entre les deux.", "LED inawaka bila kubonyeza. Je, pini 2 imeunganishwa moja kwa moja na GND? Kitufe lazima kiwe katikati yao."));
+          if (!r.on) return fail(t("Pressing does not light the LED. Check: pin 2 to one side of the button, GND to the other side.", "Appuyer n'allume pas la LED. Vérifie : la broche 2 d'un côté du bouton, le GND de l'autre côté.", "Kubonyeza hakuwashi LED. Kagua: pini 2 upande mmoja wa kitufe, GND upande mwingine."));
+          return OK;
+        },
+      },
+    },
+    {
+      id: "if",
+      title: t("if and else: making decisions", "if et else : prendre des décisions", "if na else: kufanya maamuzi"),
+      learn: [
+        { p: t(
+          "if lets the code choose. if (something is true) { do this } else { do that }. The test goes between round brackets ( ), the orders between curly brackets { }.",
+          "if permet au code de choisir. if (quelque chose est vrai) { fais ceci } else { fais cela }. Le test va entre parenthèses ( ), les ordres entre accolades { }.",
+          "if inaruhusu msimbo kuchagua. if (kitu ni kweli) { fanya hiki } else { fanya kile }. Kipimo kinakaa kati ya mabano ( ), amri kati ya mabano ya kujipinda { }.",
+        ) },
+        { p: t(
+          "To compare, use == (two equals signs): digitalRead(2) == LOW asks \"is pin 2 LOW?\". One = means \"put into the box\"; two == means \"is it the same?\". Mixing them up is a classic mistake.",
+          "Pour comparer, utilise == (deux signes égal) : digitalRead(2) == LOW demande « la broche 2 est-elle LOW ? ». Un seul = veut dire « mets dans la boîte » ; deux == veut dire « est-ce pareil ? ». Les confondre est une erreur classique.",
+          "Kulinganisha, tumia == (alama mbili za usawa): digitalRead(2) == LOW inauliza \"je, pini 2 ni LOW?\". = moja inamaanisha \"weka kwenye sanduku\"; == mbili inamaanisha \"je, ni sawa?\". Kuzichanganya ni kosa la kawaida.",
+        ) },
+        { p: t(
+          "Other comparisons: > bigger than, < smaller than, >= bigger or equal, != not equal. For example: if (temperature > 30) { turn on the fan }.",
+          "Autres comparaisons : > plus grand que, < plus petit que, >= plus grand ou égal, != différent. Par exemple : if (temperature > 30) { allume le ventilateur }.",
+          "Ulinganisho mwingine: > kubwa kuliko, < ndogo kuliko, >= kubwa au sawa, != si sawa. Kwa mfano: if (temperature > 30) { washa feni }.",
+        ) },
+        { code: "if (digitalRead(2) == LOW) {\n  digitalWrite(13, HIGH);   // pressed: LED on\n} else {\n  digitalWrite(13, LOW);    // not pressed: LED off\n}" },
+      ],
+      quiz: [
+        { q: t("What does if do?", "Que fait if ?", "if inafanya nini?"),
+          a: [t("Repeats forever", "Répète sans fin", "Inarudia milele"), t("Lets the code choose what to do", "Permet au code de choisir quoi faire", "Inaruhusu msimbo kuchagua cha kufanya"), t("Waits a second", "Attend une seconde", "Inasubiri sekunde")], right: 1,
+          why: t("The orders inside run only when the test is true.", "Les ordres à l'intérieur ne s'exécutent que si le test est vrai.", "Amri za ndani zinaendeshwa tu kipimo kikiwa kweli.") },
+        { q: t("Which one compares two values?", "Lequel compare deux valeurs ?", "Kipi kinalinganisha thamani mbili?"),
+          a: [t("==", "==", "=="), t("=", "=", "="), t(";", ";", ";")], right: 0,
+          why: t("== asks \"the same?\"; = puts a value into a box.", "== demande « pareil ? » ; = met une valeur dans une boîte.", "== inauliza \"sawa?\"; = inaweka thamani kwenye sanduku.") },
+        { q: t("When do the orders after else run?", "Quand les ordres après else s'exécutent-ils ?", "Amri baada ya else zinaendeshwa lini?"),
+          a: [t("Always", "Toujours", "Kila wakati"), t("Never", "Jamais", "Kamwe"), t("When the if test is false", "Quand le test du if est faux", "Kipimo cha if kikiwa si kweli")], right: 2,
+          why: t("else is \"otherwise\".", "else veut dire « sinon ».", "else ni \"vinginevyo\".") },
+        { q: t("What does > mean?", "Que veut dire > ?", "> inamaanisha nini?"),
+          a: [t("Bigger than", "Plus grand que", "Kubwa kuliko"), t("Smaller than", "Plus petit que", "Ndogo kuliko"), t("Equal", "Égal", "Sawa")], right: 0,
+          why: t("if (t > 30) means \"if t is bigger than 30\".", "if (t > 30) veut dire « si t est plus grand que 30 ».", "if (t > 30) inamaanisha \"kama t ni kubwa kuliko 30\".") },
+        { q: t("Where does the test of an if go?", "Où se met le test d'un if ?", "Kipimo cha if kinakaa wapi?"),
+          a: [t("Between curly brackets { }", "Entre accolades { }", "Kati ya mabano ya kujipinda { }"), t("Between round brackets ( )", "Entre parenthèses ( )", "Kati ya mabano ( )"), t("After a semicolon", "Après un point-virgule", "Baada ya nukta-mkato")], right: 1,
+          why: t("if (test) { orders }.", "if (test) { ordres }.", "if (kipimo) { amri }.") },
+      ],
+      test: {
+        task: t("Pick the missing word so the LED is on only while the button is pressed.", "Choisis le mot qui manque pour que la LED soit allumée seulement pendant qu'on appuie.", "Chagua neno linalokosekana ili LED iwake tu kitufe kikibonyezwa."),
+        tips: [t("With INPUT_PULLUP, what does a pressed button read?", "Avec INPUT_PULLUP, que lit un bouton appuyé ?", "Kwa INPUT_PULLUP, kitufe kilichobonyezwa kinasoma nini?")],
+        start: () => buttonBench(true),
+        code: "c_if",
+        check: (api) => {
+          const r = pressTest(api);
+          if (!r) return fail(t("The button is gone. Press Start again.", "Le bouton a disparu. Appuie sur Recommencer.", "Kitufe kimepotea. Bofya Anza upya."));
+          if (r.on && r.off && r.off2) return OK;
+          if (!r.on && !r.off) return fail(t("It is upside down: the LED is on when the button is NOT pressed.", "C'est à l'envers : la LED est allumée quand on N'appuie PAS.", "Ni kinyume: LED inawaka kitufe KISIPObonyezwa."));
+          return fail(t("The LED does not follow the button. Which value does a pressed button read?", "La LED ne suit pas le bouton. Quelle valeur lit un bouton appuyé ?", "LED haifuati kitufe. Kitufe kilichobonyezwa kinasoma thamani gani?"));
+        },
+      },
+    },
+    {
+      id: "count",
+      title: t("Counting presses", "Compter les appuis", "Kuhesabu mabonyezo"),
+      learn: [
+        { p: t(
+          "Let's join what you know: a variable, a button and if. int count = 0; at the top makes a box that starts at 0. Each time the button is pressed, we add 1 to it and print it.",
+          "Rassemblons ce que tu sais : une variable, un bouton et if. int count = 0; en haut crée une boîte qui commence à 0. Chaque fois qu'on appuie, on lui ajoute 1 et on l'affiche.",
+          "Tuunganishe unachojua: kigeu, kitufe na if. int count = 0; juu inatengeneza sanduku linaloanza na 0. Kila kitufe kikibonyezwa, tunaongeza 1 na kuichapisha.",
+        ) },
+        { p: t(
+          "count = count + 1; reads like this: take what is in count, add 1, put the answer back in count. (Programmers also write it count++.)",
+          "count = count + 1; se lit comme ça : prends ce qu'il y a dans count, ajoute 1, remets la réponse dans count. (Les programmeurs l'écrivent aussi count++.)",
+          "count = count + 1; inasomeka hivi: chukua kilicho ndani ya count, ongeza 1, rudisha jibu ndani ya count. (Wanaprogramu pia wanaandika count++.)",
+        ) },
+        { p: t(
+          "Why the delay(300)? loop() runs thousands of times a second. Without a pause, one press would count hundreds of times while your finger is down.",
+          "Pourquoi le delay(300) ? loop() tourne des milliers de fois par seconde. Sans pause, un seul appui compterait des centaines de fois pendant que ton doigt est posé.",
+          "Kwa nini delay(300)? loop() inaendeshwa maelfu ya mara kwa sekunde. Bila kusimama, bonyezo moja lingehesabiwa mamia ya mara kidole chako kikiwa chini.",
+        ) },
+        { p: t(
+          "The variable is declared at the top, outside loop(). That way it keeps its value from one loop to the next. Declared inside loop(), it would start again at 0 every time.",
+          "La variable est déclarée en haut, en dehors de loop(). Comme ça, elle garde sa valeur d'une boucle à l'autre. Déclarée dans loop(), elle recommencerait à 0 à chaque fois.",
+          "Kigeu kimetangazwa juu, nje ya loop(). Hivyo kinabaki na thamani yake kutoka mzunguko mmoja hadi mwingine. Kikitangazwa ndani ya loop(), kingeanza tena na 0 kila mara.",
+        ) },
+      ],
+      quiz: [
+        { q: t("count is 4. After count = count + 1; it is…", "count vaut 4. Après count = count + 1; il vaut…", "count ni 4. Baada ya count = count + 1; ni…"),
+          a: [t("1", "1", "1"), t("4", "4", "4"), t("5", "5", "5")], right: 2,
+          why: t("4 + 1 = 5, put back in the box.", "4 + 1 = 5, remis dans la boîte.", "4 + 1 = 5, inarudishwa kwenye sanduku.") },
+        { q: t("Another way to write count = count + 1; is…", "Une autre façon d'écrire count = count + 1; est…", "Njia nyingine ya kuandika count = count + 1; ni…"),
+          a: [t("count++;", "count++;", "count++;"), t("count == 1;", "count == 1;", "count == 1;"), t("count = 1;", "count = 1;", "count = 1;")], right: 0,
+          why: t("++ adds one.", "++ ajoute un.", "++ inaongeza moja.") },
+        { q: t("Why is there a delay(300) after counting?", "Pourquoi y a-t-il un delay(300) après avoir compté ?", "Kwa nini kuna delay(300) baada ya kuhesabu?"),
+          a: [t("To make the LED brighter", "Pour rendre la LED plus forte", "Kufanya LED ing'ae zaidi"), t("So one press is not counted many times", "Pour qu'un appui ne compte pas plusieurs fois", "Ili bonyezo moja lisihesabiwe mara nyingi"), t("To save the count", "Pour garder le compte", "Kuhifadhi hesabu")], right: 1,
+          why: t("loop() is so fast it would see the same press again and again.", "loop() est si rapide qu'elle verrait le même appui encore et encore.", "loop() ni ya haraka mno ingeona bonyezo lilelile tena na tena.") },
+        { q: t("Where should int count = 0; go to keep its value?", "Où mettre int count = 0; pour qu'il garde sa valeur ?", "int count = 0; iwekwe wapi ili ibaki na thamani yake?"),
+          a: [t("At the top, outside loop()", "En haut, en dehors de loop()", "Juu, nje ya loop()"), t("Inside loop()", "Dans loop()", "Ndani ya loop()"), t("After the last }", "Après la dernière }", "Baada ya } ya mwisho")], right: 0,
+          why: t("Inside loop() it would go back to 0 every time.", "Dans loop(), elle reviendrait à 0 à chaque fois.", "Ndani ya loop() ingerudi 0 kila mara.") },
+        { q: t("You press 3 times and count = count - 1; is used. What is printed last?", "Tu appuies 3 fois avec count = count - 1;. Qu'est-ce qui s'affiche en dernier ?", "Unabonyeza mara 3 na count = count - 1; inatumika. Nini kinachapishwa mwisho?"),
+          a: [t("3", "3", "3"), t("-3", "-3", "-3"), t("0", "0", "0")], right: 1,
+          why: t("0 − 1 − 1 − 1 = −3: it counts down.", "0 − 1 − 1 − 1 = −3 : ça compte à l'envers.", "0 − 1 − 1 − 1 = −3: inahesabu kushuka.") },
+      ],
+      test: {
+        task: t("Pick the missing line so each press adds 1. Then press the button 3 times: the serial monitor must show 1, 2, 3.", "Choisis la ligne qui manque pour que chaque appui ajoute 1. Appuie 3 fois : le moniteur série doit montrer 1, 2, 3.", "Chagua mstari unaokosekana ili kila bonyezo liongeze 1. Bonyeza mara 3: kifuatiliaji cha serial lazima kionyeshe 1, 2, 3."),
+        tips: [t("Take what is in count, add 1, put it back.", "Prends ce qu'il y a dans count, ajoute 1, remets-le.", "Chukua kilicho ndani ya count, ongeza 1, rudisha.")],
+        start: () => buttonBench(true),
+        code: "c_count",
+        check: (api) => {
+          const btn = api.circuit.parts.find((p) => p.type === "button");
+          if (!btn) return fail(t("The button is gone. Press Start again.", "Le bouton a disparu. Appuie sur Recommencer.", "Kitufe kimepotea. Bofya Anza upya."));
+          api.press(btn.id, false);
+          api.run(0.2, 0.02, () => undefined);
+          for (let i = 0; i < 3; i++) {
+            api.press(btn.id, true);
+            api.wait(0.1);
+            api.press(btn.id, false);
+            api.wait(0.5);
+          }
+          const last = lastLine(api);
+          if (last === "3") return OK;
+          if (last === "1") return fail(t("It always says 1: that line puts 1 in the box instead of adding 1.", "Ça dit toujours 1 : cette ligne met 1 dans la boîte au lieu d'ajouter 1.", "Inasema 1 kila mara: mstari huo unaweka 1 kwenye sanduku badala ya kuongeza 1."));
+          if (last.startsWith("-")) return fail(t("It counts down! Add 1, do not take 1 away.", "Ça compte à l'envers ! Ajoute 1, n'enlève pas 1.", "Inahesabu kushuka! Ongeza 1, usipunguze 1."));
+          return fail(t("After 3 presses the last number should be 3.", "Après 3 appuis, le dernier nombre doit être 3.", "Baada ya mabonyezo 3 namba ya mwisho inapaswa kuwa 3."));
+        },
+      },
+    },
+  ],
+};
+
+const traffic = (): Circuit => bench(
+  [kit.led("red", "e10", "#FF3B4E"), kit.led("yellow", "e16", "#FFD23B"), kit.led("green", "e22", "#37D67A")],
+  [kit.wire("w13", ["uno", "D13"], ["bb", "c10"], RED), kit.res("r1", "a11", "tn11"),
+    kit.wire("w12", ["uno", "D12"], ["bb", "c16"], "#F2C230"), kit.res("r2", "a17", "tn17"),
+    kit.wire("w11", ["uno", "D11"], ["bb", "c22"], "#3BB273"), kit.res("r3", "a23", "tn23"),
+    kit.wire("gnd", ["uno", "GND"], ["bb", "tn2"], BLACK)],
+);
+
+const UNIT5: Unit = {
+  title: t("Loops and functions", "Boucles et fonctions", "Mizunguko na fanksheni"),
+  lessons: [
+    {
+      id: "for",
+      title: t("for: do it N times", "for : le faire N fois", "for: fanya mara N"),
+      learn: [
+        { p: t(
+          "loop() repeats forever. But sometimes you want something exactly 3 times. That is what for is for.",
+          "loop() répète sans fin. Mais parfois tu veux faire quelque chose exactement 3 fois. C'est à ça que sert for.",
+          "loop() inarudia milele. Lakini wakati mwingine unataka kitu mara 3 hasa. Hiyo ndiyo kazi ya for.",
+        ) },
+        { code: "for (int i = 0; i < 3; i++) {\n  // this runs 3 times: i is 0, then 1, then 2\n}" },
+        { p: t(
+          "Read it in three parts: start with i = 0; keep going while i < 3; after each round, i++ adds 1. So i is 0, 1, 2 — three rounds — and at 3 it stops.",
+          "Lis-le en trois parties : commencer avec i = 0 ; continuer tant que i < 3 ; après chaque tour, i++ ajoute 1. Donc i vaut 0, 1, 2 — trois tours — et à 3 ça s'arrête.",
+          "Isome kwa sehemu tatu: anza na i = 0; endelea maadamu i < 3; baada ya kila mzunguko, i++ inaongeza 1. Kwa hiyo i ni 0, 1, 2 — mizunguko mitatu — na ikifika 3 inasimama.",
+        ) },
+        { p: t(
+          "The number after < is how many times. Change 3 to 10 and it runs 10 times. The orders between { } are what gets repeated.",
+          "Le nombre après < dit combien de fois. Change 3 en 10 et ça tourne 10 fois. Les ordres entre { } sont ce qui se répète.",
+          "Namba baada ya < ni mara ngapi. Badilisha 3 kuwa 10 na inaendeshwa mara 10. Amri kati ya { } ndizo zinazorudiwa.",
+        ) },
+      ],
+      quiz: [
+        { q: t("for (int i = 0; i < 5; i++) runs how many times?", "for (int i = 0; i < 5; i++) tourne combien de fois ?", "for (int i = 0; i < 5; i++) inaendeshwa mara ngapi?"),
+          a: [t("4", "4", "4"), t("5", "5", "5"), t("6", "6", "6")], right: 1,
+          why: t("i is 0, 1, 2, 3, 4: five rounds.", "i vaut 0, 1, 2, 3, 4 : cinq tours.", "i ni 0, 1, 2, 3, 4: mizunguko mitano.") },
+        { q: t("What does i++ do?", "Que fait i++ ?", "i++ inafanya nini?"),
+          a: [t("Adds 1 to i", "Ajoute 1 à i", "Inaongeza 1 kwa i"), t("Doubles i", "Double i", "Inazidisha i mara mbili"), t("Prints i", "Affiche i", "Inachapisha i")], right: 0,
+          why: t("++ adds one, after each round.", "++ ajoute un, après chaque tour.", "++ inaongeza moja, baada ya kila mzunguko.") },
+        { q: t("What is the first value of i in for (int i = 0; …)?", "Quelle est la première valeur de i dans for (int i = 0; …) ?", "Thamani ya kwanza ya i kwenye for (int i = 0; …) ni ipi?"),
+          a: [t("1", "1", "1"), t("3", "3", "3"), t("0", "0", "0")], right: 2,
+          why: t("Counting in code usually starts at 0.", "En code, on compte souvent à partir de 0.", "Kwenye msimbo, kuhesabu kwa kawaida kunaanza na 0.") },
+        { q: t("What is repeated by a for?", "Qu'est-ce qui est répété par un for ?", "Nini kinarudiwa na for?"),
+          a: [t("The orders between its { }", "Les ordres entre ses { }", "Amri kati ya { } zake"), t("The whole program", "Tout le programme", "Programu yote"), t("Only setup()", "Seulement setup()", "setup() tu")], right: 0,
+          why: t("Only what is inside its curly brackets.", "Seulement ce qui est dans ses accolades.", "Kilicho ndani ya mabano yake tu.") },
+        { q: t("How is for different from loop()?", "En quoi for est-il différent de loop() ?", "for inatofautianaje na loop()?"),
+          a: [t("It is the same", "C'est pareil", "Ni sawa"), t("for stops after a number of times; loop() never stops", "for s'arrête après un nombre de fois ; loop() ne s'arrête jamais", "for inasimama baada ya idadi ya mara; loop() haisimami kamwe"), t("for runs only once", "for ne tourne qu'une fois", "for inaendeshwa mara moja tu")], right: 1,
+          why: t("You choose how many rounds for does.", "Tu choisis combien de tours fait for.", "Unachagua for inafanya mizunguko mingapi.") },
+      ],
+      test: {
+        task: t("Pick the number so the LED blinks exactly 3 times, then rests, then 3 times again…", "Choisis le nombre pour que la LED clignote exactement 3 fois, puis se repose, puis encore 3 fois…", "Chagua namba ili LED iwake na kuzima mara 3 hasa, kisha ipumzike, kisha mara 3 tena…"),
+        tips: [t("The number after < is how many rounds.", "Le nombre après < est le nombre de tours.", "Namba baada ya < ni idadi ya mizunguko.")],
+        start: () => blinkBench(),
+        code: "c_for",
+        check: (api) => {
+          const n = sample(api, 1.8).blinks("led1");
+          return n === 3 ? OK : fail(t(`Blinks before the rest: ${n}. It should be 3.`, `Clignotements avant la pause : ${n}. Il en faut 3.`, `Mara za kuwaka kabla ya kupumzika: ${n}. Zinapaswa kuwa 3.`));
+        },
+      },
+    },
+    {
+      id: "func",
+      title: t("Functions: your own orders", "Les fonctions : tes propres ordres", "Fanksheni: amri zako mwenyewe"),
+      learn: [
+        { p: t(
+          "A function is a group of orders with a name. You write it once, then use it whenever you want by writing its name. setup() and loop() are functions too — and digitalWrite is a function someone else wrote.",
+          "Une fonction est un groupe d'ordres avec un nom. Tu l'écris une fois, puis tu l'utilises quand tu veux en écrivant son nom. setup() et loop() sont aussi des fonctions — et digitalWrite est une fonction écrite par quelqu'un d'autre.",
+          "Fanksheni ni kundi la amri lenye jina. Unaiandika mara moja, kisha unaitumia wakati wowote kwa kuandika jina lake. setup() na loop() pia ni fanksheni — na digitalWrite ni fanksheni iliyoandikwa na mtu mwingine.",
+        ) },
+        { code: "void blinkOnce() {          // make the function\n  digitalWrite(13, HIGH);\n  delay(300);\n  digitalWrite(13, LOW);\n  delay(300);\n}\n\nvoid loop() {\n  blinkOnce();               // use it: name, ( ) and ;\n}" },
+        { p: t(
+          "void means the function does its job and gives nothing back. To use (\"call\") it, write its name with round brackets and a semicolon: blinkOnce(); — without the ( ) nothing happens.",
+          "void veut dire que la fonction fait son travail et ne rend rien. Pour l'utiliser (« l'appeler »), écris son nom avec des parenthèses et un point-virgule : blinkOnce(); — sans les ( ) rien ne se passe.",
+          "void inamaanisha fanksheni inafanya kazi yake na hairudishi kitu. Kuitumia (\"kuiita\"), andika jina lake na mabano na nukta-mkato: blinkOnce(); — bila ( ) hakuna kinachotokea.",
+        ) },
+        { p: t(
+          "Functions make long programs easy to read: loop() can say blinkOnce(); beep(); waitForButton(); — almost like a sentence.",
+          "Les fonctions rendent les longs programmes faciles à lire : loop() peut dire blinkOnce(); beep(); waitForButton(); — presque comme une phrase.",
+          "Fanksheni zinafanya programu ndefu ziwe rahisi kusoma: loop() inaweza kusema blinkOnce(); beep(); waitForButton(); — karibu kama sentensi.",
+        ) },
+      ],
+      quiz: [
+        { q: t("What is a function?", "Qu'est-ce qu'une fonction ?", "Fanksheni ni nini?"),
+          a: [t("A group of orders with a name", "Un groupe d'ordres avec un nom", "Kundi la amri lenye jina"), t("A number", "Un nombre", "Namba"), t("A wire", "Un fil", "Waya")], right: 0,
+          why: t("You write it once and use it many times.", "Tu l'écris une fois et tu l'utilises plusieurs fois.", "Unaiandika mara moja na kuitumia mara nyingi.") },
+        { q: t("How do you call the function blinkOnce?", "Comment appeler la fonction blinkOnce ?", "Unaitaje fanksheni blinkOnce?"),
+          a: [t("blinkOnce;", "blinkOnce;", "blinkOnce;"), t("void blinkOnce;", "void blinkOnce;", "void blinkOnce;"), t("blinkOnce();", "blinkOnce();", "blinkOnce();")], right: 2,
+          why: t("Name, round brackets, semicolon.", "Nom, parenthèses, point-virgule.", "Jina, mabano, nukta-mkato.") },
+        { q: t("What does void mean?", "Que veut dire void ?", "void inamaanisha nini?"),
+          a: [t("The function is empty", "La fonction est vide", "Fanksheni iko tupu"), t("The function gives nothing back", "La fonction ne rend rien", "Fanksheni hairudishi kitu"), t("The function is broken", "La fonction est cassée", "Fanksheni imeharibika")], right: 1,
+          why: t("It does its job; it does not answer with a value.", "Elle fait son travail ; elle ne répond pas par une valeur.", "Inafanya kazi yake; haijibu kwa thamani.") },
+        { q: t("Which of these is also a function?", "Lequel est aussi une fonction ?", "Kipi kati ya hivi pia ni fanksheni?"),
+          a: [t("loop()", "loop()", "loop()"), t("HIGH", "HIGH", "HIGH"), t("13", "13", "13")], right: 0,
+          why: t("setup() and loop() are functions the Arduino calls for you.", "setup() et loop() sont des fonctions que l'Arduino appelle pour toi.", "setup() na loop() ni fanksheni ambazo Arduino inakuitia.") },
+        { q: t("Why use functions?", "Pourquoi utiliser des fonctions ?", "Kwa nini kutumia fanksheni?"),
+          a: [t("They make the Arduino faster", "Elles rendent l'Arduino plus rapide", "Zinafanya Arduino iwe ya haraka zaidi"), t("Write once, use many times, and code is easier to read", "Écrire une fois, utiliser souvent, et le code est plus lisible", "Andika mara moja, tumia mara nyingi, na msimbo unasomeka kwa urahisi"), t("They are required in every line", "Elles sont obligatoires à chaque ligne", "Ni lazima kila mstari")], right: 1,
+          why: t("Good names turn code into almost-sentences.", "De bons noms transforment le code en presque-phrases.", "Majina mazuri yanageuza msimbo kuwa karibu sentensi.") },
+      ],
+      test: {
+        task: t("Pick the line that calls blinkOnce, so the LED blinks, rests, blinks…", "Choisis la ligne qui appelle blinkOnce, pour que la LED clignote, se repose, clignote…", "Chagua mstari unaoita blinkOnce, ili LED iwake na kuzima, ipumzike, iwake…"),
+        tips: [t("Name, round brackets, semicolon.", "Nom, parenthèses, point-virgule.", "Jina, mabano, nukta-mkato.")],
+        start: () => blinkBench(),
+        code: "c_func",
+        check: (api) => (sample(api, 3.5).blinks("led1") >= 2 ? OK : fail(t("The LED does not blink: the function is not really called.", "La LED ne clignote pas : la fonction n'est pas vraiment appelée.", "LED haiwaki: fanksheni haiitwi kweli."))),
+      },
+    },
+    {
+      id: "param",
+      title: t("Giving a function a number", "Donner un nombre à une fonction", "Kuipa fanksheni namba"),
+      learn: [
+        { p: t(
+          "A function can take a value, so it does a slightly different job each time. digitalWrite(13, HIGH) takes two: which pin, and HIGH or LOW. Your own functions can do the same.",
+          "Une fonction peut recevoir une valeur, pour faire un travail un peu différent à chaque fois. digitalWrite(13, HIGH) en reçoit deux : quelle broche, et HIGH ou LOW. Tes fonctions peuvent faire pareil.",
+          "Fanksheni inaweza kupokea thamani, ili ifanye kazi tofauti kidogo kila mara. digitalWrite(13, HIGH) inapokea mbili: pini ipi, na HIGH au LOW. Fanksheni zako zinaweza kufanya vivyo hivyo.",
+        ) },
+        { code: "void blinkTimes(int n) {       // n: how many times\n  for (int i = 0; i < n; i++) {\n    digitalWrite(13, HIGH);\n    delay(200);\n    digitalWrite(13, LOW);\n    delay(200);\n  }\n}\n\nvoid loop() {\n  blinkTimes(4);                // n is 4 this time\n  delay(1500);\n}" },
+        { p: t(
+          "int n between the round brackets is a parameter: a box that gets the value you give when you call it. blinkTimes(4) puts 4 in n; blinkTimes(2) puts 2.",
+          "int n entre les parenthèses est un paramètre : une boîte qui reçoit la valeur que tu donnes à l'appel. blinkTimes(4) met 4 dans n ; blinkTimes(2) met 2.",
+          "int n kati ya mabano ni kigezo: sanduku linalopokea thamani unayotoa unapoiita. blinkTimes(4) inaweka 4 ndani ya n; blinkTimes(2) inaweka 2.",
+        ) },
+      ],
+      quiz: [
+        { q: t("In void blinkTimes(int n), what is n?", "Dans void blinkTimes(int n), qu'est-ce que n ?", "Kwenye void blinkTimes(int n), n ni nini?"),
+          a: [t("A parameter: it gets the value you give", "Un paramètre : il reçoit la valeur donnée", "Kigezo: kinapokea thamani unayotoa"), t("A pin", "Une broche", "Pini"), t("An error", "Une erreur", "Kosa")], right: 0,
+          why: t("It is filled in each time the function is called.", "Il est rempli à chaque appel de la fonction.", "Kinajazwa kila mara fanksheni inapoitwa.") },
+        { q: t("blinkTimes(2); — what is n inside the function?", "blinkTimes(2); — que vaut n dans la fonction ?", "blinkTimes(2); — n ni ngapi ndani ya fanksheni?"),
+          a: [t("0", "0", "0"), t("2", "2", "2"), t("200", "200", "200")], right: 1,
+          why: t("The value in the call goes into the parameter.", "La valeur de l'appel va dans le paramètre.", "Thamani ya mwito inaingia kwenye kigezo.") },
+        { q: t("How many values does digitalWrite take?", "Combien de valeurs digitalWrite reçoit-il ?", "digitalWrite inapokea thamani ngapi?"),
+          a: [t("None", "Aucune", "Hakuna"), t("One", "Une", "Moja"), t("Two: the pin and HIGH/LOW", "Deux : la broche et HIGH/LOW", "Mbili: pini na HIGH/LOW")], right: 2,
+          why: t("Values are separated by commas.", "Les valeurs sont séparées par des virgules.", "Thamani zinatenganishwa kwa koma.") },
+        { q: t("What does blinkTimes(0) do?", "Que fait blinkTimes(0) ?", "blinkTimes(0) inafanya nini?"),
+          a: [t("Nothing: the for runs 0 times", "Rien : le for tourne 0 fois", "Hakuna kitu: for inaendeshwa mara 0"), t("Blinks forever", "Clignote sans fin", "Inawaka milele"), t("An error", "Une erreur", "Kosa")], right: 0,
+          why: t("0 < 0 is false, so the for never starts.", "0 < 0 est faux, donc le for ne commence jamais.", "0 < 0 si kweli, kwa hiyo for haianzi kamwe.") },
+        { q: t("Why give a function a parameter?", "Pourquoi donner un paramètre à une fonction ?", "Kwa nini kuipa fanksheni kigezo?"),
+          a: [t("To make it slower", "Pour la ralentir", "Kuipunguza kasi"), t("So one function can do a slightly different job each time", "Pour qu'une fonction fasse un travail un peu différent à chaque fois", "Ili fanksheni moja ifanye kazi tofauti kidogo kila mara"), t("It is never useful", "Ce n'est jamais utile", "Haina manufaa kamwe")], right: 1,
+          why: t("One blinkTimes works for 1, 2, or 100 blinks.", "Un seul blinkTimes marche pour 1, 2 ou 100 clignotements.", "blinkTimes moja inafanya kazi kwa mara 1, 2, au 100.") },
+      ],
+      test: {
+        task: t("Pick the call so the LED blinks 2 times, rests, 2 times again…", "Choisis l'appel pour que la LED clignote 2 fois, se repose, encore 2 fois…", "Chagua mwito ili LED iwake mara 2, ipumzike, mara 2 tena…"),
+        tips: [t("The number in the brackets goes into n.", "Le nombre entre parenthèses va dans n.", "Namba ndani ya mabano inaingia kwenye n.")],
+        start: () => blinkBench(),
+        code: "c_param",
+        check: (api) => {
+          const n = sample(api, 1.9).blinks("led1");
+          return n === 2 ? OK : fail(t(`Blinks before the rest: ${n}. It should be 2.`, `Clignotements avant la pause : ${n}. Il en faut 2.`, `Mara za kuwaka kabla ya kupumzika: ${n}. Zinapaswa kuwa 2.`));
+        },
+      },
+    },
+    {
+      id: "traffic",
+      title: t("Project: a traffic light", "Projet : un feu tricolore", "Mradi: taa za barabarani"),
+      learn: [
+        { p: t(
+          "Time to put it all together. A traffic light has three lamps: red (stop), green (go) and yellow (careful, red is coming). Here: red on pin 13, yellow on 12, green on 11.",
+          "Il est temps de tout assembler. Un feu tricolore a trois lampes : rouge (stop), vert (passe) et jaune (attention, le rouge arrive). Ici : rouge sur la broche 13, jaune sur 12, vert sur 11.",
+          "Ni wakati wa kuunganisha yote. Taa za barabarani zina taa tatu: nyekundu (simama), kijani (nenda) na njano (tahadhari, nyekundu inakuja). Hapa: nyekundu pini 13, njano 12, kijani 11.",
+        ) },
+        { code: "void light(int pin, int ms) {   // one lamp on for ms\n  digitalWrite(pin, HIGH);\n  delay(ms);\n  digitalWrite(pin, LOW);\n}\n\nvoid loop() {\n  light(13, 2000);   // red\n  light(11, 2000);   // green\n  light(12, 600);    // yellow\n}" },
+        { p: t(
+          "One function, light, with two parameters (which pin, how long), does all the work. loop() reads like the real order of a traffic light: red, green, yellow, and again.",
+          "Une seule fonction, light, avec deux paramètres (quelle broche, combien de temps), fait tout le travail. loop() se lit comme l'ordre réel d'un feu : rouge, vert, jaune, et encore.",
+          "Fanksheni moja, light, yenye vigezo viwili (pini ipi, muda gani), inafanya kazi yote. loop() inasomeka kama mpangilio halisi wa taa: nyekundu, kijani, njano, na tena.",
+        ) },
+        { p: t(
+          "This is how real programmers work: small functions with clear names, put together to make something bigger.",
+          "C'est comme ça que travaillent les vrais programmeurs : de petites fonctions avec des noms clairs, assemblées pour faire quelque chose de plus grand.",
+          "Hivyo ndivyo wanaprogramu halisi wanavyofanya kazi: fanksheni ndogo zenye majina wazi, zinaunganishwa kutengeneza kitu kikubwa zaidi.",
+        ) },
+      ],
+      quiz: [
+        { q: t("In which order does a traffic light go here?", "Dans quel ordre passe le feu ici ?", "Taa za barabarani zinaenda kwa mpangilio gani hapa?"),
+          a: [t("Red, green, yellow", "Rouge, vert, jaune", "Nyekundu, kijani, njano"), t("Green, green, red", "Vert, vert, rouge", "Kijani, kijani, nyekundu"), t("All at once", "Tous en même temps", "Zote kwa pamoja")], right: 0,
+          why: t("Yellow warns that red is coming.", "Le jaune prévient que le rouge arrive.", "Njano inaonya nyekundu inakuja.") },
+        { q: t("How many parameters does light(int pin, int ms) have?", "Combien de paramètres a light(int pin, int ms) ?", "light(int pin, int ms) ina vigezo vingapi?"),
+          a: [t("One", "Un", "Kimoja"), t("Two", "Deux", "Viwili"), t("Three", "Trois", "Vitatu")], right: 1,
+          why: t("pin and ms, separated by a comma.", "pin et ms, séparés par une virgule.", "pin na ms, zimetenganishwa kwa koma.") },
+        { q: t("light(11, 2000); does what?", "light(11, 2000); fait quoi ?", "light(11, 2000); inafanya nini?"),
+          a: [t("Red for 11 seconds", "Rouge pendant 11 secondes", "Nyekundu kwa sekunde 11"), t("Nothing", "Rien", "Hakuna kitu"), t("Green on for 2 seconds", "Vert allumé pendant 2 secondes", "Kijani inawaka kwa sekunde 2")], right: 2,
+          why: t("Pin 11 is green; 2000 ms is 2 seconds.", "La broche 11 est le vert ; 2000 ms, c'est 2 secondes.", "Pini 11 ni kijani; ms 2000 ni sekunde 2.") },
+        { q: t("Why is one function with parameters better than writing everything 3 times?", "Pourquoi une fonction avec paramètres vaut mieux que tout écrire 3 fois ?", "Kwa nini fanksheni moja yenye vigezo ni bora kuliko kuandika kila kitu mara 3?"),
+          a: [t("Less code, fewer mistakes, easier to read", "Moins de code, moins d'erreurs, plus lisible", "Msimbo mdogo, makosa machache, rahisi kusoma"), t("The LEDs get brighter", "Les LED brillent plus", "LED zinang'aa zaidi"), t("It is not better", "Ce n'est pas mieux", "Si bora")], right: 0,
+          why: t("Fix a mistake once and it is fixed everywhere.", "Corrige une erreur une fois, et elle est corrigée partout.", "Rekebisha kosa mara moja na limerekebishwa kila mahali.") },
+        { q: t("You want red to last 5 seconds. What do you change?", "Tu veux que le rouge dure 5 secondes. Que changes-tu ?", "Unataka nyekundu idumu sekunde 5. Unabadilisha nini?"),
+          a: [t("light(13, 2000) to light(5, 2000)", "light(13, 2000) en light(5, 2000)", "light(13, 2000) kuwa light(5, 2000)"), t("light(13, 2000) to light(13, 5000)", "light(13, 2000) en light(13, 5000)", "light(13, 2000) kuwa light(13, 5000)"), t("pinMode", "pinMode", "pinMode")], right: 1,
+          why: t("The second value is the time in milliseconds.", "La seconde valeur est le temps en millisecondes.", "Thamani ya pili ni muda kwa milisekunde.") },
+      ],
+      test: {
+        task: t("Pick the missing line so the light goes red, then green, then yellow — and again.", "Choisis la ligne qui manque pour que le feu passe au rouge, puis au vert, puis au jaune — et encore.", "Chagua mstari unaokosekana ili taa iwe nyekundu, kisha kijani, kisha njano — na tena."),
+        tips: [t("Green is on pin 11.", "Le vert est sur la broche 11.", "Kijani iko kwenye pini 11.")],
+        start: traffic,
+        code: "c_traffic",
+        check: (api) => {
+          const s = sample(api, 4.7);
+          if (s.share("green") < 0.3) return fail(t("The green light never comes on long enough. Which pin is green?", "Le feu vert ne s'allume jamais assez longtemps. Quelle broche est le vert ?", "Taa ya kijani haiwaki muda wa kutosha. Pini ipi ni kijani?"));
+          if (s.share("red") > 0.6) return fail(t("Red is on far too long.", "Le rouge reste allumé beaucoup trop longtemps.", "Nyekundu inawaka muda mrefu mno."));
+          return OK;
+        },
+      },
+    },
+  ],
+};
+
+export const UNITS: Unit[] = [UNIT1, UNIT2, UNIT3, UNIT4, UNIT5];
 export const LESSONS: Lesson[] = UNITS.flatMap((u) => u.lessons);
 
 /** "2.3": unit and lesson number. */

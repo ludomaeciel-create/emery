@@ -4782,6 +4782,13 @@ function testApi(): LabTestApi {
         each();
       }
     },
+    wait: (sec) => {
+      const end = chip.time + sec;
+      while (chip.time < end - 1e-9) {
+        chip.runUntil(Math.min(end, chip.time + 0.02));
+        resolve();
+      }
+    },
     serial: () => ui.serial.join("\n"),
   };
 }

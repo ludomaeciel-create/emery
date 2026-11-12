@@ -427,13 +427,14 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 - [ ] Close and open the lab: "Who is working?" shows both names. The PIN person asks for the PIN; a wrong PIN says so; the right one opens their work where they left it.
 - [ ] Each person sees only their own projects.
 
-## 25. The course, units 1–3 (new)
+## 25. The course, units 1–5 (new)
 
 - [ ] Left panel → **Course**. Only lesson 1.1 is open; the others show a lock. Tapping a locked one says which lesson to finish first.
 - [ ] Open 1.1: read **Learn**, press "take the quiz". Answer badly: you get the score, each wrong answer shows why, and "Try again" brings the questions in a new order. 3 of 5 is not enough; 4 of 5 passes.
 - [ ] After passing the quiz, **Lab test** → Start. The task appears on the bench. "Check my work" before doing it gives a hint; do the task and it says "Passed! It works."
 - [ ] "Next lesson" opens 1.2, and the Course tab shows 1.1 with ✓.
-- [ ] Code lessons (3.2 to 3.5): pick a line from the list inside the code. A wrong line gets a hint; the right one passes. Works on a phone too.
+- [ ] Lesson 4.2: wire the button yourself (pin 2 and GND); 4.4: press the button 3 times and the serial monitor shows 1, 2, 3.
+- [ ] Code lessons (3.2 to 5.4): pick a line from the list inside the code. A wrong line gets a hint; the right one passes. Works on a phone too.
 - [ ] Switch language (… menu): the lessons, quizzes and hints change language.
 - [ ] Two people on one device: each one's course progress is their own.
 - [ ] Please have a French and a Swahili speaker read the lessons: tell me any wording that is wrong or hard.
