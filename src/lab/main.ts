@@ -4598,6 +4598,7 @@ function renderCourse(list: HTMLElement) {
     h("div", { class: "lab-c-bar" }, h("i", { style: `width:${(100 * done) / LESSONS.length}%` })),
     next ? h("button", { class: "lab-chip pink wide", text: done ? lt("lab.c.continue", { n: lessonNumber(next.id) }) : lt("lab.c.start"), onclick: () => lessonDialog(next.id) }) : h("p", { class: "lab-muted small", text: lt("lab.c.allDone") }),
     h("p", { class: "lab-muted small", text: lt("lab.c.rule", { need: PASS, total: 5 }) })));
+  if (p.teacher) list.append(h("p", { class: "lab-c-teacher on", text: `👩‍🏫 ${lt("lab.c.teacherOn")}` }));
   UNITS.forEach((u, ui_) => {
     const n = u.lessons.filter((l) => lessonDone(p, l.id)).length;
     list.append(h("div", { class: "lab-list-head", text: `${lt("lab.c.unit", { n: ui_ + 1 })} · ${tr(u.title)} (${n}/${u.lessons.length})` }));
@@ -4612,6 +4613,17 @@ function renderCourse(list: HTMLElement) {
         h("span", { class: "lab-c-name" }, h("b", { text: tr(l.title) }), sub ? h("span", { class: "lab-muted small", text: sub }) : null)));
     }
   });
+  // Teacher mode: every lesson open (to prepare a class, or to test), for this person only.
+  const box = h("input", { type: "checkbox" }) as HTMLInputElement;
+  box.checked = !!p.teacher;
+  box.addEventListener("change", () => {
+    const q = prog();
+    if (box.checked) q.teacher = true;
+    else delete q.teacher;
+    writeProgress(me.id, q);
+    renderLeft();
+  });
+  list.append(h("label", { class: "lab-c-teacher" }, box, h("span", {}, h("b", { text: lt("lab.c.teacher") }), h("span", { class: "lab-muted small", text: lt("lab.c.teacherNote") }))));
 }
 
 function showCourse() {
@@ -4660,7 +4672,13 @@ function renderQuiz(l: Lesson, body: HTMLElement) {
     qq.a.forEach((a, j) => {
       const picked = cur.picks[i] === j;
       const cls = cur.checked ? (j === qq.right ? " right" : picked ? " wrong" : "") : picked ? " on" : "";
-      opts.append(h("button", { class: `lab-c-opt${cls}`, disabled: cur.checked, text: tr(a), onclick: () => { cur.picks[i] = j; lessonDialog(l.id, "quiz"); } }));
+      // Picking only marks the answer (no redraw), so the page stays where it is.
+      opts.append(h("button", { class: `lab-c-opt${cls}`, disabled: cur.checked, text: tr(a), onclick: (e: Event) => {
+        cur.picks[i] = j;
+        for (const b of opts.children) b.classList.toggle("on", b === e.currentTarget);
+        const go = body.querySelector<HTMLButtonElement>(".lab-c-checkbtn");
+        if (go) go.disabled = cur.picks.some((x) => x === null);
+      } }));
     });
     box.append(opts);
     if (cur.checked) box.append(h("p", { class: `lab-c-why${cur.picks[i] === qq.right ? " ok" : ""}`, text: `${cur.picks[i] === qq.right ? "✓" : "✗"} ${tr(qq.why)}` }));
@@ -4669,7 +4687,7 @@ function renderQuiz(l: Lesson, body: HTMLElement) {
   const total = cur.qs.length;
   if (!cur.checked) {
     const all = cur.picks.every((x) => x !== null);
-    body.append(h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", disabled: !all, text: lt("lab.c.checkAnswers"), onclick: () => {
+    body.append(h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink lab-c-checkbtn", disabled: !all, text: lt("lab.c.checkAnswers"), onclick: () => {
       cur.checked = true;
       const score = cur.qs.filter((qq, i) => cur.picks[i] === qq.right).length;
       const p = prog();
@@ -4695,7 +4713,7 @@ function renderQuiz(l: Lesson, body: HTMLElement) {
 
 function renderTestPage(l: Lesson, body: HTMLElement) {
   const p = prog();
-  if (!quizPassed(p, l.id)) {
+  if (!quizPassed(p, l.id) && !p.teacher) {
     body.append(h("p", { class: "lab-c-p", text: lt("lab.c.needQuiz", { need: PASS, total: 5 }) }),
       h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.c.quiz"), onclick: () => lessonDialog(l.id, "quiz") })));
     return;

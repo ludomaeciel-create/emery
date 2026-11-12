@@ -437,6 +437,8 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 - [ ] Code lessons (3.2 to 5.4): pick a line from the list inside the code. A wrong line gets a hint; the right one passes. Works on a phone too.
 - [ ] Switch language (… menu): the lessons, quizzes and hints change language.
 - [ ] Two people on one device: each one's course progress is their own.
+- [ ] Quiz on a phone: scroll down to question 4 and pick an answer. The page stays where it is (it does not jump to the top).
+- [ ] Course tab → bottom → **Teacher mode**: every lesson opens, and a lab test can be tried without the quiz. Untick it: back to normal.
 - [ ] Please have a French and a Swahili speaker read the lessons: tell me any wording that is wrong or hard.
 
 ## Parked (finish later)

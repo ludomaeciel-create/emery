@@ -661,3 +661,6 @@ body.focus .lab-rail { display: none !important; }
 @media (max-width: 760px) {
   .lab-mission.lab-c-testbar { width: auto; right: 8px; left: 8px; top: 8px; max-height: 46%; }
 }
+.lab-c-teacher { display: flex; gap: 10px; align-items: flex-start; padding: 10px; margin-top: 10px; border: 1px dashed var(--line); border-radius: 10px; cursor: pointer; }
+.lab-c-teacher span { display: flex; flex-direction: column; gap: 2px; }
+.lab-c-teacher.on { border-style: solid; border-color: #f2c230; color: #f2c230; margin: 0; cursor: default; font-size: 13px; }

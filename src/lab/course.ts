@@ -1340,6 +1340,8 @@ export interface Progress {
   lessons: Record<string, { quiz?: number; test?: boolean; at?: number }>;
   /** The lab test being worked on: its lesson, and the project it is saved as. */
   open?: { id: string; name: string };
+  /** Teacher mode: every lesson open, and lab tests without the quiz first. */
+  teacher?: boolean;
 }
 
 const key = (profile: string) => `emery.lab.course.${profile}`;
@@ -1347,7 +1349,7 @@ const key = (profile: string) => `emery.lab.course.${profile}`;
 export function readProgress(profile: string): Progress {
   try {
     const p = JSON.parse(localStorage.getItem(key(profile)) ?? "{}") as Progress;
-    return { lessons: p.lessons && typeof p.lessons === "object" ? p.lessons : {}, ...(p.open ? { open: p.open } : {}) };
+    return { lessons: p.lessons && typeof p.lessons === "object" ? p.lessons : {}, ...(p.open ? { open: p.open } : {}), ...(p.teacher === true ? { teacher: true } : {}) };
   } catch {
     return { lessons: {} };
   }
@@ -1366,6 +1368,7 @@ export const lessonDone = (p: Progress, id: string) => quizPassed(p, id) && !!p.
 
 /** A lesson is open when it is the first one, or the one before it is done. */
 export function unlocked(p: Progress, id: string): boolean {
+  if (p.teacher) return LESSONS.some((l) => l.id === id);
   const i = LESSONS.findIndex((l) => l.id === id);
   return i === 0 || (i > 0 && lessonDone(p, LESSONS[i - 1].id));
 }
