@@ -9,6 +9,7 @@
 //   • Save and open your own circuits (on this PC), shopping list with prices.
 //   • English, French, Swahili. Emery's "Why?" needs internet; nothing else does.
 
+import { LESSONS, PASS, UNITS, codeExercise, lessonDone, lessonNumber, nextLesson, quizPassed, readProgress, shuffled, unlocked, writeProgress, type Lang, type LabTestApi, type Lesson, type Question, type T as CT, type TestResult as CourseResult } from "./course";
 import { ME, type Snapshot, addProfile, checkCircuit, cleanName, currentProfile, freshName, moveThumb, pinHash, profiles, projectFile, readAutosave, removeProfile, setCurrentProfile, setThumb, shownName, storedName, thumbs, updateProfile, writeAutosave } from "./memory";
 import { Ssd1306 } from "./oled";
 import "./lab.css";
@@ -36,7 +37,7 @@ import { CAMS, TestRoom, type RoomMode } from "./room";
 import { placePlan, type Placement, type Plan } from "./placer";
 import { checkStep, stepInstructions, stepPicture } from "./guide";
 import { drawSchematic, netsCsv } from "./schematic";
-import { PROGRAMS, READY, circuitAt, programOf, type ReadyProject } from "./projects";
+import { PROGRAMS, READY, circuitAt, kit, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
 import { Uno, parseHex, type PinChange } from "./sim";
 
@@ -67,7 +68,7 @@ let wireColor: string | null = null;
 
 const ui = {
   codeOpen: false,
-  leftTab: "parts" as "parts" | "projects",
+  leftTab: "parts" as "parts" | "projects" | "course",
   partsQuery: "",
   partsCat: "all" as "all" | "recent" | Category,
   missionFolded: false,
@@ -1106,11 +1107,17 @@ function renderLeft() {
   clear(left);
   const tab = (id: typeof ui.leftTab, text: string) =>
     h("button", { class: `lab-tab${ui.leftTab === id ? " on" : ""}`, text, onclick: () => { ui.leftTab = id; if (id === "projects") void refreshSaved(); renderLeft(); } });
-  left.append(h("div", { class: "lab-tabs" }, tab("parts", lt("lab.tab.parts")), tab("projects", lt("lab.tab.projects")),
+  left.append(h("div", { class: "lab-tabs" }, tab("parts", lt("lab.tab.parts")), tab("projects", lt("lab.tab.projects")), tab("course", lt("lab.tab.course")),
     h("span", { class: "lab-grow" }), h("button", { class: "lab-fold", text: "‹", title: lt("lab.fold"), onclick: () => toggle("left") })));
 
   if (ui.leftTab === "parts") {
     renderShelf(left);
+    return;
+  }
+  if (ui.leftTab === "course") {
+    const list = h("div", { class: "lab-list" });
+    renderCourse(list);
+    left.append(list);
     return;
   }
 
@@ -2931,6 +2938,9 @@ function renderMission() {
   const m = $("#mission");
   if (!m) return;
   clear(m);
+  m.classList.remove("lab-c-testbar");
+  const lesson = courseTestLesson();
+  if (lesson) return renderTestBar(m, lesson);
   if (project.kind !== "ready") {
     m.style.display = "none";
     return;
@@ -4047,6 +4057,7 @@ function toggleFileMenu() {
     return [
       item("lab.fm.new", newBench),
       item("lab.fm.open", showMyProjects),
+      item("lab.tab.course", showCourse),
       line(),
       head("lab.fm.fromReady"),
       start,
@@ -4090,6 +4101,7 @@ function toggleMoreMenu() {
       line(),
       head("lab.more.help"),
       item("lab.tool.keys", shortcutsDialog, "?"),
+      item("lab.tab.course", showCourse),
       item("lab.more.lessons", () => { ui.leftTab = "projects"; document.body.classList.remove("fold-left"); if (PHONE.matches) phonePanel("left"); renderLeft(); }),
       head("lab.more.project"),
       item("lab.fm.open", showMyProjects),
@@ -4559,6 +4571,297 @@ async function deleteSaved(name: string) {
     toast(String(e));
   }
   void refreshSaved();
+}
+
+// ─── The course: learn, quiz, lab test, next lesson ─────────────────────────────
+
+const tr = (x: CT) => x[(labLang() as Lang)] ?? x.en;
+const prog = () => readProgress(me.id);
+const courseState = {
+  result: null as { id: string; ok: boolean; hint: string } | null,
+  quiz: null as { id: string; qs: Question[]; picks: (number | null)[]; checked: boolean } | null,
+};
+
+/** The lesson whose lab test is on the bench now, if any. */
+function courseTestLesson(): Lesson | null {
+  const o = prog().open;
+  if (!o || project.kind !== "free" || project.name !== o.name) return null;
+  return LESSONS.find((l) => l.id === o.id) ?? null;
+}
+
+function renderCourse(list: HTMLElement) {
+  const p = prog();
+  const done = LESSONS.filter((l) => lessonDone(p, l.id)).length;
+  const next = nextLesson(p);
+  list.append(h("div", { class: "lab-c-top" },
+    h("b", { text: lt("lab.c.done", { n: done, total: LESSONS.length }) }),
+    h("div", { class: "lab-c-bar" }, h("i", { style: `width:${(100 * done) / LESSONS.length}%` })),
+    next ? h("button", { class: "lab-chip pink wide", text: done ? lt("lab.c.continue", { n: lessonNumber(next.id) }) : lt("lab.c.start"), onclick: () => lessonDialog(next.id) }) : h("p", { class: "lab-muted small", text: lt("lab.c.allDone") }),
+    h("p", { class: "lab-muted small", text: lt("lab.c.rule", { need: PASS, total: 5 }) })));
+  UNITS.forEach((u, ui_) => {
+    const n = u.lessons.filter((l) => lessonDone(p, l.id)).length;
+    list.append(h("div", { class: "lab-list-head", text: `${lt("lab.c.unit", { n: ui_ + 1 })} · ${tr(u.title)} (${n}/${u.lessons.length})` }));
+    for (const l of u.lessons) {
+      const ok = lessonDone(p, l.id);
+      const open = unlocked(p, l.id);
+      const st = p.lessons[l.id];
+      const sub = ok ? `${lt("lab.c.quizN", { n: st?.quiz ?? 0 })} · ${lt("lab.c.testOk")}` : st?.quiz !== undefined ? lt("lab.c.quizN", { n: st.quiz }) : "";
+      list.append(h("button", { class: `lab-c-row${ok ? " done" : open ? " open" : " locked"}${next?.id === l.id ? " next" : ""}`, onclick: () => (open ? lessonDialog(l.id) : toast(lt("lab.c.locked", { n: lessonNumber(LESSONS[LESSONS.indexOf(l) - 1].id) }))) },
+        h("span", { class: "lab-c-ico", text: ok ? "✓" : open ? "▶" : "🔒" }),
+        h("span", { class: "lab-c-num", text: lessonNumber(l.id) }),
+        h("span", { class: "lab-c-name" }, h("b", { text: tr(l.title) }), sub ? h("span", { class: "lab-muted small", text: sub }) : null)));
+    }
+  });
+}
+
+function showCourse() {
+  ui.leftTab = "course";
+  document.body.classList.remove("fold-left");
+  if (PHONE.matches) phonePanel("left");
+  renderLeft();
+}
+
+/** The lesson window: Learn, Quiz, Lab test. */
+function lessonDialog(id: string, tab?: "learn" | "quiz" | "test") {
+  const l = LESSONS.find((x) => x.id === id);
+  if (!l) return;
+  const p = prog();
+  const st = p.lessons[id] ?? {};
+  const page = tab ?? (quizPassed(p, id) ? "test" : "learn");
+  if (PHONE.matches) phonePanel(null);
+  const tabBtn = (t_: typeof page, text: string, enabled = true) =>
+    h("button", { class: `lab-c-tab${page === t_ ? " on" : ""}`, disabled: !enabled, text, onclick: () => lessonDialog(id, t_) });
+  const body = h("div", { class: "lab-c-body" });
+  modal(
+    h("div", { class: "lab-c-head" },
+      h("div", { class: "lab-c-titles" }, h("span", { class: "lab-kicker", text: lt("lab.c.lesson", { n: lessonNumber(id) }) }), h("b", { class: "lab-modal-title", text: tr(l.title) })),
+      h("button", { class: "lab-chip", text: "✕", title: lt("lab.shop.close"), onclick: closeModal })),
+    h("div", { class: "lab-c-tabs" },
+      tabBtn("learn", `1 · ${lt("lab.c.learn")}`),
+      tabBtn("quiz", `2 · ${lt("lab.c.quiz")}${st.quiz !== undefined ? ` (${st.quiz}/5)` : ""}`),
+      tabBtn("test", `3 · ${lt("lab.c.test")}${st.test ? " ✓" : ""}`)),
+    body,
+  );
+  $("#modal").firstElementChild?.classList.add("wide", "lab-lesson");
+  if (page === "learn") {
+    for (const s of l.learn) body.append("p" in s ? h("p", { class: "lab-c-p", text: tr(s.p) }) : h("pre", { class: "lab-c-code", text: s.code }));
+    body.append(h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.c.toQuiz"), onclick: () => { courseState.quiz = null; lessonDialog(id, "quiz"); } })));
+  } else if (page === "quiz") renderQuiz(l, body);
+  else renderTestPage(l, body);
+}
+
+function renderQuiz(l: Lesson, body: HTMLElement) {
+  let q = courseState.quiz;
+  if (!q || q.id !== l.id) q = courseState.quiz = { id: l.id, qs: shuffled(l.quiz), picks: l.quiz.map(() => null), checked: false };
+  const cur = q;
+  cur.qs.forEach((qq, i) => {
+    const box = h("div", { class: "lab-c-q" }, h("b", { text: `${i + 1}. ${tr(qq.q)}` }));
+    const opts = h("div", { class: "lab-c-opts" });
+    qq.a.forEach((a, j) => {
+      const picked = cur.picks[i] === j;
+      const cls = cur.checked ? (j === qq.right ? " right" : picked ? " wrong" : "") : picked ? " on" : "";
+      opts.append(h("button", { class: `lab-c-opt${cls}`, disabled: cur.checked, text: tr(a), onclick: () => { cur.picks[i] = j; lessonDialog(l.id, "quiz"); } }));
+    });
+    box.append(opts);
+    if (cur.checked) box.append(h("p", { class: `lab-c-why${cur.picks[i] === qq.right ? " ok" : ""}`, text: `${cur.picks[i] === qq.right ? "✓" : "✗"} ${tr(qq.why)}` }));
+    body.append(box);
+  });
+  const total = cur.qs.length;
+  if (!cur.checked) {
+    const all = cur.picks.every((x) => x !== null);
+    body.append(h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", disabled: !all, text: lt("lab.c.checkAnswers"), onclick: () => {
+      cur.checked = true;
+      const score = cur.qs.filter((qq, i) => cur.picks[i] === qq.right).length;
+      const p = prog();
+      const st = (p.lessons[l.id] ??= {});
+      st.quiz = Math.max(st.quiz ?? 0, score);
+      writeProgress(me.id, p);
+      lessonDialog(l.id, "quiz");
+      setTimeout(() => document.querySelector(".lab-c-score")?.scrollIntoView({ block: "center" }), 30);
+      if (ui.leftTab === "course") renderLeft();
+    } })));
+    return;
+  }
+  const score = cur.qs.filter((qq, i) => cur.picks[i] === qq.right).length;
+  const pass = score >= PASS;
+  body.append(h("div", { class: `lab-c-score${pass ? " pass" : ""}` },
+    h("b", { text: lt("lab.c.score", { n: score, total }) }),
+    h("span", { text: pass ? lt("lab.c.quizPass") : lt("lab.c.quizFail", { need: PASS, total }) })));
+  body.append(h("div", { class: "lab-row end" }, ...(pass
+    ? [h("button", { class: "lab-chip pink", text: lt("lab.c.toTest"), onclick: () => lessonDialog(l.id, "test") })]
+    : [h("button", { class: "lab-chip", text: lt("lab.c.reread"), onclick: () => { courseState.quiz = null; lessonDialog(l.id, "learn"); } }),
+       h("button", { class: "lab-chip pink", text: lt("lab.c.retry"), onclick: () => { courseState.quiz = null; lessonDialog(l.id, "quiz"); } })])));
+}
+
+function renderTestPage(l: Lesson, body: HTMLElement) {
+  const p = prog();
+  if (!quizPassed(p, l.id)) {
+    body.append(h("p", { class: "lab-c-p", text: lt("lab.c.needQuiz", { need: PASS, total: 5 }) }),
+      h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.c.quiz"), onclick: () => lessonDialog(l.id, "quiz") })));
+    return;
+  }
+  body.append(h("p", { class: "lab-c-task", text: tr(l.test.task) }));
+  if (l.test.tips.length) body.append(h("ul", { class: "lab-c-tips" }, ...l.test.tips.map((x) => h("li", { text: tr(x) }))));
+  const passed = !!p.lessons[l.id]?.test;
+  const onBench = courseTestLesson()?.id === l.id;
+  const next = LESSONS[LESSONS.indexOf(l) + 1];
+  body.append(h("div", { class: "lab-row end" },
+    passed ? h("span", { class: "lab-c-passed", text: `✓ ${lt("lab.c.passed")}` }) : null,
+    h("button", { class: `lab-chip${passed ? "" : " pink"}`, text: onBench ? lt("lab.c.backToTest") : lt("lab.c.startTest"), onclick: () => void startTest(l) }),
+    passed && next ? h("button", { class: "lab-chip pink", text: lt("lab.c.next"), onclick: () => lessonDialog(next.id, "learn") }) : null));
+}
+
+const testName = (l: Lesson) => cleanName(`${lt("lab.c.lesson", { n: lessonNumber(l.id).replace(".", "-") })} ${tr(l.title)}`);
+
+/** Puts the lesson's test on the bench (the student's earlier try, if there is one). */
+async function startTest(l: Lesson) {
+  closeModal();
+  const name = testName(l);
+  const p = prog();
+  p.open = { id: l.id, name };
+  writeProgress(me.id, p);
+  courseState.result = null;
+  if (project.kind === "free" && project.name === name) return renderMission();
+  if (ui.saved.some((s) => s.name === name)) {
+    await openSaved(name);
+    renderMission();
+    return;
+  }
+  freshTest(l, name);
+}
+
+function freshTest(l: Lesson, name: string) {
+  void keepWork();
+  if (running) setRunning(false);
+  history.push(clone(circuit));
+  const c = l.test.start?.() ?? emptyCircuit();
+  // A "pick the right line" test starts with the line missing (nothing runs yet).
+  if (l.test.code) {
+    c.program = "custom";
+    c.code = { ino: codeExercise(l.test.code).template, hex: "" };
+  }
+  project = { kind: "free", name };
+  dirty = false;
+  selected = null;
+  courseState.result = null;
+  setCircuit(c, false);
+  lastAutosave = "";
+  renderLeft();
+  renderTop();
+  renderMission();
+  renderCode();
+  setTimeout(() => bench.setView("home"), 60);
+}
+
+function testApi(): LabTestApi {
+  return {
+    circuit,
+    plugged: (id) => {
+      const p = partOf(id);
+      return !!p && !!insertion(circuit, p);
+    },
+    leds: () => {
+      resolve();
+      return [...(solved?.leds.values() ?? [])].map((x) => ({ id: x.id, level: x.level, problem: x.problem }));
+    },
+    problems: () => {
+      resolve();
+      return (solved?.problems ?? []).map((x) => x.kind);
+    },
+    press: (id, down) => {
+      if (down) pressed.add(id);
+      else pressed.delete(id);
+      resolve();
+    },
+    run: (sec, every, each) => {
+      setRunning(true);
+      const end = chip.time + sec;
+      while (chip.time < end - 1e-9) {
+        chip.runUntil(Math.min(end, chip.time + every));
+        resolve();
+        each();
+      }
+    },
+    serial: () => ui.serial.join("\n"),
+  };
+}
+
+/** "Check my work": the lab runs the test on what is on the bench. */
+function checkTest() {
+  const l = courseTestLesson();
+  if (!l) return;
+  if (l.test.code && codeExercise(l.test.code).which(circuit.code?.ino) < 0) {
+    courseState.result = { id: l.id, ok: false, hint: lt("lab.c.pickFirst") };
+    return renderMission();
+  }
+  let r: CourseResult;
+  try {
+    r = l.test.check(testApi());
+  } catch {
+    r = { ok: false, hint: { en: "Something went wrong — try again.", fr: "Un problème est survenu — réessaie.", sw: "Kuna hitilafu — jaribu tena." } };
+  }
+  // The code keeps running from the start, so the student sees it work (or not).
+  if (l.test.code || running) setRunning(true);
+  for (const b of circuit.parts) if (b.type === "button") pressed.delete(b.id);
+  resolve();
+  courseState.result = { id: l.id, ok: r.ok, hint: r.ok ? "" : tr(r.hint) };
+  if (r.ok) {
+    const p = prog();
+    const st = (p.lessons[l.id] ??= {});
+    st.test = true;
+    st.at = Date.now();
+    writeProgress(me.id, p);
+    toast(lt("lab.c.passed"));
+    if (ui.leftTab === "course") renderLeft();
+  }
+  renderMission();
+}
+
+/** The lab test bar on the bench (in place of the mission). */
+function renderTestBar(m: HTMLElement, l: Lesson) {
+  m.style.display = "";
+  m.classList.remove("folded");
+  m.classList.add("lab-c-testbar");
+  const res = courseState.result?.id === l.id ? courseState.result : null;
+  m.append(h("div", { class: "lab-mission-head" },
+    h("span", { class: "lab-kicker", text: lt("lab.c.kicker", { n: lessonNumber(l.id) }) }),
+    h("button", { class: "lab-chip small", text: lt("lab.c.backLesson"), onclick: () => lessonDialog(l.id, "test") })),
+    h("b", { class: "lab-mission-text", text: tr(l.test.task) }));
+  if (l.test.code) {
+    const ex = codeExercise(l.test.code);
+    const now = ex.which(circuit.code?.ino);
+    const sel = h("select", { class: "lab-select lab-c-pick" }, h("option", { value: "-1", text: lt("lab.c.pick") }), ...ex.options.map((o, i) => h("option", { value: String(i), text: o }))) as HTMLSelectElement;
+    sel.value = String(now);
+    sel.addEventListener("change", () => {
+      const n = Number(sel.value);
+      if (n < 0) return;
+      change((c) => {
+        c.program = "custom";
+        c.code = ex.pick(n);
+      });
+      courseState.result = null;
+      ensureProgram();
+      if (running) setRunning(true);
+      renderCode();
+      renderMission();
+    });
+    const pre = h("pre", { class: "lab-c-code small" });
+    const [before, ...rest] = ex.template.split("___");
+    pre.append(before);
+    rest.forEach((after, i) => {
+      if (i === 0) pre.append(sel);
+      else pre.append(h("span", { class: "lab-c-same", text: now >= 0 ? ex.options[now] : "___" }));
+      pre.append(after);
+    });
+    m.append(pre);
+  }
+  if (res) m.append(h("p", { class: `lab-c-result${res.ok ? " ok" : ""}`, text: res.ok ? `🎉 ${lt("lab.c.passed")}` : res.hint }));
+  const next = LESSONS[LESSONS.indexOf(l) + 1];
+  const done = !!prog().lessons[l.id]?.test;
+  m.append(h("div", { class: "lab-row" },
+    h("button", { class: "lab-chip pink", text: lt("lab.c.check"), onclick: checkTest }),
+    h("button", { class: "lab-chip", text: lt("lab.c.restart"), onclick: () => freshTest(l, testName(l)) }),
+    done ? h("button", { class: "lab-chip pink", text: next ? lt("lab.c.next") : lt("lab.tab.course"), onclick: () => (next ? lessonDialog(next.id, "learn") : showCourse()) }) : null));
 }
 
 // ─── My projects: pictures, rename, copy, download, upload ──────────────────────
@@ -5239,6 +5542,13 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     openReadyAt: (i: number) => openReady(READY[i]),
     autosave: () => autosave(),
     projectsPage: () => showProjectsPage(),
+    kit,
+    courseStart: (id: string) => { const l = LESSONS.find((x) => x.id === id)!; const p = prog(); p.open = { id, name: testName(l) }; writeProgress(me.id, p); freshTest(l, testName(l)); },
+    courseCheck: () => { checkTest(); return courseState.result; },
+    coursePick: (n: number) => { const sel = document.querySelector<HTMLSelectElement>(".lab-c-pick"); if (sel) { sel.value = String(n); sel.dispatchEvent(new Event("change")); } },
+    lesson: (id: string, tab?: "learn" | "quiz" | "test") => lessonDialog(id, tab),
+    progress: () => prog(),
+    showCourse: () => showCourse(),
     solved: () => solved,
     pinScreen: (part: string, pin: string) => { const p = pinWorld(circuit, { part, pin }); return p ? bench.screen(p) : null; },
     partScreen: (id: string) => { const p = partOf(id); return p ? bench.screen(new THREE.Vector3(p.x, (pluggable(p.type) && insertion(circuit, p) ? 9 : 0) + 6, p.z)) : null; },

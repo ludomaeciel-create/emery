@@ -615,3 +615,49 @@ body.focus .lab-rail { display: none !important; }
   .lab-mp-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
   .lab-mp-acts .lab-chip { padding: 6px 9px; }
 }
+
+/* The course */
+.lab-c-top { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 10px; }
+.lab-c-bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.lab-c-bar i { display: block; height: 100%; background: var(--pink); }
+.lab-c-row { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; margin-bottom: 6px; }
+.lab-c-row.locked { opacity: 0.55; }
+.lab-c-row.next { border-color: var(--pink); }
+.lab-c-row.done .lab-c-ico { background: #2f9e62; color: #fff; }
+.lab-c-ico { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--line); font-size: 12px; flex: 0 0 auto; }
+.lab-c-row.open .lab-c-ico { background: var(--pink); color: #0b0f14; }
+.lab-c-num { font-weight: 700; color: var(--muted); font-size: 12px; min-width: 24px; }
+.lab-c-name { display: flex; flex-direction: column; min-width: 0; }
+.lab-lesson { gap: 14px; }
+.lab-c-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.lab-c-titles { display: flex; flex-direction: column; gap: 2px; }
+.lab-c-tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.lab-c-tab { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.lab-c-tab.on { background: var(--pink); color: #0b0f14; border-color: var(--pink); font-weight: 700; }
+.lab-c-body { display: flex; flex-direction: column; gap: 12px; max-width: 720px; }
+.lab-c-p { font-size: 15px; line-height: 1.55; margin: 0; }
+.lab-c-code { background: #0d131b; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 13px/1.5 ui-monospace, Consolas, monospace; overflow-x: auto; margin: 0; white-space: pre; }
+.lab-c-code.small { font-size: 11.5px; padding: 8px; }
+.lab-c-pick { font: inherit; font-size: inherit; padding: 2px 4px; max-width: 100%; }
+.lab-c-same { color: var(--pink); }
+.lab-c-q { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.lab-c-opts { display: flex; flex-direction: column; gap: 6px; }
+.lab-c-opt { text-align: left; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.lab-c-opt.on { border-color: var(--pink); background: rgba(255, 111, 134, 0.12); }
+.lab-c-opt.right { border-color: #2f9e62; background: rgba(47, 158, 98, 0.18); }
+.lab-c-opt.wrong { border-color: #ffb347; background: rgba(255, 179, 71, 0.15); }
+.lab-c-opt:disabled { cursor: default; color: inherit; }
+.lab-c-why { margin: 0; font-size: 13px; color: #ffcf8a; }
+.lab-c-why.ok { color: #7ee2a8; }
+.lab-c-score { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 12px; background: rgba(255, 179, 71, 0.12); }
+.lab-c-score.pass { background: rgba(47, 158, 98, 0.18); }
+.lab-c-task { font-size: 16px; font-weight: 700; margin: 0; }
+.lab-c-tips { margin: 0; padding-left: 20px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.lab-c-passed { color: #7ee2a8; font-weight: 700; margin-right: auto; }
+.lab-mission.lab-c-testbar { width: 340px; max-height: calc(100% - 28px); overflow: auto; }
+.lab-c-result { margin: 0; font-size: 13px; color: #ffcf8a; }
+.lab-c-result.ok { color: #7ee2a8; font-weight: 700; }
+.lab-chip.small { padding: 3px 9px; font-size: 12px; }
+@media (max-width: 760px) {
+  .lab-mission.lab-c-testbar { width: auto; right: 8px; left: 8px; top: 8px; max-height: 46%; }
+}

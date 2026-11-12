@@ -1,0 +1,18 @@
+{
+  "c_write": {
+    "template": "void setup() {\n  pinMode(13, OUTPUT);\n}\n\nvoid loop() {\n  ___\n}\n",
+    "options": ["digitalWrite(13, HIGH);", "digitalWrite(13, LOW);", "pinMode(13, INPUT);"]
+  },
+  "c_delay": {
+    "template": "void setup() {\n  pinMode(13, OUTPUT);\n}\n\nvoid loop() {\n  digitalWrite(13, HIGH);\n  delay(___);\n  digitalWrite(13, LOW);\n  delay(___);\n}\n",
+    "options": ["50", "500", "5000"]
+  },
+  "c_mode": {
+    "template": "void setup() {\n  pinMode(13, OUTPUT);\n  ___\n}\n\nvoid loop() {\n  digitalWrite(13, HIGH);\n  digitalWrite(12, LOW);\n  delay(500);\n  digitalWrite(13, LOW);\n  digitalWrite(12, HIGH);\n  delay(500);\n}\n",
+    "options": ["pinMode(12, INPUT);", "pinMode(12, OUTPUT);", "digitalWrite(12, HIGH);"]
+  },
+  "c_serial": {
+    "template": "void setup() {\n  Serial.begin(9600);\n  ___\n}\n\nvoid loop() {\n}\n",
+    "options": ["Serial.println(42);", "delay(1000);", "Serial.println(\"Hello Emery\");"]
+  }
+}

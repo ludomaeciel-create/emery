@@ -843,3 +843,6 @@ export function circuitAt(p: ReadyProject, step: number, fixed: boolean): Circui
   }
   return JSON.parse(JSON.stringify(c)) as Circuit;
 }
+
+/** Helpers for building benches elsewhere (the course's lab tests). */
+export const kit = { hole, led, button, wire, res };
