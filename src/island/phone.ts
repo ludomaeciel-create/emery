@@ -183,7 +183,7 @@ export function registerPhone() {
       answer = await handle(text, replyTo, file, forwarded ?? false);
     } catch (err) {
       const msg = String(err).replace(/^Error:\s*/, "");
-      answer = `⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg}`;
+      answer = `⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg.startsWith("Gemini is too busy right now.") ? t("busy") : msg}`;
     }
     if (answer.trim()) await Bridge.telegramReply(answer).catch(() => {});
   });

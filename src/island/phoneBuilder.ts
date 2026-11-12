@@ -144,7 +144,7 @@ async function makePlan() {
     await sendPlan(reply.plan, reply.say);
   } catch (err) {
     const msg = String(err).replace(/^Error:\s*/, "");
-    await send(`⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg}`);
+    await send(`⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg.startsWith("Gemini is too busy right now.") ? t("busy") : msg}`);
   } finally {
     s.busy = false;
   }

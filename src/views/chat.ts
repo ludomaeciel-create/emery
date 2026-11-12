@@ -198,6 +198,7 @@ const BACKUP_MARKER = "[[emery:backup]]";
 function readableError(err: unknown): string {
   const text = String(err).replace(/^Error:\s*/, "");
   if (text.startsWith("Free Gemini limit reached.")) return t("limit");
+  if (text.startsWith("Gemini is too busy right now.")) return t("busy");
   return text;
 }
 

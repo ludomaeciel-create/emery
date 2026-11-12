@@ -18,6 +18,16 @@ const MAX_INLINE_TEXT: u64 = 200_000;
 /// by its start and shows it in the user's language.
 pub const LIMIT_MESSAGE: &str = "Free Gemini limit reached.";
 
+/// Shown when Google's servers are too busy ("high demand", HTTP 500/502/503/504).
+/// The front end recognises it by its start, like LIMIT_MESSAGE.
+pub const BUSY_MESSAGE: &str = "Gemini is too busy right now.";
+
+/// Gemini can't answer now (out of free requests, or too busy): worth trying
+/// the lighter model, then the backup AI.
+pub fn unavailable(e: &str) -> bool {
+    e.starts_with(LIMIT_MESSAGE) || e.starts_with(BUSY_MESSAGE)
+}
+
 /// Fallback when the chosen model's free requests are used up.
 pub(crate) const LITE_MODEL: &str = "gemini-flash-lite-latest";
 
@@ -121,18 +131,18 @@ pub async fn send(
         }
         attempt = call(&key, model, &plain).await;
     }
-    if matches!(&attempt, Err(e) if e.starts_with(LIMIT_MESSAGE)) && model != LITE_MODEL {
+    if matches!(&attempt, Err(e) if unavailable(e)) && model != LITE_MODEL {
         crate::log::line(format!(
-            "gemini: {model} out of free quota, trying {LITE_MODEL}"
+            "gemini: {model} can't answer now, trying {LITE_MODEL}"
         ));
         attempt = call(&key, LITE_MODEL, &plain).await;
     }
     // Still out of free requests: the backup AI answers instead of stopping.
-    if matches!(&attempt, Err(e) if e.starts_with(LIMIT_MESSAGE)) && crate::groq::available() {
+    if matches!(&attempt, Err(e) if unavailable(e)) && crate::groq::available() {
         let messages = crate::groq::messages_from_gemini(Some(SYSTEM_PROMPT), &contents);
         match crate::groq::ask(&messages, false).await {
             Ok(text) => {
-                crate::log::line("gemini: limit reached, answered by Groq");
+                crate::log::line("gemini: can't answer now, answered by Groq");
                 chat.contents
                     .lock()
                     .unwrap()
@@ -195,7 +205,13 @@ pub async fn send(
 static SEARCH_PAUSED_UNTIL: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
 pub(crate) async fn call(key: &str, model: &str, body: &Value) -> Result<Value, String> {
-    call_within(key, model, body, 90).await
+    let first = call_within(key, model, body, 90).await;
+    // "High demand" usually passes in a moment: one more try before giving up.
+    if matches!(&first, Err(e) if e.starts_with(BUSY_MESSAGE)) {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        return call_within(key, model, body, 90).await;
+    }
+    first
 }
 
 /// Same as `call`, giving up after `secs` seconds.
@@ -228,6 +244,14 @@ pub(crate) async fn call_within(
             detail.replace('\n', " ")
         ));
         return Err(LIMIT_MESSAGE.into());
+    }
+    if matches!(status.as_u16(), 500 | 502 | 503 | 504) || text.contains("\"UNAVAILABLE\"") || text.contains("overloaded") {
+        let detail: String = text.chars().take(300).collect();
+        crate::log::line(format!(
+            "gemini busy ({status}) on {model}: {}",
+            detail.replace('\n', " ")
+        ));
+        return Err(BUSY_MESSAGE.into());
     }
     if !status.is_success() {
         let detail = serde_json::from_str::<Value>(&text)
@@ -269,4 +293,16 @@ fn file_part(path: &str) -> Option<Value> {
     }
     let text = std::fs::read_to_string(path).ok()?;
     Some(json!({ "text": format!("File contents:\n{text}") }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busy_and_limit_both_fall_back() {
+        assert!(unavailable(LIMIT_MESSAGE));
+        assert!(unavailable(BUSY_MESSAGE));
+        assert!(!unavailable("Gemini API 400 Bad Request: bad key"));
+    }
 }

@@ -212,7 +212,7 @@ const PHOTO = /\.(jpe?g|png|webp|heic)$/i;
 
 function errText(err: unknown): string {
   const s = String(err).replace(/^Error:\s*/, "");
-  return s.startsWith("Free Gemini limit reached.") ? t("limit") : s;
+  return s.startsWith("Free Gemini limit reached.") ? t("limit") : s.startsWith("Gemini is too busy right now.") ? t("busy") : s;
 }
 
 // ── Left: goal, photos, conversation ──────────────────────────────────────────

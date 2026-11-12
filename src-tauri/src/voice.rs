@@ -106,12 +106,12 @@ pub(crate) async fn generate(model: &str, body: &Value) -> Result<String, String
         model.trim()
     };
     let mut attempt = gemini::call(&key, model, body).await;
-    if matches!(&attempt, Err(e) if e.starts_with(gemini::LIMIT_MESSAGE)) && model != gemini::LITE_MODEL {
+    if matches!(&attempt, Err(e) if gemini::unavailable(e)) && model != gemini::LITE_MODEL {
         attempt = gemini::call(&key, gemini::LITE_MODEL, body).await;
     }
     // Both Gemini models out of free requests: text jobs (plans, quizzes,
     // summaries) go to the backup AI. Audio stays with Gemini.
-    if matches!(&attempt, Err(e) if e.starts_with(gemini::LIMIT_MESSAGE)) && crate::groq::available() {
+    if matches!(&attempt, Err(e) if gemini::unavailable(e)) && crate::groq::available() {
         if let Some((messages, json_mode)) = crate::groq::messages_from_body(body) {
             match crate::groq::ask(&messages, json_mode).await {
                 Ok(text) => return Ok(text),
