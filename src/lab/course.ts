@@ -306,8 +306,9 @@ const UNIT1: Unit = {
           why: t("The Wire tool joins the two points you tap.", "L'outil Fil relie les deux points que tu touches.", "Zana ya Waya inaunganisha sehemu mbili unazogusa.") },
       ],
       test: {
-        task: t("Join the Arduino's 5V to the breadboard's + rail, and GND to the − rail.", "Relie le 5V de l'Arduino au rail + de la platine, et le GND au rail −.", "Unganisha 5V ya Arduino na reli ya + ya breadboard, na GND na reli ya −."),
+        task: t("Join the Arduino's 5V to the breadboard's + rail, and GND to the − rail. No new part is needed: only the Wire tool.", "Relie le 5V de l'Arduino au rail + de la platine, et le GND au rail −. Aucune nouvelle pièce : seulement l'outil Fil.", "Unganisha 5V ya Arduino na reli ya + ya breadboard, na GND na reli ya −. Hakuna kifaa kipya kinachohitajika: zana ya Waya tu."),
         tips: [
+          t("5V and GND are not on the shelf: they are pins on the Arduino, with their names printed next to them. The rails are the long red (+) and blue (−) lines along the breadboard's edge.", "5V et GND ne sont pas sur l'étagère : ce sont des broches de l'Arduino, avec leur nom écrit à côté. Les rails sont les longues lignes rouge (+) et bleue (−) le long du bord de la platine.", "5V na GND haziko kwenye rafu: ni pini za Arduino, majina yao yameandikwa kando yake. Reli ni mistari mirefu nyekundu (+) na bluu (−) kando ya ukingo wa breadboard."),
           t("Choose the Wire tool, tap the 5V pin on the Arduino, then a hole of the red + line.", "Choisis l'outil Fil, touche la broche 5V de l'Arduino, puis un trou de la ligne rouge +.", "Chagua zana ya Waya, gusa pini ya 5V kwenye Arduino, kisha tundu la mstari mwekundu wa +."),
           t("Then the same from GND to a hole of the blue − line.", "Puis pareil du GND vers un trou de la ligne bleue −.", "Kisha vivyo hivyo kutoka GND hadi tundu la mstari wa bluu wa −."),
         ],

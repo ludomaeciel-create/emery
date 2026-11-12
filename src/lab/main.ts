@@ -4579,6 +4579,10 @@ const tr = (x: CT) => x[(labLang() as Lang)] ?? x.en;
 const prog = () => readProgress(me.id);
 const courseState = {
   result: null as { id: string; ok: boolean; hint: string } | null,
+  /** The test bar's tips are unfolded. */
+  tips: false,
+  /** The test bar is folded small. */
+  folded: false,
   quiz: null as { id: string; qs: Question[]; picks: (number | null)[]; checked: boolean } | null,
 };
 
@@ -4830,6 +4834,7 @@ function checkTest() {
   for (const b of circuit.parts) if (b.type === "button") pressed.delete(b.id);
   resolve();
   courseState.result = { id: l.id, ok: r.ok, hint: r.ok ? "" : tr(r.hint) };
+  if (!r.ok) courseState.tips = true;
   if (r.ok) {
     const p = prog();
     const st = (p.lessons[l.id] ??= {});
@@ -4850,8 +4855,17 @@ function renderTestBar(m: HTMLElement, l: Lesson) {
   const res = courseState.result?.id === l.id ? courseState.result : null;
   m.append(h("div", { class: "lab-mission-head" },
     h("span", { class: "lab-kicker", text: lt("lab.c.kicker", { n: lessonNumber(l.id) }) }),
-    h("button", { class: "lab-chip small", text: lt("lab.c.backLesson"), onclick: () => lessonDialog(l.id, "test") })),
-    h("b", { class: "lab-mission-text", text: tr(l.test.task) }));
+    h("span", { class: "lab-grow" }),
+    h("button", { class: "lab-chip small", text: lt("lab.c.backLesson"), onclick: () => lessonDialog(l.id, "test") }),
+    h("button", { class: "lab-chip small", text: courseState.folded ? "＋" : "－", title: courseState.folded ? lt("lab.c.unfold") : lt("lab.c.fold"), onclick: () => { courseState.folded = !courseState.folded; renderMission(); } })));
+  // Folded: just the Check button, so the bench (and the Arduino's pins) can be seen.
+  if (courseState.folded) {
+    m.append(h("div", { class: "lab-row" }, h("button", { class: "lab-chip pink", text: lt("lab.c.check"), onclick: checkTest })));
+    const res0 = courseState.result?.id === l.id ? courseState.result : null;
+    if (res0) m.append(h("p", { class: `lab-c-result${res0.ok ? " ok" : ""}`, text: res0.ok ? `🎉 ${lt("lab.c.passed")}` : res0.hint }));
+    return;
+  }
+  m.append(h("b", { class: "lab-mission-text", text: tr(l.test.task) }));
   if (l.test.code) {
     const ex = codeExercise(l.test.code);
     const now = ex.which(circuit.code?.ino);
@@ -4879,6 +4893,11 @@ function renderTestBar(m: HTMLElement, l: Lesson) {
       pre.append(after);
     });
     m.append(pre);
+  }
+  // The tips, on the bench where they are needed (folded until asked for).
+  if (l.test.tips.length) {
+    m.append(h("button", { class: "lab-c-howbtn", text: `💡 ${courseState.tips ? lt("lab.c.hideHow") : lt("lab.c.how")}`, onclick: () => { courseState.tips = !courseState.tips; renderMission(); } }));
+    if (courseState.tips) m.append(h("ul", { class: "lab-c-tips" }, ...l.test.tips.map((x) => h("li", { text: tr(x) }))));
   }
   if (res) m.append(h("p", { class: `lab-c-result${res.ok ? " ok" : ""}`, text: res.ok ? `🎉 ${lt("lab.c.passed")}` : res.hint }));
   const next = LESSONS[LESSONS.indexOf(l) + 1];
