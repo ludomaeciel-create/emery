@@ -1527,7 +1527,7 @@ function onPointerMove(e: PointerEvent) {
     return;
   }
   if (endDrag && down) {
-    if (!endDrag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
+    if (!endDrag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < (e.pointerType === "mouse" ? 9 : 18)) return;
     endDrag.moved = true;
     const l = endDrag.base.links.find((x) => x.id === endDrag!.link);
     const hit = overBench ? nearestPin(e) : null;
@@ -1546,7 +1546,7 @@ function onPointerMove(e: PointerEvent) {
   // Over a wire end: show it can be grabbed.
   if (mode.kind === "pick" && !drag && overBench && e.target === bench.canvas) bench.canvas.style.cursor = linkEndAt(e) ? "grab" : "";
   if (!drag || !down) return;
-  if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) return;
+  if (!drag.moved && Math.hypot(e.clientX - down.x, e.clientY - down.y) < (e.pointerType === "mouse" ? 9 : 18)) return;
   const g = aim(e, partOf(drag.id)?.type ?? "uno");
   if (!g) return;
   if (!drag.moved) {
@@ -1587,7 +1587,9 @@ function onPointerUp(e: PointerEvent) {
     return;
   }
   const onCanvas = e.target === bench.canvas;
-  const click = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5;
+  // A tap is a click even if the finger or touchpad moves a little (5 px was too strict).
+  const slop = e.pointerType === "mouse" ? 9 : 18;
+  const click = down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < slop;
   if (endDrag) {
     const was = endDrag;
     endDrag = null;
