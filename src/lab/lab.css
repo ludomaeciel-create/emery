@@ -682,3 +682,4 @@ body.focus .lab-rail { display: none !important; }
 @media (max-width: 760px) {
   .lab-c-peek { width: calc(100% - 24px); bottom: 70px; }
 }
+.lab-c-opt.key { border-color: #f2c230; box-shadow: inset 4px 0 0 #f2c230; }

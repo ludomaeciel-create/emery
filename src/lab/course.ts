@@ -1418,3 +1418,26 @@ export function shuffled(qs: Question[]): Question[] {
     return { ...q, a: order.map((i) => q.a[i]), right: order.indexOf(q.right) };
   });
 }
+
+// ─── Teacher PIN (one per device) ───────────────────────────────────────────
+// Teacher mode opens every lesson and shows the answers, so it is locked with
+// the teacher's PIN. Like profile PINs, it keeps students out; it is not a
+// lock against someone who knows computers.
+
+const TEACHER_PIN = "emery.lab.teacherPin";
+
+export function teacherPin(): string | null {
+  try {
+    return localStorage.getItem(TEACHER_PIN);
+  } catch {
+    return null;
+  }
+}
+
+export function setTeacherPin(hash: string) {
+  try {
+    localStorage.setItem(TEACHER_PIN, hash);
+  } catch {
+    /* fine */
+  }
+}

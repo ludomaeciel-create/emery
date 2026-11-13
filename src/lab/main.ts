@@ -9,7 +9,7 @@
 //   • Save and open your own circuits (on this PC), shopping list with prices.
 //   • English, French, Swahili. Emery's "Why?" needs internet; nothing else does.
 
-import { LESSONS, PASS, UNITS, codeExercise, lessonDone, lessonNumber, nextLesson, quizPassed, readProgress, shuffled, unlocked, writeProgress, type Lang, type LabTestApi, type Lesson, type Question, type T as CT, type TestResult as CourseResult } from "./course";
+import { LESSONS, PASS, UNITS, codeExercise, setTeacherPin, teacherPin, lessonDone, lessonNumber, nextLesson, quizPassed, readProgress, shuffled, unlocked, writeProgress, type Lang, type LabTestApi, type Lesson, type Question, type T as CT, type TestResult as CourseResult } from "./course";
 import { ME, type Snapshot, addProfile, checkCircuit, cleanName, currentProfile, freshName, moveThumb, pinHash, profiles, projectFile, readAutosave, removeProfile, setCurrentProfile, setThumb, shownName, storedName, thumbs, updateProfile, writeAutosave } from "./memory";
 import { Ssd1306 } from "./oled";
 import "./lab.css";
@@ -4665,13 +4665,56 @@ function renderCourse(list: HTMLElement) {
   const box = h("input", { type: "checkbox" }) as HTMLInputElement;
   box.checked = !!p.teacher;
   box.addEventListener("change", () => {
-    const q = prog();
-    if (box.checked) q.teacher = true;
-    else delete q.teacher;
-    writeProgress(me.id, q);
-    renderLeft();
+    if (!box.checked) return setTeacher(false);
+    box.checked = false;
+    // Turning it on needs the teacher's PIN (made the first time).
+    teacherPinDialog(teacherPin() ? "ask" : "create", () => setTeacher(true));
   });
-  list.append(h("label", { class: "lab-c-teacher" }, box, h("span", {}, h("b", { text: lt("lab.c.teacher") }), h("span", { class: "lab-muted small", text: lt("lab.c.teacherNote") }))));
+  list.append(h("label", { class: "lab-c-teacher" }, box, h("span", {}, h("b", { text: `🔒 ${lt("lab.c.teacher")}` }), h("span", { class: "lab-muted small", text: lt("lab.c.teacherNote") }))));
+  if (p.teacher && teacherPin()) list.append(h("button", { class: "lab-c-howbtn", text: lt("lab.c.changePin"), onclick: () => teacherPinDialog("ask", () => teacherPinDialog("create", () => toast(lt("lab.c.pinChanged")))) }));
+}
+
+function setTeacher(on: boolean) {
+  const q = prog();
+  if (on) q.teacher = true;
+  else delete q.teacher;
+  writeProgress(me.id, q);
+  renderLeft();
+}
+
+/** Asks for the teacher PIN, or makes a new one (typed twice). */
+function teacherPinDialog(kind: "ask" | "create", ok: () => void) {
+  const pin = h("input", { class: "lab-input lab-pin", type: "password", inputmode: "numeric", maxlength: 4, autocomplete: "off", placeholder: "••••" }) as HTMLInputElement;
+  const again = h("input", { class: "lab-input lab-pin", type: "password", inputmode: "numeric", maxlength: 4, autocomplete: "off", placeholder: "••••" }) as HTMLInputElement;
+  const msg = h("p", { class: "lab-muted small", text: lt(kind === "ask" ? "lab.c.pinAsk" : "lab.c.pinCreateNote") });
+  for (const i of [pin, again]) i.addEventListener("input", () => { i.value = i.value.replace(/\D/g, "").slice(0, 4); });
+  const bad = (k: LabKey) => {
+    msg.textContent = lt(k);
+    msg.classList.add("bad");
+    pin.value = again.value = "";
+    pin.focus();
+  };
+  const go = () => {
+    if (pin.value.length !== 4) return bad("lab.mem.pinFour");
+    if (kind === "ask") {
+      if (pinHash(pin.value) !== teacherPin()) return bad("lab.mem.pinWrong");
+    } else {
+      if (again.value !== pin.value) return bad("lab.c.pinDiffer");
+      setTeacherPin(pinHash(pin.value));
+    }
+    closeModal();
+    ok();
+  };
+  for (const i of [pin, again]) i.addEventListener("keydown", (e) => e.key === "Enter" && go());
+  if (kind === "ask") pin.addEventListener("input", () => pin.value.length === 4 && go());
+  modal(
+    h("b", { class: "lab-modal-title", text: `🔒 ${lt(kind === "ask" ? "lab.c.pinTitle" : "lab.c.pinCreate")}` }),
+    msg,
+    h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.c.pin") }), pin),
+    kind === "create" ? h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.c.pinAgain") }), again) : null,
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: closeModal }), h("button", { class: "lab-chip pink", text: lt("lab.ok"), onclick: go })),
+  );
+  setTimeout(() => pin.focus(), 30);
 }
 
 function showCourse() {
@@ -4714,12 +4757,16 @@ function renderQuiz(l: Lesson, body: HTMLElement) {
   let q = courseState.quiz;
   if (!q || q.id !== l.id) q = courseState.quiz = { id: l.id, qs: shuffled(l.quiz), picks: l.quiz.map(() => null), checked: false };
   const cur = q;
+  const teacher = !!prog().teacher;
+  if (teacher) body.append(h("p", { class: "lab-c-teacher on", text: `👩‍🏫 ${lt("lab.c.keyNote")}` }));
   cur.qs.forEach((qq, i) => {
     const box = h("div", { class: "lab-c-q" }, h("b", { text: `${i + 1}. ${tr(qq.q)}` }));
     const opts = h("div", { class: "lab-c-opts" });
     qq.a.forEach((a, j) => {
       const picked = cur.picks[i] === j;
-      const cls = cur.checked ? (j === qq.right ? " right" : picked ? " wrong" : "") : picked ? " on" : "";
+      // Teacher mode: the answer key (the right answer is marked before checking).
+      const key = teacher && !cur.checked && j === qq.right ? " key" : "";
+      const cls = (cur.checked ? (j === qq.right ? " right" : picked ? " wrong" : "") : picked ? " on" : "") + key;
       // Picking only marks the answer (no redraw), so the page stays where it is.
       opts.append(h("button", { class: `lab-c-opt${cls}`, disabled: cur.checked, text: tr(a), onclick: (e: Event) => {
         cur.picks[i] = j;
@@ -4767,6 +4814,10 @@ function renderTestPage(l: Lesson, body: HTMLElement) {
     return;
   }
   body.append(h("p", { class: "lab-c-task", text: tr(l.test.task) }));
+  if (p.teacher && (l.test.solution || l.test.answer !== undefined)) {
+    const ex = l.test.code ? codeExercise(l.test.code) : null;
+    body.append(h("p", { class: "lab-c-teacher on", text: `👩‍🏫 ${ex && l.test.answer !== undefined ? lt("lab.c.keyLine", { line: ex.options[l.test.answer] }) : lt("lab.c.keyPicture")}` }));
+  }
   if (l.test.tips.length) body.append(h("ul", { class: "lab-c-tips" }, ...l.test.tips.map((x) => h("li", { text: tr(x) }))));
   const passed = !!p.lessons[l.id]?.test;
   const onBench = courseTestLesson()?.id === l.id;
@@ -4904,7 +4955,8 @@ const PEEK_SECONDS = 30;
 function showMeButton(l: Lesson): HTMLElement | null {
   const done = !!prog().lessons[l.id]?.test;
   const can = l.test.solution || l.test.answer !== undefined;
-  if (!can || done || (courseState.fails[l.id] ?? 0) < HINT_AFTER) return null;
+  const teacher = !!prog().teacher;
+  if (!can || (!teacher && (done || (courseState.fails[l.id] ?? 0) < HINT_AFTER))) return null;
   if (courseState.peek?.id === l.id) return h("p", { class: "lab-c-peeknote", text: lt(l.test.solution ? "lab.c.peekOn" : "lab.c.peekCode", { s: PEEK_SECONDS }) });
   return h("button", { class: "lab-chip lab-c-showme", text: `🖼 ${lt("lab.c.showMe", { s: PEEK_SECONDS })}`, onclick: () => showHint(l) });
 }
