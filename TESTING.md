@@ -439,6 +439,10 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 - [ ] Two people on one device: each one's course progress is their own.
 - [ ] Quiz on a phone: scroll down to question 4 and pick an answer. The page stays where it is (it does not jump to the top).
 - [ ] Course tab → bottom → **Teacher mode**: every lesson opens, and a lab test can be tried without the quiz. Untick it: back to normal.
+- [ ] A lab test starts close up, from above, with the compass folded: the Arduino's pins and the breadboard holes are big enough to click.
+- [ ] With the Wire tool, move over a pin or hole: a yellow label says what it is ("5V (+)", "Pin 13", "+ rail", "Hole c14 · column 14").
+- [ ] Press "Check my work" 3 times without doing the task: a **🖼 Show me (30 s)** button appears. It shows a picture of the finished work in the corner, counting down from 30, then it disappears. Click the picture to make it bigger. Your own work is not changed.
+- [ ] In a code test (3.2), "Show me" marks the right line with ✓ in the list for 30 seconds.
 - [ ] Please have a French and a Swahili speaker read the lessons: tell me any wording that is wrong or hard.
 
 ## Parked (finish later)

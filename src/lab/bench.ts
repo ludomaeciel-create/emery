@@ -242,11 +242,12 @@ export class Bench {
     this.radius = Math.max(60, box.getSize(new THREE.Vector3()).length() / 2);
   }
 
-  setView(v: View) {
+  /** Look from a direction; `closer` below 1 comes nearer (0.6 = 60% of the distance that shows everything). */
+  setView(v: View, closer = 1) {
     this.wake();
     this.view = v;
     this.measure();
-    this.place(VIEWS[v], false);
+    this.place(VIEWS[v], false, this.center, this.fitDistance(this.radius) * closer);
     this.onView(v);
   }
 

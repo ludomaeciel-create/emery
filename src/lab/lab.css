@@ -667,3 +667,18 @@ body.focus .lab-rail { display: none !important; }
 .lab-c-howbtn { align-self: flex-start; background: transparent; border: 0; color: #f2c230; font: inherit; font-size: 13px; padding: 2px 0; cursor: pointer; text-decoration: underline; }
 .lab-c-testbar .lab-c-tips { font-size: 13px; }
 .lab-c-testbar .lab-mission-head { gap: 6px; }
+
+/* Pin names under the pointer, and the 30-second hint picture */
+.lab-pin-tag { position: fixed; z-index: 9999; pointer-events: none; background: #FFD23B; color: #111; font: 700 13px system-ui, sans-serif; padding: 4px 8px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); white-space: nowrap; }
+.lab-c-showme { align-self: flex-start; border-color: #f2c230 !important; color: #f2c230 !important; }
+.lab-c-peeknote { margin: 0; font-size: 13px; color: #f2c230; }
+.lab-c-peek { position: absolute; left: 12px; bottom: 56px; width: min(460px, 46%); z-index: 30; background: #10161e; border: 2px solid #f2c230; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55); cursor: zoom-in; }
+.lab-c-peek.big { width: min(78%, 900px); cursor: zoom-out; }
+.lab-c-peek img { display: block; width: 100%; }
+.lab-c-peekhead { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 13px; color: #f2c230; }
+.lab-c-peekhead span { flex: 1; }
+.lab-c-peekcount { min-width: 26px; text-align: center; background: #f2c230; color: #111; border-radius: 999px; padding: 1px 6px; }
+.lab-c-pick.peek { outline: 2px solid #f2c230; }
+@media (max-width: 760px) {
+  .lab-c-peek { width: calc(100% - 24px); bottom: 70px; }
+}

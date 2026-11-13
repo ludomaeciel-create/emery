@@ -945,6 +945,42 @@ function pinLabel(ref: PinRef): string {
   return ref.pin === "-" ? "−" : ref.pin;
 }
 
+/** A pin or hole said plainly: "5V", "Pin 13", "+ rail", "Hole c10". */
+function friendlyPin(ref: PinRef): string {
+  const part = partOf(ref.part);
+  const pin = ref.pin;
+  if (part?.type === "breadboard") {
+    if (/^[tb]p\d+$/.test(pin)) return lt("lab.pin.plusRail");
+    if (/^[tb]n\d+$/.test(pin)) return lt("lab.pin.minusRail");
+    const m = /^([a-j])(\d+)$/.exec(pin);
+    if (m) return lt("lab.pin.hole", { hole: pin, col: m[2] });
+  }
+  if (part?.type === "uno") {
+    const d = /^D(\d+)$/.exec(pin);
+    if (d) return lt("lab.pin.digital", { n: d[1] });
+    if (/^GND/.test(pin)) return "GND (−)";
+    if (pin === "5V") return "5V (+)";
+    return pin;
+  }
+  return `${label(ref.part)} · ${pinLabel(ref)}`;
+}
+
+/** The name of the pin under the pointer, next to the pointer (wire tool, meter). */
+function pinTag(e: { clientX: number; clientY: number } | null, ref: PinRef | null) {
+  let tag = document.getElementById("pin-tag");
+  if (!e || !ref) {
+    tag?.remove();
+    return;
+  }
+  if (!tag) {
+    tag = h("div", { class: "lab-pin-tag", id: "pin-tag" });
+    document.body.append(tag);
+  }
+  tag.textContent = friendlyPin(ref);
+  tag.style.left = `${e.clientX + 16}px`;
+  tag.style.top = `${e.clientY + 14}px`;
+}
+
 // ─── Page skeleton ──────────────────────────────────────────────────────────────
 
 function icon(d: string, size = 18) {
@@ -1439,6 +1475,7 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
+  if (mode.kind !== "link" && mode.kind !== "meter" && !endDrag) pinTag(null, null);
   const overBench = (e.target as Element | null)?.closest?.("#bench") && !(e.target as Element).closest(".lab-mission, .lab-compass, .lab-meter, .lab-note-pin");
   if (mode.kind === "place") {
     const g = overBench ? aim(e, mode.ghost.type) : null;
@@ -1473,7 +1510,8 @@ function onPointerMove(e: PointerEvent) {
   if (mode.kind === "meter" && ui.meter.mode !== "mA") {
     const hit = overBench ? nearestPin(e) : null;
     bench.showMarkers(hit ? [{ pos: hit.pos, color: nextProbe === "red" ? 0xe53935 : 0x9aa3ab }] : []);
-    bench.canvas.title = hit ? `${label(hit.ref.part)} · ${hit.ref.pin}` : "";
+    bench.canvas.title = "";
+    pinTag(hit ? e : null, hit?.ref ?? null);
   }
   if (mode.kind === "link") {
     const hit = overBench ? nearestPin(e) : null;
@@ -1484,7 +1522,8 @@ function onPointerMove(e: PointerEvent) {
     }
     if (hit) marks.push({ pos: hit.pos, color: 0x22c07a });
     bench.showMarkers(marks);
-    bench.canvas.title = hit ? hit.ref.pin : "";
+    bench.canvas.title = "";
+    pinTag(hit ? e : null, hit?.ref ?? null);
     return;
   }
   if (endDrag && down) {
@@ -1500,7 +1539,8 @@ function onPointerMove(e: PointerEvent) {
     if (hit) marks.push({ pos: hit.pos, color: ok ? 0x22c07a : 0xe53935 });
     bench.showMarkers(marks);
     bench.canvas.style.cursor = "grabbing";
-    bench.canvas.title = hit ? `${label(hit.ref.part)} · ${hit.ref.pin}` : "";
+    bench.canvas.title = "";
+    pinTag(hit ? e : null, hit?.ref ?? null);
     return;
   }
   // Over a wire end: show it can be grabbed.
@@ -4583,6 +4623,10 @@ const courseState = {
   tips: false,
   /** The test bar is folded small. */
   folded: false,
+  /** Failed checks per lesson: after HINT_AFTER, "Show me" appears. */
+  fails: {} as Record<string, number>,
+  /** The hint shown now (30 seconds): the lesson and when it ends. */
+  peek: null as { id: string; until: number } | null,
   quiz: null as { id: string; qs: Question[]; picks: (number | null)[]; checked: boolean } | null,
 };
 
@@ -4772,7 +4816,10 @@ function freshTest(l: Lesson, name: string) {
   renderTop();
   renderMission();
   renderCode();
-  setTimeout(() => bench.setView("home"), 60);
+  // Close up from above, so pins and holes are easy to click; the compass folds out of the way.
+  ui.compassFolded = true;
+  renderCompass();
+  setTimeout(() => (c.parts.length ? bench.setView("top", c.parts.length > 2 ? 0.7 : 0.62) : bench.setView("home")), 60);
 }
 
 function testApi(): LabTestApi {
@@ -4834,7 +4881,10 @@ function checkTest() {
   for (const b of circuit.parts) if (b.type === "button") pressed.delete(b.id);
   resolve();
   courseState.result = { id: l.id, ok: r.ok, hint: r.ok ? "" : tr(r.hint) };
-  if (!r.ok) courseState.tips = true;
+  if (!r.ok) {
+    courseState.tips = true;
+    courseState.fails[l.id] = (courseState.fails[l.id] ?? 0) + 1;
+  }
   if (r.ok) {
     const p = prog();
     const st = (p.lessons[l.id] ??= {});
@@ -4844,6 +4894,92 @@ function checkTest() {
     toast(lt("lab.c.passed"));
     if (ui.leftTab === "course") renderLeft();
   }
+  renderMission();
+}
+
+/** After this many failed checks, a lab test offers "Show me". */
+const HINT_AFTER = 3;
+const PEEK_SECONDS = 30;
+
+function showMeButton(l: Lesson): HTMLElement | null {
+  const done = !!prog().lessons[l.id]?.test;
+  const can = l.test.solution || l.test.answer !== undefined;
+  if (!can || done || (courseState.fails[l.id] ?? 0) < HINT_AFTER) return null;
+  if (courseState.peek?.id === l.id) return h("p", { class: "lab-c-peeknote", text: lt(l.test.solution ? "lab.c.peekOn" : "lab.c.peekCode", { s: PEEK_SECONDS }) });
+  return h("button", { class: "lab-chip lab-c-showme", text: `🖼 ${lt("lab.c.showMe", { s: PEEK_SECONDS })}`, onclick: () => showHint(l) });
+}
+
+/**
+ * The hint: for 30 seconds, a picture of the finished work in the corner of
+ * the bench (or, in a code test, the right line marked ✓). Then it goes away.
+ */
+function showHint(l: Lesson) {
+  const until = Date.now() + PEEK_SECONDS * 1000;
+  courseState.peek = { id: l.id, until };
+  document.getElementById("peek")?.remove();
+  if (l.test.solution) {
+    let img = "";
+    let crop: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    try {
+      // Draw the finished work for one picture, then put the student's work back.
+      const sol = l.test.solution();
+      bench.sync(sol, false);
+      img = bench.snapshot();
+      // Where the parts are in the picture, to cut away the empty bench around them.
+      const r = bench.canvas.getBoundingClientRect();
+      for (const p of sol.parts) {
+        const f = footprint(p);
+        for (const [x, z] of [[f.x0, f.z0], [f.x1, f.z0], [f.x0, f.z1], [f.x1, f.z1]]) {
+          const q = bench.screen(new THREE.Vector3(x, 0, z));
+          const u = (q.x - r.left) / r.width, v = (q.y - r.top) / r.height;
+          crop = crop ? { x0: Math.min(crop.x0, u), y0: Math.min(crop.y0, v), x1: Math.max(crop.x1, u), y1: Math.max(crop.y1, v) } : { x0: u, y0: v, x1: u, y1: v };
+        }
+      }
+    } finally {
+      bench.sync(circuit, false);
+      for (const id of burnt) bench.setBurnt(id, true);
+      bench.select(selected);
+      resolve();
+    }
+    const pic = h("img", { src: img, alt: lt("lab.c.peekTitle") }) as HTMLImageElement;
+    if (crop) {
+      const c = crop;
+      const full = new Image();
+      full.onload = () => {
+        const pad = 0.06;
+        const x0 = Math.max(0, c.x0 - pad) * full.width, y0 = Math.max(0, c.y0 - pad) * full.height;
+        const w = Math.min(1, c.x1 + pad) * full.width - x0, hh = Math.min(1, c.y1 + pad) * full.height - y0;
+        if (w < 20 || hh < 20) return;
+        const cv = document.createElement("canvas");
+        cv.width = Math.round(w);
+        cv.height = Math.round(hh);
+        cv.getContext("2d")!.drawImage(full, x0, y0, w, hh, 0, 0, w, hh);
+        pic.src = cv.toDataURL("image/png");
+      };
+      full.src = img;
+    }
+    const count = h("b", { class: "lab-c-peekcount", text: String(PEEK_SECONDS) });
+    const box = h("div", { class: "lab-c-peek", id: "peek", title: lt("lab.c.peekBig") },
+      h("div", { class: "lab-c-peekhead" }, h("span", { text: `💡 ${lt("lab.c.peekTitle")}` }), count, h("button", { class: "lab-chip small", text: "✕", onclick: (e: Event) => { e.stopPropagation(); endHint(); } })),
+      pic);
+    box.addEventListener("click", () => box.classList.toggle("big"));
+    $("#bench").append(box);
+  }
+  renderMission();
+  const tick = setInterval(() => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    const c = document.querySelector(".lab-c-peekcount");
+    if (c) c.textContent = String(Math.max(0, left));
+    if (left <= 0 || courseState.peek?.until !== until) {
+      clearInterval(tick);
+      if (courseState.peek?.until === until) endHint();
+    }
+  }, 250);
+}
+
+function endHint() {
+  courseState.peek = null;
+  document.getElementById("peek")?.remove();
   renderMission();
 }
 
@@ -4863,13 +4999,16 @@ function renderTestBar(m: HTMLElement, l: Lesson) {
     m.append(h("div", { class: "lab-row" }, h("button", { class: "lab-chip pink", text: lt("lab.c.check"), onclick: checkTest })));
     const res0 = courseState.result?.id === l.id ? courseState.result : null;
     if (res0) m.append(h("p", { class: `lab-c-result${res0.ok ? " ok" : ""}`, text: res0.ok ? `🎉 ${lt("lab.c.passed")}` : res0.hint }));
+    const show = showMeButton(l);
+    if (show) m.append(show);
     return;
   }
   m.append(h("b", { class: "lab-mission-text", text: tr(l.test.task) }));
   if (l.test.code) {
     const ex = codeExercise(l.test.code);
     const now = ex.which(circuit.code?.ino);
-    const sel = h("select", { class: "lab-select lab-c-pick" }, h("option", { value: "-1", text: lt("lab.c.pick") }), ...ex.options.map((o, i) => h("option", { value: String(i), text: o }))) as HTMLSelectElement;
+    const peeking = courseState.peek?.id === l.id && l.test.answer !== undefined;
+    const sel = h("select", { class: `lab-select lab-c-pick${peeking ? " peek" : ""}` }, h("option", { value: "-1", text: lt("lab.c.pick") }), ...ex.options.map((o, i) => h("option", { value: String(i), text: peeking && i === l.test.answer ? `✓ ${o}` : o }))) as HTMLSelectElement;
     sel.value = String(now);
     sel.addEventListener("change", () => {
       const n = Number(sel.value);
@@ -4900,6 +5039,8 @@ function renderTestBar(m: HTMLElement, l: Lesson) {
     if (courseState.tips) m.append(h("ul", { class: "lab-c-tips" }, ...l.test.tips.map((x) => h("li", { text: tr(x) }))));
   }
   if (res) m.append(h("p", { class: `lab-c-result${res.ok ? " ok" : ""}`, text: res.ok ? `🎉 ${lt("lab.c.passed")}` : res.hint }));
+  const show = showMeButton(l);
+  if (show) m.append(show);
   const next = LESSONS[LESSONS.indexOf(l) + 1];
   const done = !!prog().lessons[l.id]?.test;
   m.append(h("div", { class: "lab-row" },

@@ -60,6 +60,10 @@ export interface Lesson {
     start?: () => Circuit;
     /** A "pick the right line" exercise (course-code.json). */
     code?: keyof typeof CODE;
+    /** The right answer of the code exercise (for the hint). */
+    answer?: number;
+    /** The finished work, for the hint picture. */
+    solution?: () => Circuit;
     check(api: LabTestApi): TestResult;
   };
 }
@@ -200,6 +204,7 @@ const UNIT1: Unit = {
         task: t("Put an Arduino Uno and a breadboard on the bench.", "Pose un Arduino Uno et une platine d'essai sur l'établi.", "Weka Arduino Uno na breadboard kwenye benchi."),
         tips: [t("Open the Parts shelf and look in \"Boards\".", "Ouvre l'étagère Pièces et regarde dans « Cartes ».", "Fungua rafu ya Vifaa na uangalie \"Bodi\".")],
         start: () => ({ parts: [], links: [], program: "blink" }),
+        solution: () => ({ parts: [UNO, BB], links: [], program: "blink" }),
         check: (api) =>
           !has(api, "uno") ? fail(t("The Arduino Uno is not on the bench yet.", "L'Arduino Uno n'est pas encore sur l'établi.", "Arduino Uno bado haiko kwenye benchi."))
           : !has(api, "breadboard") ? fail(t("The breadboard is not on the bench yet.", "La platine d'essai n'est pas encore sur l'établi.", "Breadboard bado haiko kwenye benchi."))
@@ -252,6 +257,7 @@ const UNIT1: Unit = {
         task: t("Plug an LED and a push button into the breadboard (their legs in holes).", "Enfonce une LED et un bouton-poussoir dans la platine (leurs pattes dans les trous).", "Chomeka LED na kitufe cha kubonyeza kwenye breadboard (miguu yao kwenye matundu)."),
         tips: [t("Move each part over the breadboard until its holes turn green, then let go.", "Déplace chaque pièce au-dessus de la platine jusqu'à ce que les trous deviennent verts, puis lâche.", "Sogeza kila kifaa juu ya breadboard hadi matundu yawe ya kijani, kisha achia.")],
         start: () => bench([], []),
+        solution: () => bench([kit.led("led1", "e10", "#FF3B4E"), kit.button("btn", 20)], []),
         check: (api) => {
           const led = api.circuit.parts.find((p) => p.type === "led");
           const btn = api.circuit.parts.find((p) => p.type === "button");
@@ -313,6 +319,7 @@ const UNIT1: Unit = {
           t("Then the same from GND to a hole of the blue − line.", "Puis pareil du GND vers un trou de la ligne bleue −.", "Kisha vivyo hivyo kutoka GND hadi tundu la mstari wa bluu wa −."),
         ],
         start: () => bench([], []),
+        solution: () => bench([], rails()),
         check: (api) => {
           const ends = (pin: string, rail: RegExp) => api.circuit.links.some((l) => l.type === "wire" && [[l.a, l.b], [l.b, l.a]].some(([x, y]) => x.part === "uno" && x.pin === pin && y.part === "bb" && rail.test(y.pin)));
           if (api.problems().includes("short")) return fail(SHORT);
@@ -428,6 +435,7 @@ const UNIT2: Unit = {
           t("Resistor from the + rail to the column of the long leg; a wire from the column of the short leg to the − rail.", "Résistance du rail + à la colonne de la longue patte ; un fil de la colonne de la patte courte au rail −.", "Resista kutoka reli ya + hadi safu ya mguu mrefu; waya kutoka safu ya mguu mfupi hadi reli ya −."),
         ],
         start: () => bench([], rails()),
+        solution: () => bench([kit.led("led1", "e10", "#FF3B4E")], [...rails(), kit.res("r1", "tp10", "a10"), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
         check: oneLedLit,
       },
     },
@@ -480,6 +488,7 @@ const UNIT2: Unit = {
           t("Put a resistor in its place.", "Mets une résistance à sa place.", "Weka resista mahali pake."),
         ],
         start: () => bench([kit.led("led1", "e10", "#FF3B4E")], [...rails(), kit.wire("hot", ["bb", "tp10"], ["bb", "a10"], RED), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
+        solution: () => bench([kit.led("led1", "e10", "#FF3B4E")], [...rails(), kit.res("r1", "tp10", "a10"), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
         check: oneLedLit,
       },
     },
@@ -527,6 +536,7 @@ const UNIT2: Unit = {
           const l = kit.led("led1", "e10", "#37D67A");
           return bench([{ ...l, rot: 2 }], [...rails(), kit.res("r1", "tp10", "a10"), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]);
         },
+        solution: () => bench([kit.led("led1", "e10", "#37D67A")], [...rails(), kit.res("r1", "tp10", "a10"), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
         check: oneLedLit,
       },
     },
@@ -579,6 +589,7 @@ const UNIT2: Unit = {
           t("Hold the button down to try it.", "Garde le bouton appuyé pour essayer.", "Shikilia kitufe kujaribu."),
         ],
         start: () => bench([], rails()),
+        solution: () => bench([kit.led("led1", "e26", "#FF3B4E"), kit.button("btn", 20)], [...rails(), kit.wire("in", ["bb", "tp20"], ["bb", "a20"], RED), kit.res("r1", "a23", "a26"), kit.wire("back", ["bb", "a27"], ["bb", "tn27"], BLACK)]),
         check: (api) => {
           const btn = api.circuit.parts.find((p) => p.type === "button");
           if (!has(api, "led")) return fail(NO_LED);
@@ -642,6 +653,7 @@ const UNIT3: Unit = {
         task: t("The LED is not joined to the Arduino yet. Add a wire from pin 13 to the LED's long-leg column, then press Run: the LED must blink.", "La LED n'est pas encore reliée à l'Arduino. Ajoute un fil de la broche 13 à la colonne de la longue patte, puis appuie sur Lancer : la LED doit clignoter.", "LED bado haijaunganishwa na Arduino. Ongeza waya kutoka pini 13 hadi safu ya mguu mrefu, kisha bofya Endesha: LED lazima iwake na kuzima."),
         tips: [t("Pin 13 is on the top edge of the Arduino, next to GND.", "La broche 13 est sur le bord du haut de l'Arduino, à côté de GND.", "Pini 13 iko kwenye ukingo wa juu wa Arduino, karibu na GND.")],
         start: () => blinkBench(false),
+        solution: () => blinkBench(true),
         check: (api) => {
           if (!has(api, "led")) return fail(NO_LED);
           const s = sample(api, 3.2);
@@ -696,6 +708,7 @@ const UNIT3: Unit = {
         tips: [t("HIGH is on, LOW is off.", "HIGH c'est allumé, LOW c'est éteint.", "HIGH ni kuwashwa, LOW ni kuzimwa.")],
         start: () => blinkBench(),
         code: "c_write",
+        answer: 0,
         check: (api) => {
           const s = sample(api, 1.5);
           return s.share("led1") > 0.95 ? OK : fail(t("The LED is not on all the time. Which line puts 5V on pin 13?", "La LED n'est pas allumée tout le temps. Quelle ligne met 5V sur la broche 13 ?", "LED haiwaki muda wote. Mstari upi unaweka 5V kwenye pini 13?"));
@@ -740,6 +753,7 @@ const UNIT3: Unit = {
         tips: [t("The same number is used in both delays. Half a second is how many milliseconds?", "Le même nombre sert aux deux delay. Une demi-seconde, c'est combien de millisecondes ?", "Namba ileile inatumika kwenye delay zote mbili. Nusu sekunde ni milisekunde ngapi?")],
         start: () => blinkBench(),
         code: "c_delay",
+        answer: 1,
         check: (api) => {
           const s = sample(api, 4);
           const n = s.blinks("led1");
@@ -795,6 +809,7 @@ const UNIT3: Unit = {
           [kit.wire("w13", ["uno", "D13"], ["bb", "c10"], RED), kit.res("r1", "a11", "tn11"), kit.wire("w12", ["uno", "D12"], ["bb", "c16"], "#F2C230"), kit.res("r2", "a17", "tn17"), kit.wire("gnd", ["uno", "GND"], ["bb", "tn2"], BLACK)],
         ),
         code: "c_mode",
+        answer: 1,
         check: (api) => {
           const s = sample(api, 3);
           if (s.blinks("led1") < 2) return fail(t("The LED on pin 13 should blink too. Do not change its wires.", "La LED de la broche 13 doit aussi clignoter. Ne change pas ses fils.", "LED ya pini 13 nayo inapaswa kuwaka na kuzima. Usibadilishe waya zake."));
@@ -845,6 +860,7 @@ const UNIT3: Unit = {
         tips: [t("Text goes between double quotes.", "Le texte va entre guillemets.", "Maandishi yanakaa kati ya alama za nukuu.")],
         start: () => ({ parts: [UNO], links: [], program: "blink" }),
         code: "c_serial",
+        answer: 2,
         check: (api) => {
           api.run(0.5, 0.1, () => undefined);
           return api.serial().includes("Hello Emery") ? OK : fail(t("Hello Emery was not printed. Which line prints text?", "Hello Emery n'a pas été affiché. Quelle ligne affiche du texte ?", "Hello Emery haikuchapishwa. Mstari upi unachapisha maandishi?"));
@@ -935,6 +951,7 @@ const UNIT4: Unit = {
         tips: [t("A quarter of 1000 ms is…", "Un quart de 1000 ms, c'est…", "Robo ya ms 1000 ni…")],
         start: () => blinkBench(),
         code: "c_var",
+        answer: 2,
         check: (api) => {
           const n = sample(api, 4).blinks("led1");
           if (n >= 7 && n <= 9) return OK;
@@ -988,6 +1005,7 @@ const UNIT4: Unit = {
           t("Pin 2 → a hole in column 20. A hole in column 23 → the − rail (GND).", "Broche 2 → un trou de la colonne 20. Un trou de la colonne 23 → le rail − (GND).", "Pini 2 → tundu la safu 20. Tundu la safu 23 → reli ya − (GND)."),
         ],
         start: () => buttonBench(false, "c_button"),
+        solution: () => buttonBench(true, "c_button"),
         check: (api) => {
           const r = pressTest(api);
           if (!r) return fail(t("The button is gone. Press Start again.", "Le bouton a disparu. Appuie sur Recommencer.", "Kitufe kimepotea. Bofya Anza upya."));
@@ -1040,6 +1058,7 @@ const UNIT4: Unit = {
         tips: [t("With INPUT_PULLUP, what does a pressed button read?", "Avec INPUT_PULLUP, que lit un bouton appuyé ?", "Kwa INPUT_PULLUP, kitufe kilichobonyezwa kinasoma nini?")],
         start: () => buttonBench(true),
         code: "c_if",
+        answer: 1,
         check: (api) => {
           const r = pressTest(api);
           if (!r) return fail(t("The button is gone. Press Start again.", "Le bouton a disparu. Appuie sur Recommencer.", "Kitufe kimepotea. Bofya Anza upya."));
@@ -1096,6 +1115,7 @@ const UNIT4: Unit = {
         tips: [t("Take what is in count, add 1, put it back.", "Prends ce qu'il y a dans count, ajoute 1, remets-le.", "Chukua kilicho ndani ya count, ongeza 1, rudisha.")],
         start: () => buttonBench(true),
         code: "c_count",
+        answer: 1,
         check: (api) => {
           const btn = api.circuit.parts.find((p) => p.type === "button");
           if (!btn) return fail(t("The button is gone. Press Start again.", "Le bouton a disparu. Appuie sur Recommencer.", "Kitufe kimepotea. Bofya Anza upya."));
@@ -1172,6 +1192,7 @@ const UNIT5: Unit = {
         tips: [t("The number after < is how many rounds.", "Le nombre après < est le nombre de tours.", "Namba baada ya < ni idadi ya mizunguko.")],
         start: () => blinkBench(),
         code: "c_for",
+        answer: 2,
         check: (api) => {
           const n = sample(api, 1.8).blinks("led1");
           return n === 3 ? OK : fail(t(`Blinks before the rest: ${n}. It should be 3.`, `Clignotements avant la pause : ${n}. Il en faut 3.`, `Mara za kuwaka kabla ya kupumzika: ${n}. Zinapaswa kuwa 3.`));
@@ -1221,6 +1242,7 @@ const UNIT5: Unit = {
         tips: [t("Name, round brackets, semicolon.", "Nom, parenthèses, point-virgule.", "Jina, mabano, nukta-mkato.")],
         start: () => blinkBench(),
         code: "c_func",
+        answer: 0,
         check: (api) => (sample(api, 3.5).blinks("led1") >= 2 ? OK : fail(t("The LED does not blink: the function is not really called.", "La LED ne clignote pas : la fonction n'est pas vraiment appelée.", "LED haiwaki: fanksheni haiitwi kweli."))),
       },
     },
@@ -1262,6 +1284,7 @@ const UNIT5: Unit = {
         tips: [t("The number in the brackets goes into n.", "Le nombre entre parenthèses va dans n.", "Namba ndani ya mabano inaingia kwenye n.")],
         start: () => blinkBench(),
         code: "c_param",
+        answer: 1,
         check: (api) => {
           const n = sample(api, 1.9).blinks("led1");
           return n === 2 ? OK : fail(t(`Blinks before the rest: ${n}. It should be 2.`, `Clignotements avant la pause : ${n}. Il en faut 2.`, `Mara za kuwaka kabla ya kupumzika: ${n}. Zinapaswa kuwa 2.`));
@@ -1311,6 +1334,7 @@ const UNIT5: Unit = {
         tips: [t("Green is on pin 11.", "Le vert est sur la broche 11.", "Kijani iko kwenye pini 11.")],
         start: traffic,
         code: "c_traffic",
+        answer: 0,
         check: (api) => {
           const s = sample(api, 4.7);
           if (s.share("green") < 0.3) return fail(t("The green light never comes on long enough. Which pin is green?", "Le feu vert ne s'allume jamais assez longtemps. Quelle broche est le vert ?", "Taa ya kijani haiwaki muda wa kutosha. Pini ipi ni kijani?"));
