@@ -120,6 +120,11 @@ const BURNT = t(
   "Attention : trop de courant passe dans la LED — elle brûlerait. Mets une résistance dans la boucle.",
   "Tahadhari: mkondo mwingi mno unapita kwenye LED — ingeungua. Weka resista kwenye kitanzi.",
 );
+const BURNT_OUT = t(
+  "Your LED burned out! A burnt LED never lights again. Fix the cause (a 220 Ω resistor in the loop), then click \"Replace it with a new one\" on the right.",
+  "Ta LED a grillé ! Une LED grillée ne s'allume plus jamais. Corrige la cause (une résistance de 220 Ω dans la boucle), puis clique sur « La remplacer par une neuve » à droite.",
+  "LED yako imeungua! LED iliyoungua haiwaki tena. Rekebisha chanzo (resista ya 220 Ω kwenye kitanzi), kisha bofya \"Ibadilishe kwa mpya\" upande wa kulia.",
+);
 const SMALL_RES = t(
   "There is a resistor, but it is too small: too much current still flows and a real LED would burn. Click the resistor and choose 220 Ω.",
   "Il y a une résistance, mais elle est trop petite : trop de courant passe encore et une vraie LED grillerait. Clique sur la résistance et choisis 220 Ω.",
@@ -141,6 +146,7 @@ function oneLedLit(api: LabTestApi): TestResult {
   if (!has(api, "led")) return fail(NO_LED);
   if (api.problems().includes("short")) return fail(SHORT);
   const leds = api.leds();
+  if (leds.some((l) => l.problem === "burnt")) return fail(BURNT_OUT);
   if (leds.some((l) => l.problem === "noResistor")) return fail(BURNT);
   if (leds.some((l) => l.level > 1.5)) return fail(SMALL_RES);
   if (leds.some((l) => l.level >= LIT)) return OK;
@@ -438,7 +444,7 @@ const UNIT2: Unit = {
         task: t("The 5V and GND are already on the rails. Add an LED and a resistor so the LED lights.", "Le 5V et le GND sont déjà sur les rails. Ajoute une LED et une résistance pour que la LED s'allume.", "5V na GND tayari ziko kwenye reli. Ongeza LED na resista ili LED iwake."),
         tips: [
           t("Plug the LED into the breadboard. Its long leg is the left leg in the lab.", "Enfonce la LED dans la platine. Sa longue patte est la patte gauche dans le labo.", "Chomeka LED kwenye breadboard. Mguu wake mrefu ni mguu wa kushoto kwenye maabara."),
-          t("Resistor from the + rail to the column of the long leg; a wire from the column of the short leg to the − rail.", "Résistance du rail + à la colonne de la longue patte ; un fil de la colonne de la patte courte au rail −.", "Resista kutoka reli ya + hadi safu ya mguu mrefu; waya kutoka safu ya mguu mfupi hadi reli ya −."),
+          t("A 220 Ω resistor from the + rail to the column of the long leg; a wire from the column of the short leg to the − rail.", "Une résistance de 220 Ω du rail + à la colonne de la longue patte ; un fil de la colonne de la patte courte au rail −.", "Resista ya 220 Ω kutoka reli ya + hadi safu ya mguu mrefu; waya kutoka safu ya mguu mfupi hadi reli ya −."),
         ],
         start: () => bench([], rails()),
         solution: () => bench([kit.led("led1", "e10", "#FF3B4E")], [...rails(), kit.res("r1", "tp10", "a10"), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
@@ -491,7 +497,7 @@ const UNIT2: Unit = {
         task: t("This LED has no resistor — it would burn! Fix the circuit so the LED lights safely.", "Cette LED n'a pas de résistance — elle brûlerait ! Répare le circuit pour que la LED s'allume sans danger.", "LED hii haina resista — ingeungua! Rekebisha saketi ili LED iwake kwa usalama."),
         tips: [
           t("Delete the wire that goes from the + rail to the LED's long leg.", "Supprime le fil qui va du rail + à la longue patte de la LED.", "Futa waya unaotoka reli ya + hadi mguu mrefu wa LED."),
-          t("Put a resistor in its place.", "Mets une résistance à sa place.", "Weka resista mahali pake."),
+          t("Put a 220 Ω resistor in its place.", "Mets une résistance de 220 Ω à sa place.", "Weka resista ya 220 Ω mahali pake."),
         ],
         start: () => bench([kit.led("led1", "e10", "#FF3B4E")], [...rails(), kit.wire("hot", ["bb", "tp10"], ["bb", "a10"], RED), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
         solution: () => bench([kit.led("led1", "e10", "#FF3B4E")], [...rails(), kit.res("r1", "tp10", "a10"), kit.wire("back", ["bb", "a11"], ["bb", "tn11"], BLACK)]),
@@ -591,7 +597,7 @@ const UNIT2: Unit = {
       test: {
         task: t("Make a torch: the LED must light only while the button is pressed.", "Fais une lampe de poche : la LED doit s'allumer seulement pendant qu'on appuie sur le bouton.", "Tengeneza tochi: LED iwake tu kitufe kikibonyezwa."),
         tips: [
-          t("Loop: + rail → button → resistor → LED → − rail.", "Boucle : rail + → bouton → résistance → LED → rail −.", "Kitanzi: reli ya + → kitufe → resista → LED → reli ya −."),
+          t("Loop: + rail → button → 220 Ω resistor → LED → − rail.", "Boucle : rail + → bouton → résistance 220 Ω → LED → rail −.", "Kitanzi: reli ya + → kitufe → resista 220 Ω → LED → reli ya −."),
           t("Hold the button down to try it.", "Garde le bouton appuyé pour essayer.", "Shikilia kitufe kujaribu."),
         ],
         start: () => bench([], rails()),

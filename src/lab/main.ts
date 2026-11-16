@@ -621,21 +621,35 @@ const overSince = new Map<string, number>();
 /** What burned last, for the card on the right. */
 let burnNote: { id: string; mA: number } | null = null;
 const BURN_MA = 45; // a 5 mm LED is rated 20 mA, and dies within moments above ~40 mA
+/** Above its rating (20 mA) but not by much: it survives a few seconds, then goes. */
+const HOT_MA = 21;
 
 function watchBurns() {
-  if (!running || !solved) return;
+  if (!solved) return;
   const now = performance.now();
   for (const p of circuit.parts) {
     if (p.type !== "led" || burnt.has(p.id)) continue;
     const mA = solved.leds.get(p.id)?.mA ?? 0;
-    if (mA <= BURN_MA) {
+    if (mA <= HOT_MA) {
       overSince.delete(p.id);
       continue;
     }
     const t0 = overSince.get(p.id) ?? now;
     overSince.set(p.id, t0);
-    if (now - t0 > 600) burnOut(p.id, mA);
+    if (now - t0 > (mA > BURN_MA ? 1500 : 5000)) burnOut(p.id, mA);
   }
+}
+// The rails give power even with the code stopped, so keep watching then too.
+setInterval(() => {
+  if (!running && !document.hidden) watchBurns();
+}, 250);
+
+/** A new bench: nothing burnt yet. */
+function clearBurns() {
+  for (const id of burnt) bench.setBurnt(id, false);
+  burnt.clear();
+  overSince.clear();
+  burnNote = null;
 }
 
 function burnOut(id: string, mA: number) {
@@ -4271,6 +4285,7 @@ function settingsDialog() {
 // ─── Projects: new, ready, save, open ──────────────────────────────────────────
 
 function newBench() {
+  clearBurns();
   void keepWork();
   if (running) setRunning(false);
   history.push(clone(circuit));
@@ -4375,6 +4390,7 @@ function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
 }
 
 function openReady(r: ReadyProject) {
+  clearBurns();
   if (PHONE.matches) phonePanel(null);
   void keepWork();
   if (running) setRunning(false);
@@ -4780,8 +4796,12 @@ function renderQuiz(l: Lesson, body: HTMLElement) {
   const cur = q;
   const teacher = !!prog().teacher;
   if (teacher) body.append(h("p", { class: "lab-c-teacher on", text: `👩‍🏫 ${lt("lab.c.keyNote")}` }));
+  // The questions are written on a school blackboard, in chalk.
+  const board = h("div", { class: `lab-chalk${cur.checked ? "" : " writing"}` },
+    h("div", { class: "lab-chalk-head" }, h("span", { text: tr(l.title) }), h("span", { class: "lab-chalk-rule", text: lt("lab.c.chalkRule", { need: PASS, total: cur.qs.length }) })));
+  body.append(board, h("div", { class: "lab-chalk-tray" }, h("i"), h("i", { class: "y" }), h("i", { class: "p" }), h("b")));
   cur.qs.forEach((qq, i) => {
-    const box = h("div", { class: "lab-c-q" }, h("b", { text: `${i + 1}. ${tr(qq.q)}` }));
+    const box = h("div", { class: "lab-c-q", style: `--d:${i * 0.35}s` }, h("b", { text: `${i + 1}. ${tr(qq.q)}` }));
     const opts = h("div", { class: "lab-c-opts" });
     qq.a.forEach((a, j) => {
       const picked = cur.picks[i] === j;
@@ -4798,7 +4818,7 @@ function renderQuiz(l: Lesson, body: HTMLElement) {
     });
     box.append(opts);
     if (cur.checked) box.append(h("p", { class: `lab-c-why${cur.picks[i] === qq.right ? " ok" : ""}`, text: `${cur.picks[i] === qq.right ? "✓" : "✗"} ${tr(qq.why)}` }));
-    body.append(box);
+    board.append(box);
   });
   const total = cur.qs.length;
   if (!cur.checked) {
@@ -4869,6 +4889,7 @@ async function startTest(l: Lesson) {
 }
 
 function freshTest(l: Lesson, name: string) {
+  clearBurns();
   void keepWork();
   if (running) setRunning(false);
   history.push(clone(circuit));
@@ -4903,7 +4924,7 @@ function testApi(): LabTestApi {
     },
     leds: () => {
       resolve();
-      return [...(solved?.leds.values() ?? [])].map((x) => ({ id: x.id, level: x.level, problem: x.problem }));
+      return [...(solved?.leds.values() ?? [])].map((x) => (burnt.has(x.id) ? { id: x.id, level: 0, problem: "burnt" } : { id: x.id, level: x.level, problem: x.problem }));
     },
     problems: () => {
       resolve();
@@ -5797,6 +5818,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
+    addLink: (l: Record<string, unknown>) => change((c) => c.links.push(l as unknown as Circuit["links"][number])),
+    burnt: () => [...burnt],
     openReadyAt: (i: number) => openReady(READY[i]),
     autosave: () => autosave(),
     projectsPage: () => showProjectsPage(),

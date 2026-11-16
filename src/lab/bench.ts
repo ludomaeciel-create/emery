@@ -467,7 +467,7 @@ export class Bench {
     this.scene.add(flash);
     if (this.flash) this.scene.remove(this.flash.sprite);
     this.flash = { sprite: flash, t0: now };
-    for (let i = 0; i < 26; i++) {
+    for (let i = 0; i < 40; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.smokeTex, color: i % 3 ? "#5A5A5A" : "#8A8A8A", depthWrite: false, transparent: true, opacity: 0 }));
       sp.position.copy(at);
       this.scene.add(sp);

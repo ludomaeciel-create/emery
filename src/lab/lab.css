@@ -683,3 +683,49 @@ body.focus .lab-rail { display: none !important; }
   .lab-c-peek { width: calc(100% - 24px); bottom: 70px; }
 }
 .lab-c-opt.key { border-color: #f2c230; box-shadow: inset 4px 0 0 #f2c230; }
+
+/* ─── Quiz on a school blackboard ─────────────────────────────────────────── */
+.lab-chalk {
+  --chalk: #f3f1e7;
+  position: relative; display: flex; flex-direction: column; gap: 14px;
+  padding: 18px 20px 20px; border-radius: 6px;
+  border: 12px solid #7a4f2a;
+  border-image: linear-gradient(135deg, #8d5d33, #5e3a1c 40%, #8a5a30 70%, #5a361a) 1;
+  background:
+    radial-gradient(ellipse at 20% 15%, rgba(255,255,255,0.07), transparent 45%),
+    radial-gradient(ellipse at 80% 70%, rgba(255,255,255,0.05), transparent 50%),
+    radial-gradient(ellipse at 55% 40%, rgba(255,255,255,0.035), transparent 35%),
+    linear-gradient(160deg, #2f4a3a, #263d30 55%, #213529);
+  box-shadow: inset 0 0 40px rgba(0,0,0,0.45), 0 6px 18px rgba(0,0,0,0.35);
+  color: var(--chalk);
+  font-family: "Segoe Print", "Chalkboard SE", "Comic Sans MS", "Bradley Hand", cursive;
+}
+.lab-chalk-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; padding-bottom: 6px; border-bottom: 2px dashed rgba(243,241,231,0.35); }
+.lab-chalk-head span:first-child { font-size: 19px; letter-spacing: 0.3px; text-shadow: 0 0 1px rgba(255,255,255,0.6); }
+.lab-chalk-rule { font-size: 13px; color: #f6e27a; }
+.lab-chalk .lab-c-q { border: none; padding: 4px 0; }
+.lab-chalk .lab-c-q > b { font-weight: 400; font-size: 16px; line-height: 1.45; text-shadow: 0 0 1px rgba(255,255,255,0.55), 0 0 6px rgba(255,255,255,0.08); }
+.lab-chalk .lab-c-opt {
+  font-family: inherit; color: var(--chalk); background: transparent;
+  border: 1.5px solid rgba(243,241,231,0.45); border-radius: 18px 14px 20px 12px / 12px 18px 14px 20px;
+  padding: 7px 14px; transition: border-color .15s, background .15s;
+}
+.lab-chalk .lab-c-opt:hover:not(:disabled) { border-color: var(--chalk); background: rgba(255,255,255,0.05); }
+.lab-chalk .lab-c-opt.on { border-color: #f6e27a; color: #f6e27a; background: rgba(246,226,122,0.08); box-shadow: 0 0 0 1px rgba(246,226,122,0.35); }
+.lab-chalk .lab-c-opt.right { border-color: #9ff0b8; color: #9ff0b8; background: rgba(159,240,184,0.1); }
+.lab-chalk .lab-c-opt.wrong { border-color: #ff9fb1; color: #ff9fb1; background: rgba(255,159,177,0.08); text-decoration: line-through; text-decoration-color: rgba(255,159,177,0.7); }
+.lab-chalk .lab-c-opt.key { border-color: #f6e27a; box-shadow: inset 4px 0 0 #f6e27a; }
+.lab-chalk .lab-c-why { color: #ffc9a3; font-size: 14px; }
+.lab-chalk .lab-c-why.ok { color: #9ff0b8; }
+/* Each question is "written" in, one after another. */
+.lab-chalk.writing .lab-c-q { animation: lab-chalk-in .6s ease-out both; animation-delay: var(--d, 0s); }
+.lab-chalk.writing .lab-c-q > b { animation: lab-chalk-write .9s steps(24, end) both; animation-delay: var(--d, 0s); }
+@keyframes lab-chalk-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes lab-chalk-write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) { .lab-chalk.writing .lab-c-q, .lab-chalk.writing .lab-c-q > b { animation: none; } }
+/* The chalk tray under the board. */
+.lab-chalk-tray { position: relative; height: 12px; margin: -14px 6px 4px; border-radius: 0 0 4px 4px; background: linear-gradient(#6b4423, #4a2e16); box-shadow: 0 3px 6px rgba(0,0,0,0.35); }
+.lab-chalk-tray i { position: absolute; top: -4px; left: 18%; width: 26px; height: 6px; border-radius: 3px; background: #f3f1e7; }
+.lab-chalk-tray i.y { left: 26%; width: 18px; background: #f6e27a; }
+.lab-chalk-tray i.p { left: 31%; width: 14px; background: #ff9fb1; }
+.lab-chalk-tray b { position: absolute; top: -9px; right: 14%; width: 46px; height: 11px; border-radius: 3px; background: linear-gradient(#c9a26b 0 45%, #3b3b3b 45%); }
