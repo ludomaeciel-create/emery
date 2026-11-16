@@ -441,7 +441,7 @@ export function buildWorld(light: boolean): World {
   // (its middle is pushed down out of sight, under the detailed one).
   const cSand = new THREE.Color("#D8C49A"), cGrass = new THREE.Color("#6E9A4A"), cDry = new THREE.Color("#93A35A"), cForest = new THREE.Color("#3F6B35"), cRock = new THREE.Color("#7C746A"), cDark = new THREE.Color("#5E5850"), cSnow = new THREE.Color("#F2F4F6"), cWet = new THREE.Color("#9C8B66");
   const tc = new THREE.Color();
-  const landMesh = (geo: THREE.PlaneGeometry, hide: ((x: number, z: number) => boolean) | null, step: number) => {
+  const landMesh = (geo: THREE.PlaneGeometry, hide: ((x: number, z: number) => boolean) | null, step: number, under = 0) => {
     const lp = geo.attributes.position as THREE.BufferAttribute;
     const col: number[] = [];
     for (let i = 0; i < lp.count; i++) {
@@ -449,6 +449,7 @@ export function buildWorld(light: boolean): World {
       const inCity = Math.abs(x) < CITY && z > -CITY && z < COAST;
       let y = inCity ? -1 : groundAt(x, z);
       if (hide?.(x, z)) y -= 60;
+      else y -= under;
       lp.setY(i, y * M);
       const slope = (Math.abs(groundAt(x + step, z) - groundAt(x - step, z)) + Math.abs(groundAt(x, z + step) - groundAt(x, z - step))) * (8 / step);
       const snowLine = snowAt(x, z);
@@ -476,7 +477,8 @@ export function buildWorld(light: boolean): World {
   farLand.rotateX(-Math.PI / 2);
   const cell = (FAR * 2) / farSeg;
   const hidden = (x: number, z: number) => Math.abs(x) < NEAR.x - cell && z > NEAR.z0 + cell && z < NEAR.z1 - cell;
-  g.add(landMesh(farLand, hidden, cell / 2));
+  // 40 cm lower: where the two meshes overlap at the edge, the detailed one is always on top (no flicker).
+  g.add(landMesh(farLand, hidden, cell / 2, 0.4));
   const nearGrid = HeightGrid.of(land, -NEAR.x, Z0, SIZE_X, Z1 - Z0, seg), farGrid = HeightGrid.of(farLand, -FAR, -FAR, FAR * 2, FAR * 2, farSeg);
   /** The ground as drawn (metres): the city's own ground, else the detailed land, else the far land (the higher where both show). */
   const heightAt = (x: number, z: number) => {

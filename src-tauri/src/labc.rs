@@ -273,9 +273,22 @@ pub async fn lab_compile(source: String, prototypes: String) -> Result<CompileRe
     tauri::async_runtime::spawn_blocking(move || compile(&source, &prototypes)).await.map_err(|e| e.to_string())?
 }
 
+/// Where builds happen. In tests: the system's temp folder (another test points
+/// the home folder elsewhere for a moment, and the app's own folder lives there).
+fn build_root() -> PathBuf {
+    if cfg!(test) {
+        std::env::temp_dir().join("emery-lab-build-test")
+    } else {
+        crate::platform::local_dir().join("lab-build")
+    }
+}
+
 fn compile(source: &str, prototypes: &str) -> Result<CompileResult, String> {
     let (bin, _) = find_toolchain().ok_or("No compiler yet: install it first.")?;
-    let dir = crate::platform::local_dir().join("lab-build").join(format!("b{}", std::process::id()));
+    // A folder of its own for each build: two builds at once (Run pressed twice) must not share files.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = build_root().join(format!("b{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (name, text) in CORE {
