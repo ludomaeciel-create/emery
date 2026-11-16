@@ -447,6 +447,18 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 - [ ] In a code test (3.2), "Show me" marks the right line with ✓ in the list for 30 seconds.
 - [ ] Please have a French and a Swahili speaker read the lessons: tell me any wording that is wrong or hard.
 
+## 26. The drone's big world (new)
+
+Open the Quadcopter project → Run → Lab tools → Test room.
+
+- [ ] Take off and fly up (↑, and F for fast). From high up you see the city, green hills with forests, snowy mountains to the north, the beach and the sea to the south. The sea mirrors the sky and the clouds (on a PC).
+- [ ] **📍 Go to…** menu: try each place. The drone appears there, landed and ready: the tallest tower (helipad), the village church tower, the farm, the mountain hut (1,750 m up), the pier, a boat, the big island. The status line says what it stands on.
+- [ ] Land gently on a roof, a car, the pier, a boat: it stays landed ("on a roof"…). Landing too fast or tipped over is a crash. Landing on the water: "Splash!".
+- [ ] Animals: cows and deer on the hills, sheep and horses in the farm field (they walk and stop to eat), dolphins jumping off the beach, a whale further out (it blows every 20 seconds).
+- [ ] Cameras: Chase, Far, Film. Drag the mouse on the view to look around the drone; let go and after 2 seconds it comes back behind. The mouse wheel brings it closer or further.
+- [ ] Fly far: the status shows "… m from home". Past 10 km: "Too far".
+- [ ] On a phone it stays smooth (simpler sea, fewer trees and clouds). Tell me if it is slow.
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.

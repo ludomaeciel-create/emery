@@ -33,7 +33,7 @@ import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
-import { CAMS, TestRoom, type RoomMode } from "./room";
+import { CAMS, DRONE_CAMS, TestRoom, type CamMode, type RoomMode } from "./room";
 import { placePlan, type Placement, type Plan } from "./placer";
 import { checkStep, stepInstructions, stepPicture } from "./guide";
 import { drawSchematic, netsCsv } from "./schematic";
@@ -2120,6 +2120,16 @@ function toggleRoom() {
     } });
     const showApproach = () => { if (room?.mode === "street") return; mini.classList.toggle("on", !!room?.approach); mini.textContent = lt(room?.approach ? "lab.room.stopApproach" : "lab.room.approach"); };
     const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), hidden: "", onclick: () => room?.toggleArm() });
+    const fast = h("button", { class: "lab-chip", id: "room-fast", text: `⚡ ${lt("lab.room.fast")}`, title: lt("lab.room.fastTip"), hidden: "", onclick: () => room?.toggleFast() });
+    // "Go to": the drone straight to a place of the big world, ready to take off.
+    const goTo = h("select", { class: "lab-select lab-room-go", id: "room-go", title: lt("lab.room.goTip"), hidden: "" },
+      h("option", { value: "", text: `📍 ${lt("lab.room.go")}` }),
+      ...(["park", "tower", "village", "farm", "hut", "pier", "boat", "island"] as const).map((p) => h("option", { value: p, text: lt(`lab.room.place.${p}` as LabKey) }))) as HTMLSelectElement;
+    goTo.addEventListener("change", () => {
+      if (goTo.value) room?.goTo(goTo.value);
+      goTo.value = "";
+      goTo.blur();
+    });
     el.append(
       h("div", { class: "lab-room-bar" },
         h("b", { text: lt("lab.tool.room") }),
@@ -2127,6 +2137,8 @@ function toggleRoom() {
         bump,
         status,
         arm,
+        fast,
+        goTo,
         mini,
         cams,
         h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), onclick: () => { room?.reset(); showApproach(); } }),
@@ -2150,6 +2162,7 @@ function toggleRoom() {
     view.append(h("div", { class: "lab-pads", id: "room-pads", hidden: "" },
       h("div", { class: "lab-pad" }, h("i"), hold("ArrowUp", up), h("i"), hold("q", turnL), h("i"), hold("e", turnR), h("i"), hold("ArrowDown", dn), h("i")),
       h("button", { class: "lab-pad-arm", text: lt("lab.room.arm"), onclick: () => room?.toggleArm() }),
+      h("button", { class: "lab-pad-arm", text: `⚡ ${lt("lab.room.fast")}`, onclick: () => room?.toggleFast() }),
       h("div", { class: "lab-pad" }, h("i"), hold("w", up), h("i"), hold("a", lf), h("i"), hold("d", rt), h("i"), hold("s", dn), h("i"))));
     // The street's "what's happening" card: the light now, and what it means for cars and people.
     view.append(h("div", { class: "lab-room-light", id: "room-light", hidden: "" },
@@ -2161,8 +2174,11 @@ function toggleRoom() {
       crashed: lt("lab.room.crashed"), noPower: lt("lab.room.noPower"), noRc: lt("lab.room.noRc"), disarmed: lt("lab.room.disarmed"), armed: lt("lab.room.armed"), flying: lt("lab.room.flying"),
       cars: lt("lab.room.cars"), waiting: lt("lab.room.waiting"), through: lt("lab.room.through"), crossingNow: lt("lab.room.crossingNow"),
       gate: lt("lab.room.gate"), lap: lt("lab.room.lap"), best: lt("lab.room.best"), nothing: lt("lab.room.nothing"), wall: lt("lab.room.wall"),
+      splash: lt("lab.room.splash"), tooFar: lt("lab.room.tooFar"), fromHome: lt("lab.room.fromHome"), fastOn: lt("lab.room.fastOn"),
+      ...Object.fromEntries(["roof", "car", "boat", "pier", "lighthouse", "helipad", "bench", "hut"].map((t) => [`on.${t}`, lt(`lab.room.on.${t}` as LabKey)])),
       ...Object.fromEntries(["ball", "person", "car", "box", "fpv", "drone"].map((t) => [`thing.${t}`, lt(`lab.room.thing.${t}` as LabKey)])),
     };
+    room.onFast = (on) => fast.classList.toggle("on", on);
     room.onCam = (c) => { for (const b of cams.querySelectorAll<HTMLElement>("[data-cam]")) b.classList.toggle("on", b.dataset.cam === c); };
     let shown = "";
     room.onStatus = (text, tone) => {
@@ -2189,6 +2205,9 @@ function configureRoom() {
   room.setMode(kind);
   $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : kind === "street" ? "lab.room.streetHint" : "lab.room.hint");
   $("#room-arm").hidden = kind !== "drone";
+  $("#room-fast").hidden = kind !== "drone";
+  $("#room-go").hidden = kind !== "drone";
+  for (const b of document.querySelectorAll<HTMLElement>(".lab-room-cams [data-cam]")) b.hidden = kind !== "drone" && DRONE_CAMS.includes(b.dataset.cam as CamMode);
   $("#room-pads").hidden = kind !== "drone" || !COARSE.matches;
   $("#room-mini").hidden = kind !== "radar" && kind !== "street";
   $("#room-mini").classList.toggle("on", kind === "radar" && room.approach);

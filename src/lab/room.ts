@@ -15,8 +15,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { makeBattery, makeBlock, makeDriver, makeFc, makeF450, makeGear, makeRx, makeSonar, canvasTex, makeTurret, makeUno, std, type Motor, type Quadframe, type Servo } from "./parts";
 import { QuadFlight, type Arm, type Out, type Sticks } from "./drone";
+import { SEA_Y, SUN_DIR, WORLD_R, buildWorld, groundAt, type SurfaceKind, type World } from "./world";
 import { groundTexture, makeBall, makeFence, makeFpvDrone, makeMiniDrone, makeSandbag, makeShed, makeStandee, makeToyCar, makeTree, type MiniDrone } from "./scenery";
-import { asphalt, environment, HOOP_R, HOOP_TUBE, HOOP_Y, lawn, makeBench, makeBuilding, makeCar, makeHoop, makeLamp, makePlant, makeRoundTree, makeRug, makeShelf, makeSky, makeSofa, makeTable, paving, parquet, type Hoop } from "./city";
+import { environment, HOOP_R, HOOP_TUBE, HOOP_Y, lawn, makeBench, makeBuilding, makeCar, makeHoop, makeLamp, makePlant, makeRoundTree, makeRug, makeShelf, makeSky, makeSofa, makeTable, paving, parquet, type Hoop } from "./city";
 import { Street } from "./street";
 
 /** Phones and tablets: fewer pixels and smaller shadows, so the 3D stays smooth. */
@@ -55,9 +56,41 @@ const canvasLabel = (text: string) =>
     c.textBaseline = "middle";
     c.fillText(text, w / 2, h / 2 + 2);
   });
+/** A big sky dome for the drone world: a blue gradient, haze at the horizon and a sun with its glow (drawn behind everything). */
+function bigSky(): THREE.Mesh {
+  const m = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+    uniforms: { sun: { value: SUN_DIR.clone() } },
+    vertexShader: "varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `varying vec3 vDir; uniform vec3 sun;
+      void main() {
+        vec3 d = normalize(vDir);
+        float h = clamp(d.y, -0.2, 1.0);
+        vec3 zenith = vec3(0.16, 0.38, 0.72), horizon = vec3(0.66, 0.78, 0.90), below = vec3(0.45, 0.58, 0.70);
+        vec3 c = mix(horizon, zenith, pow(max(h, 0.0), 0.55));
+        if (h < 0.0) c = mix(horizon, below, clamp(-h * 5.0, 0.0, 1.0));
+        float s = max(dot(d, normalize(sun)), 0.0);
+        c += vec3(1.0, 0.86, 0.62) * (pow(s, 8.0) * 0.25 + pow(s, 64.0) * 0.5) + vec3(1.0, 0.97, 0.9) * smoothstep(0.9993, 0.9997, s);
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(1000, 32, 16), m);
+  sky.renderOrder = -10;
+  sky.frustumCulled = false;
+  // Always round the camera that draws it — the main one, and the sea's mirror camera too.
+  sky.onBeforeRender = (_r, _s, cam) => sky.matrixWorld.setPosition(cam.matrixWorld.elements[12], cam.matrixWorld.elements[13], cam.matrixWorld.elements[14]);
+  return sky;
+}
+
 /** orbit: turn around it with the mouse · chase: behind it · fpv: from its own eyes · top: from above. */
-export type CamMode = "orbit" | "chase" | "fpv" | "top";
-export const CAMS: CamMode[] = ["orbit", "chase", "fpv", "top"];
+/** far: chase from further back and higher · cine: a slow film camera turning round it (drone only). */
+export type CamMode = "orbit" | "chase" | "fpv" | "top" | "far" | "cine";
+export const CAMS: CamMode[] = ["orbit", "chase", "fpv", "top", "far", "cine"];
+/** The cameras only the drone has. */
+export const DRONE_CAMS: CamMode[] = ["far", "cine"];
 
 interface Box {
   mesh: THREE.Object3D;
@@ -99,7 +132,10 @@ interface GateAt {
 }
 
 /** A simple solid in the drone field, metres: an upright cylinder or a box. */
-type Solid = { kind: "cyl"; x: number; z: number; r: number; y0: number; y1: number } | { kind: "box"; x0: number; x1: number; z0: number; z1: number; y1: number };
+type Solid = ({ kind: "cyl"; x: number; z: number; r: number; y0: number; y1: number } | { kind: "box"; x0: number; x1: number; z0: number; z1: number; y0?: number; y1: number }) & {
+  /** Flat on top: the drone can land there (a roof, a car, a bench…). */
+  what?: SurfaceKind | "bench";
+};
 
 export class TestRoom {
   readonly el: HTMLElement;
@@ -140,6 +176,17 @@ export class TestRoom {
   private snap = true;
   // ─ Drone ─
   private drone = new THREE.Group();
+  private bigSky!: THREE.Mesh;
+  /** Dragging round the drone in the chase cameras: how far turned (radians), and when last dragged. */
+  private look = { yaw: 0, pitch: 0, at: -99, dragging: false, x: 0, y: 0 };
+  world: World | null = null;
+  /** Fast mode: the drone leans further and the air holds it back less (F, or the button). */
+  fast = false;
+  /** What the drone stands on now ("roof", "car"…), or why it crashed. */
+  private onWhat: string | null = null;
+  private crashWhy: "water" | "far" | "hit" | null = null;
+  /** The chase camera's distance (mouse wheel), 1 = normal. */
+  private chaseZoom = 1;
   private droneFrame: Quadframe | null = null;
   private blob!: THREE.Mesh;
   readonly flight = new QuadFlight();
@@ -177,7 +224,8 @@ export class TestRoom {
 
   constructor(host: HTMLElement) {
     this.el = host;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    // A log depth buffer: the drone world reaches kilometres away and stays sharp up close.
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
     this.renderer.setPixelRatio(Math.min(LIGHT ? 1.5 : 2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -185,7 +233,7 @@ export class TestRoom {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.append(this.renderer.domElement);
-    this.camera = new THREE.PerspectiveCamera(42, 1, 10, 200000);
+    this.camera = new THREE.PerspectiveCamera(42, 1, 10, 30_000_000);
     this.camera.position.set(-1250, 1050, 1350);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(-250, 0, 100);
@@ -198,6 +246,12 @@ export class TestRoom {
     window.addEventListener("keydown", (e) => this.key(e, true), true);
     window.addEventListener("keyup", (e) => this.key(e, false), true);
     el.addEventListener("pointerdown", (e) => this.down(e));
+    // The wheel brings the chase cameras closer or further (orbit has its own zoom).
+    el.addEventListener("wheel", (e) => {
+      if (this.cam === "orbit" || this.cam === "fpv" || this.cam === "top") return;
+      e.preventDefault();
+      this.chaseZoom = Math.max(0.4, Math.min(4, this.chaseZoom * Math.exp(e.deltaY * 0.0012)));
+    }, { passive: false });
     el.addEventListener("pointermove", (e) => this.move(e));
     window.addEventListener("pointerup", () => this.up());
   }
@@ -217,6 +271,10 @@ export class TestRoom {
     s.environmentIntensity = 0.35;
     this.sky = makeSky();
     s.add(this.sky);
+    // The drone world's sky: deep blue up high, hazy at the horizon, a glow round the sun.
+    this.bigSky = bigSky();
+    this.bigSky.visible = false;
+    s.add(this.bigSky);
     this.street.group.visible = false;
     s.add(this.street.group);
     this.buildCarRoom();
@@ -301,10 +359,13 @@ export class TestRoom {
   private buildField() {
     const f = this.field;
     // Asphalt everywhere, a park in the middle, pavements round it, buildings beyond.
-    const road = new THREE.Mesh(new THREE.PlaneGeometry(120000, 120000), new THREE.MeshStandardMaterial({ map: asphalt(60, 60), roughness: 0.95 }));
-    road.rotation.x = -Math.PI / 2;
-    road.receiveShadow = true;
-    f.add(road);
+    // The city, the hills, the mountains and the sea all around the park (world.ts).
+    this.world = buildWorld(LIGHT);
+    f.add(this.world.group);
+    for (const w of this.world.surfaces) {
+      if (w.kind === "box") this.solids.push({ kind: "box", x0: w.x0, x1: w.x1, z0: w.z0, z1: w.z1, y0: w.y0, y1: w.y1, what: w.what });
+      else this.solids.push({ kind: "cyl", x: w.x, z: w.z, r: w.r, y0: w.y0, y1: w.y1, what: w.what });
+    }
     const pave = new THREE.Mesh(new THREE.BoxGeometry(32000, 120, 32000), new THREE.MeshStandardMaterial({ map: paving(32, 32), roughness: 0.9 }));
     pave.position.y = 60;
     pave.receiveShadow = true;
@@ -384,7 +445,7 @@ export class TestRoom {
       bench.position.set(x * 1000, 160, z * 1000);
       bench.rotation.y = rot;
       f.add(bench);
-      this.solids.push({ kind: "cyl", x, z, r: 1, y0: 0, y1: 1 });
+      this.solids.push({ kind: "cyl", x, z, r: 1, y0: 0, y1: 1, what: "bench" });
     }
     // Parked cars on the roads round the park, and the buildings.
     for (let i = 0; i < 10; i++) {
@@ -395,7 +456,7 @@ export class TestRoom {
       car.position.set(x * 1000, 0, z * 1000);
       car.rotation.y = side % 2 ? Math.PI / 2 : 0;
       f.add(car);
-      this.solids.push({ kind: "box", x0: x - (side % 2 ? 1 : 2.2), x1: x + (side % 2 ? 1 : 2.2), z0: z - (side % 2 ? 2.2 : 1), z1: z + (side % 2 ? 2.2 : 1), y1: 1.6 });
+      this.solids.push({ kind: "box", x0: x - (side % 2 ? 1 : 2.2), x1: x + (side % 2 ? 1 : 2.2), z0: z - (side % 2 ? 2.2 : 1), z1: z + (side % 2 ? 2.2 : 1), y1: 1.45, what: "car" });
     }
     for (let i = 0; i < 20; i++) {
       const side = i % 4, along = -30 + Math.floor(i / 4) * 14;
@@ -407,10 +468,13 @@ export class TestRoom {
       bld.position.set(x * 1000, 0, z * 1000);
       bld.rotation.y = side % 2 ? Math.PI / 2 : 0;
       f.add(bld);
+      // Its walls stop the drone; its roof is a place to land.
+      const hx = side % 2 ? 5.6 : w / 2 + 0.1, hz = side % 2 ? w / 2 + 0.1 : 5.6;
+      this.solids.push({ kind: "box", x0: x - hx, x1: x + hx, z0: z - hz, z1: z + hz, y1: h + 0.4, what: "roof" });
     }
     f.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh && m !== road && m !== pave && m !== grass) m.castShadow = true;
+      if (m.isMesh && m !== pave && m !== grass && !this.world?.group.getObjectById(m.id)) m.castShadow = true;
     });
     // The drone's shadow, a soft spot under it, so you can judge its height.
     const spot = document.createElement("canvas");
@@ -605,10 +669,13 @@ export class TestRoom {
     this.street.group.visible = mode === "street";
     const outside = mode !== "car";
     this.sky.visible = outside;
-    this.scene.background = new THREE.Color(outside ? "#D6E4EE" : "#1A222E");
-    this.scene.fog = outside ? new THREE.Fog("#D6E4EE", mode === "street" ? 40000 : 30000, 85000) : null;
+    this.scene.background = new THREE.Color(!outside ? "#1A222E" : mode === "drone" ? "#A8C7E5" : "#D6E4EE");
+    // The drone world is 2 km wide: the haze starts far away, and the sky is pushed out to the horizon.
+    this.scene.fog = !outside ? null : mode === "drone" ? new THREE.Fog("#A8C7E5", 600_000, LIGHT ? 6_000_000 : 11_000_000) : new THREE.Fog("#D6E4EE", mode === "street" ? 40000 : 30000, 85000);
+    this.sky.visible = outside && mode !== "drone";
+    this.bigSky.visible = mode === "drone";
     const sc = this.sun.shadow.camera;
-    if (mode === "drone") Object.assign(sc, { left: -6000, right: 6000, top: 6000, bottom: -6000 });
+    if (mode === "drone") Object.assign(sc, { left: -40000, right: 40000, top: 40000, bottom: -40000 });
     else if (mode === "radar") Object.assign(sc, { left: -6000, right: 6000, top: 6000, bottom: -6000 });
     else if (mode === "street") Object.assign(sc, { left: -16000, right: 16000, top: 16000, bottom: -16000, far: 60000 });
     else Object.assign(sc, { left: -3000, right: 3000, top: 2600, bottom: -2600 });
@@ -623,9 +690,10 @@ export class TestRoom {
       this.sun.position.set(-1500, 4500, 2200);
       this.sun.target.position.set(0, 0, 0);
     }
-    this.sun.shadow.camera.far = mode === "street" ? 60000 : 12000;
+    this.sun.shadow.camera.far = mode === "street" ? 60000 : mode === "drone" ? 400000 : 12000;
     sc.updateProjectionMatrix();
     if (changed || !this.last) this.setCam(mode === "drone" ? "chase" : "orbit", true);
+    else if (mode !== "drone" && DRONE_CAMS.includes(this.cam)) this.setCam("chase");
   }
 
   // ─── The street ─────────────────────────────────────────────────────────────
@@ -678,6 +746,7 @@ export class TestRoom {
     const f = this.focus();
     const cam = this.camera;
     const k = this.snap ? 1 : 0.1;
+    const jump = this.snap; // after a reset or a "Go to": straight there, no glide
     this.snap = false;
     if (this.cam === "orbit") {
       // Turn around it with the mouse; the camera comes along when it moves.
@@ -687,9 +756,11 @@ export class TestRoom {
       this.controls.update();
     } else if (this.cam === "chase") {
       if (this.mode === "drone") {
-        const h = this.flight.attitude().heading, p = this.drone.position;
-        cam.position.lerp(new THREE.Vector3(p.x - Math.cos(h) * 1500, p.y + 800, p.z - Math.sin(h) * 1500), k * 0.8);
-        cam.lookAt(p.x + Math.cos(h) * 600, p.y + 100, p.z + Math.sin(h) * 600);
+        const { yaw, pitch } = this.lookNow();
+        const h = this.flight.attitude().heading + yaw, p = this.drone.position, z = this.chaseZoom;
+        const el = Math.max(-0.15, Math.min(1.35, 0.49 + pitch)), d = 1700 * z;
+        cam.position.lerp(new THREE.Vector3(p.x - Math.cos(h) * Math.cos(el) * d, p.y + Math.sin(el) * d, p.z - Math.sin(h) * Math.cos(el) * d), jump ? 1 : yaw || pitch ? Math.min(1, k * 2) : k * 0.8);
+        cam.lookAt(p.x + Math.cos(h) * 600 * (1 - Math.abs(yaw) / Math.PI), p.y + 100, p.z + Math.sin(h) * 600 * (1 - Math.abs(yaw) / Math.PI));
       } else if (this.mode === "street") {
         // Behind the first car of the queue (or the waiting line), at a driver's height.
         const c = this.street.leadCar() ?? { x: -9000, z: 1600 };
@@ -704,6 +775,18 @@ export class TestRoom {
         cam.position.lerp(back, k);
         cam.lookAt(this.x + Math.cos(this.heading) * 300, 40, this.z + Math.sin(this.heading) * 300);
       }
+    } else if (this.cam === "far" && this.mode === "drone") {
+      // Far behind and high up: to see where you are going in the big world.
+      const { yaw, pitch } = this.lookNow();
+      const h = this.flight.attitude().heading + yaw, p = this.drone.position, z = this.chaseZoom;
+      const el = Math.max(0, Math.min(1.4, 0.46 + pitch)), d = 10000 * z;
+      cam.position.lerp(new THREE.Vector3(p.x - Math.cos(h) * Math.cos(el) * d, p.y + Math.sin(el) * d, p.z - Math.sin(h) * Math.cos(el) * d), jump ? 1 : yaw || pitch ? Math.min(1, k * 2) : k * 0.5);
+      cam.lookAt(p.x + Math.cos(h) * 4000, p.y, p.z + Math.sin(h) * 4000);
+    } else if (this.cam === "cine" && this.mode === "drone") {
+      // A film camera turning slowly round the drone, a little below it, looking up.
+      const p = this.drone.position, a = this.clock * 0.18, r = 4200 * this.chaseZoom;
+      cam.position.lerp(new THREE.Vector3(p.x + Math.cos(a) * r, p.y + 600 + Math.sin(this.clock * 0.3) * 500, p.z + Math.sin(a) * r), jump ? 1 : k * 0.6);
+      cam.lookAt(p.x, p.y + 100, p.z);
     } else if (this.cam === "fpv") {
       if (this.mode === "drone") {
         // A racing drone's camera: on the nose, tilted up 20°.
@@ -739,6 +822,14 @@ export class TestRoom {
       cam.lookAt(c.x, 0, c.z);
       cam.up.set(0, 1, 0);
     }
+    // In the big world the following cameras stay above the hills (not inside a mountain behind the drone).
+    if (this.mode === "drone" && (this.cam === "chase" || this.cam === "far" || this.cam === "cine")) {
+      const c = cam.position, gh = this.world ? this.world.height(c.x / 1000, c.z / 1000) : groundAt(c.x / 1000, c.z / 1000), low = (Math.max(gh, SEA_Y) + 1.5) * 1000 + 160;
+      if (c.y < low) {
+        c.y = low;
+        cam.lookAt(this.drone.position.x, this.drone.position.y + 100, this.drone.position.z);
+      }
+    }
     this.lastFocus.copy(f);
   }
 
@@ -748,17 +839,22 @@ export class TestRoom {
     if (!this.isOpen) return;
     if ((e.target as HTMLElement)?.closest?.("input, textarea, select")) return;
     // 1–4: the cameras, in every room.
-    if (["1", "2", "3", "4"].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const n = Number(e.key);
+    if (n >= 1 && n <= CAMS.length && !e.ctrlKey && !e.metaKey && !e.altKey && (this.mode === "drone" || !DRONE_CAMS.includes(CAMS[n - 1]))) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (down) this.setCam(CAMS[Number(e.key) - 1]);
+      if (down) this.setCam(CAMS[n - 1]);
       return;
     }
     if (this.mode !== "drone") return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (!["w", "a", "s", "d", "q", "e", " ", "ArrowUp", "ArrowDown", "r"].includes(k)) return;
+    if (!["w", "a", "s", "d", "q", "e", " ", "ArrowUp", "ArrowDown", "r", "f"].includes(k)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
+    if (k === "f") {
+      if (down && !e.repeat) this.toggleFast();
+      return;
+    }
     if (down && !e.repeat && k === " ") this.toggleArm();
     else if (down && !e.repeat && k === "r") this.reset();
     if (down) this.keys.add(k);
@@ -774,6 +870,13 @@ export class TestRoom {
     this.hasRc = hasRc;
     if (!canArm && this.flight.armed) this.flight.arm(false);
   }
+
+  /** Fast mode on or off (the onFast callback updates the button). */
+  toggleFast() {
+    this.fast = !this.fast;
+    this.onFast(this.fast);
+  }
+  onFast: (on: boolean) => void = () => undefined;
 
   toggleArm() {
     if (this.flight.armed) return void this.flight.arm(false);
@@ -791,17 +894,25 @@ export class TestRoom {
     const k = this.keys, axis = (a: string, b: string) => (k.has(a) ? 1 : 0) - (k.has(b) ? 1 : 0);
     // No receiver signal: a real controller "fails safe" and comes down slowly.
     if (!this.hasRc) return { climb: -0.4, forward: 0, right: 0, turn: 0 };
-    return { climb: axis("ArrowUp", "ArrowDown"), forward: axis("w", "s"), right: axis("d", "a"), turn: axis("e", "q") };
+    return { climb: axis("ArrowUp", "ArrowDown"), forward: axis("w", "s"), right: axis("d", "a"), turn: axis("e", "q"), sport: this.fast };
   }
 
-  /** Is this point (metres) inside a tree, a lamp, a bench, a parked car or a hoop? Past 21 m it hit a building. */
+  /**
+   * Is this point (metres) inside a tree, a lamp, a wall or a hoop? Flat tops
+   * (roofs, cars, benches, boats, the pier) stop the drone only from the side:
+   * from above it lands on them (see droneFloor).
+   */
   private droneBlocked = (x: number, y: number, z: number) => {
-    if (Math.abs(x) > 21 || Math.abs(z) > 21 || y > 60) return true;
+    if (Math.hypot(x, z) > WORLD_R || y > 2600) {
+      this.crashWhy = "far";
+      return true;
+    }
     const m = 0.2; // the props stick out about this far
     for (const s of this.solids) {
       if (s.kind === "cyl") {
-        if (y > s.y0 - m && y < s.y1 + m && Math.hypot(x - s.x, z - s.z) < s.r + m) return true;
-      } else if (x > s.x0 - m && x < s.x1 + m && z > s.z0 - m && z < s.z1 + m && y < s.y1 + m) return true;
+        const top = s.what ? s.y1 - 0.03 : s.y1 + m;
+        if (y > s.y0 - m && y < top && Math.hypot(x - s.x, z - s.z) < s.r + m) return true;
+      } else if (x > s.x0 - m && x < s.x1 + m && z > s.z0 - m && z < s.z1 + m && y < (s.what ? s.y1 - 0.03 : s.y1 + m) && y > (s.y0 ?? -1e9)) return true;
     }
     // A hoop: its ring and its pole. Through the middle is free.
     const R = HOOP_R / 1000, T = HOOP_TUBE / 1000, cy = HOOP_Y / 1000 + 0.14;
@@ -813,6 +924,40 @@ export class TestRoom {
       if (Math.abs(side) < 0.04 + m && y < cy - R) return true;
     }
     return false;
+  };
+
+  /**
+   * The surface under the drone (metres): the highest flat top below `y` —
+   * a roof, a car, a boat… — or the ground (the park, the streets, the hills),
+   * or the sea. Remembers what it is, for the status line.
+   */
+  private droneFloor = (x: number, y: number, z: number) => {
+    // The ground: the park and pavements are 16 cm up, the streets at 0, then hills or water.
+    const ax = Math.abs(x), az = Math.abs(z);
+    let floor: number, what = "ground";
+    if (ax < 16 && az < 16) floor = 0;
+    else {
+      const gy = this.world ? this.world.height(x, z) : groundAt(x, z);
+      if (gy < SEA_Y) {
+        floor = SEA_Y - 0.16;
+        what = "water";
+      } else {
+        // On a city block's pavement (blocks are 56 m, every 70 m), or in the street.
+        const bx = ((x % 70) + 70) % 70, bz = ((z % 70) + 70) % 70;
+        const onBlock = (bx < 28 || bx > 42) && (bz < 28 || bz > 42) && gy === 0 && ax > 42;
+        floor = gy - 0.16 + (onBlock ? 0.15 : 0);
+      }
+    }
+    for (const s of this.solids) {
+      if (!s.what || s.y1 > y + 0.05 || s.y1 <= floor) continue;
+      const inside = s.kind === "cyl" ? Math.hypot(x - s.x, z - s.z) < s.r : x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1;
+      if (inside) {
+        floor = s.y1;
+        what = s.what;
+      }
+    }
+    this.onWhat = what;
+    return floor;
   };
 
   /** Did the drone go through a hoop between `a` and `b` (metres)? */
@@ -837,7 +982,15 @@ export class TestRoom {
     this.clock += dt;
     for (let t = 0; t < dt; t += 0.005) {
       const before = f.pos.clone();
-      f.step(Math.min(0.005, dt - t), this.sticks(), this.droneBlocked);
+      const was = f.state;
+      f.step(Math.min(0.005, dt - t), this.sticks(), this.droneBlocked, this.droneFloor);
+      // Down on the sea: drones don't swim.
+      if (f.state === "landed" && this.onWhat === "water") {
+        f.state = "crashed";
+        f.armed = false;
+        this.crashWhy = "water";
+      }
+      if (f.state === "crashed" && was !== "crashed" && !this.crashWhy) this.crashWhy = "hit";
       const g = f.state === "flying" ? this.gateCrossed(before, f.pos) : -1;
       if (g >= 0 && g === this.nextGate) {
         if (g === 0) this.lapStart = this.clock;
@@ -858,13 +1011,16 @@ export class TestRoom {
     }
     const p = this.drone.position.set(f.pos.x * 1000, f.pos.y * 1000 + 160, f.pos.z * 1000); // the plaza is 16 cm up
     this.drone.quaternion.copy(f.q);
-    this.blob.position.set(p.x, 170, p.z);
-    const k = Math.min(1, (p.y - 160) / 8000);
+    this.world?.step(this.clock);
+    // The soft shadow spot sits on whatever is under the drone.
+    const under = this.droneFloor(f.pos.x, f.pos.y + 0.01, f.pos.z) * 1000 + 160;
+    this.blob.position.set(p.x, under + 10, p.z);
+    const k = Math.min(1, (p.y - under) / 8000);
     this.blob.scale.setScalar(1 + k * 1.5);
     (this.blob.material as THREE.MeshBasicMaterial).opacity = 1 - k * 0.85;
     // The sun's shadows follow the drone around the field.
-    this.sun.target.position.set(p.x, 0, p.z);
-    this.sun.position.set(p.x - 3000, 8000, p.z + 4000);
+    this.sun.target.position.set(p.x, p.y - 2000, p.z);
+    this.sun.position.set(p.x + SUN_DIR.x * 190000, p.y + SUN_DIR.y * 190000, p.z + SUN_DIR.z * 190000);
     const rps = (a: Arm) => Math.sqrt(Math.max(0, f.thrust[a]) / 8.5) * 130 * (a === "FL" || a === "RR" ? -1 : 1);
     this.droneFrame?.setSpins([rps("FR"), rps("FL"), rps("RL"), rps("RR")]);
     const w = this.words;
@@ -873,11 +1029,14 @@ export class TestRoom {
       : this.lastLap !== null
         ? ` · ${w.lap ?? "Lap"} ${this.lastLap.toFixed(1)} s (${w.best ?? "best"} ${this.bestLap!.toFixed(1)} s)`
         : "";
-    if (f.state === "crashed") this.onStatus(w.crashed ?? "Crashed", "bad");
+    const far = Math.hypot(f.pos.x, f.pos.z);
+    const where = `${far > 30 ? ` · ${Math.round(far)} m ${w.fromHome ?? "from home"}` : ""}${this.fast ? ` · ${w.fastOn ?? "Fast"}` : ""}`;
+    const on = f.state === "landed" && this.onWhat && this.onWhat !== "ground" ? ` · ${w[`on.${this.onWhat}`] ?? this.onWhat}` : "";
+    if (f.state === "crashed") this.onStatus(this.crashWhy === "water" ? w.splash ?? "Splash!" : this.crashWhy === "far" ? w.tooFar ?? "Too far" : w.crashed ?? "Crashed", "bad");
     else if (!this.canArm) this.onStatus(w.noPower ?? "No power", "warn");
     else if (!this.hasRc) this.onStatus(w.noRc ?? "No radio", "warn");
-    else if (!f.armed) this.onStatus((w.disarmed ?? "Disarmed") + race, "warn");
-    else this.onStatus(`${f.state === "flying" ? w.flying ?? "Flying" : w.armed ?? "Armed"} · ${f.pos.y.toFixed(1)} m${race}`, "ok");
+    else if (!f.armed) this.onStatus((w.disarmed ?? "Disarmed") + on + where + race, "warn");
+    else this.onStatus(`${f.state === "flying" ? w.flying ?? "Flying" : w.armed ?? "Armed"} · ${f.pos.y.toFixed(1)} m${on}${where}${race}`, "ok");
   }
 
   /** Prop speeds for the bench's copy of the frame (turns per second, FR FL RL RR). */
@@ -902,9 +1061,21 @@ export class TestRoom {
     this.car.rotation.y = -this.heading;
   }
 
+  /** The drone, straight to a place of the world (on top of what is there), ready to take off. */
+  goTo(id: string) {
+    const pl = this.world?.places.find((p) => p.id === id);
+    if (!pl || this.mode !== "drone") return;
+    const y = this.droneFloor(pl.x, 5000, pl.z);
+    this.flight.reset(pl.x, pl.z, y);
+    this.crashWhy = null;
+    this.lapStart = null;
+    this.setCam(this.cam === "orbit" || this.cam === "top" ? "chase" : this.cam, true);
+  }
+
   /** Put things back where they started: the car, the drone (and the race), the radar room's things. */
   reset() {
     this.flight.reset(0, 0);
+    this.crashWhy = null;
     this.nextGate = 0;
     this.lapStart = null;
     this.showGates();
@@ -1139,17 +1310,44 @@ export class TestRoom {
       const p = this.floorAt(e);
       const dx = p ? t.x - p.x : 0, dz = p ? t.z - p.z : 0;
       this.dragging = { set: (x, z) => this.moveThing(t.name, x + dx, z + dz), thing: t };
+    } else if (this.mode === "drone" && (this.cam === "chase" || this.cam === "far" || this.cam === "cine")) {
+      // Drag to look round the drone; let go and the camera comes back behind it.
+      Object.assign(this.look, { dragging: true, x: e.clientX, y: e.clientY, at: this.clock });
+      return;
     } else return;
     this.controls.enabled = false;
   }
 
+  /** How far the camera is turned round the drone now: held while dragging, easing back 2 s after. */
+  private lookNow() {
+    const L = this.look;
+    if (!L.dragging && this.clock - L.at > 2) {
+      L.yaw *= 0.95;
+      L.pitch *= 0.95;
+      if (Math.abs(L.yaw) < 0.002) L.yaw = 0;
+      if (Math.abs(L.pitch) < 0.002) L.pitch = 0;
+    }
+    return L;
+  }
+
   private move(e: PointerEvent) {
+    if (this.look.dragging) {
+      const L = this.look;
+      L.yaw += (e.clientX - L.x) * 0.008;
+      L.pitch = Math.max(-0.6, Math.min(0.9, L.pitch + (e.clientY - L.y) * 0.006));
+      L.yaw = Math.atan2(Math.sin(L.yaw), Math.cos(L.yaw));
+      L.x = e.clientX;
+      L.y = e.clientY;
+      L.at = this.clock;
+      return;
+    }
     if (!this.dragging) return;
     const p = this.floorAt(e);
     if (p) this.dragging.set(p.x, p.z);
   }
 
   private up() {
+    this.look.dragging = false;
     this.dragging = null;
     this.controls.enabled = this.cam === "orbit";
   }

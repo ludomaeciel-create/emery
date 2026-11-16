@@ -29,6 +29,8 @@ export interface Sticks {
   forward: number;
   right: number;
   turn: number;
+  /** Fast mode: lean further, climb faster (like a racing quad's sport mode). */
+  sport?: boolean;
 }
 
 export type FlightState = "landed" | "flying" | "crashed";
@@ -48,8 +50,9 @@ export class QuadFlight {
   /** Small gusts of air: a real drone is never perfectly balanced. */
   private gust = new THREE.Vector3();
 
-  reset(x: number, z: number) {
-    this.pos.set(x, 0, z);
+  /** Back on the ground (or on a roof, at height `y`), still, disarmed. */
+  reset(x: number, z: number, y = 0) {
+    this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
     this.q.identity();
     this.w.set(0, 0, 0);
@@ -76,8 +79,11 @@ export class QuadFlight {
     return new THREE.Vector3(0, 1, 0).applyQuaternion(this.q).angleTo(new THREE.Vector3(0, 1, 0));
   }
 
-  /** One step of `dt` seconds. `blocked(x, y, z)` says if that point (m) is inside a wall or a box. */
-  step(dt: number, sticks: Sticks, blocked: (x: number, y: number, z: number) => boolean) {
+  /**
+   * One step of `dt` seconds. `blocked(x, y, z)` says if that point (m) is inside a wall or a box;
+   * `floor(x, y, z)` is the height of what is under it (the ground, a roof, a car…).
+   */
+  step(dt: number, sticks: Sticks, blocked: (x: number, y: number, z: number) => boolean, floor: (x: number, y: number, z: number) => number = () => 0) {
     if (this.state === "crashed") return;
     const { roll, pitch } = this.attitude();
     // ─ The flight controller ─
@@ -85,13 +91,14 @@ export class QuadFlight {
     if (this.armed) {
       const hover = (MASS * G) / 4;
       const vy = this.vel.y;
-      const climbErr = sticks.climb * MAX_CLIMB - vy;
+      const climbErr = sticks.climb * (sticks.sport ? 4 : MAX_CLIMB) - vy;
       this.climbI = Math.max(-2, Math.min(2, this.climbI + climbErr * dt));
       const tiltComp = 1 / Math.max(0.5, Math.cos(roll) * Math.cos(pitch));
       const base = this.state === "landed" && sticks.climb <= 0 ? 0.6 : (hover + 1.6 * climbErr + 0.8 * this.climbI) * tiltComp;
       // Body torques wanted: level out, lean with the sticks, turn at the asked rate.
-      const tx = 2.4 * (sticks.right * MAX_TILT - roll) - 0.32 * this.w.x;
-      const tz = 2.4 * (-sticks.forward * MAX_TILT - pitch) - 0.32 * this.w.z;
+      const maxTilt = sticks.sport ? 0.62 : MAX_TILT;
+      const tx = 2.4 * (sticks.right * maxTilt - roll) - 0.32 * this.w.x;
+      const tz = 2.4 * (-sticks.forward * maxTilt - pitch) - 0.32 * this.w.z;
       const ty = 0.25 * (-sticks.turn * MAX_YAW_RATE - this.w.y);
       for (const m of ["M1", "M2", "M3", "M4"] as Out[]) {
         const [px, pz] = POS[ASSUMED[m]];
@@ -125,7 +132,8 @@ export class QuadFlight {
       this.gust.y += (r() * 0.02 - this.gust.y) * Math.min(1, dt * 3);
       torque.add(this.gust);
     }
-    const onGround = this.pos.y <= 0.001;
+    const ground = floor(this.pos.x, this.pos.y + 0.01, this.pos.z);
+    const onGround = this.pos.y <= ground + 0.001;
     if (onGround && this.state !== "flying") torque.set(0, 0, 0);
     this.w.x += (torque.x / I.x - 0.5 * this.w.x) * dt;
     this.w.y += (torque.y / I.y - 1.5 * this.w.y) * dt;
@@ -134,21 +142,24 @@ export class QuadFlight {
     const spin = new THREE.Quaternion().setFromAxisAngle(this.w.clone().normalize(), this.w.length() * dt);
     if (this.w.lengthSq() > 0) this.q.multiply(spin).normalize();
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.q);
-    const drag = new THREE.Vector3(this.vel.x * 1.1, this.vel.y * 0.6, this.vel.z * 1.1);
+    // Air holds it back. In fast mode a little less (the frame is trimmed for speed): about 25 m/s.
+    const k = sticks.sport ? 0.3 : 1.1;
+    const drag = new THREE.Vector3(this.vel.x * k, this.vel.y * 0.6, this.vel.z * k);
     const acc = up.multiplyScalar(total / MASS).add(new THREE.Vector3(0, -G, 0)).sub(drag);
     this.vel.addScaledVector(acc, dt);
     const next = this.pos.clone().addScaledVector(this.vel, dt);
-    if (next.y <= 0) {
-      // Touching the floor: a soft landing is fine, tipped over or fast is a crash.
-      const hard = this.vel.y < -2.5 || this.tilt() > 0.9;
-      next.y = 0;
+    const below = floor(next.x, this.pos.y + 0.05, next.z);
+    if (next.y <= below) {
+      // Touching the floor (or a roof, a car…): a soft landing is fine; tipped over, fast down or fast sideways is a crash.
+      const hard = this.vel.y < -2.5 || this.tilt() > 0.9 || Math.hypot(this.vel.x, this.vel.z) > 3.5;
+      next.y = below;
       this.vel.set(0, 0, 0);
       if (this.state === "flying") {
         this.state = hard ? "crashed" : "landed";
         if (!hard) this.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -this.attitude().heading);
       }
       if (this.state === "crashed") this.armed = false;
-    } else if (next.y > 0.02) this.state = "flying";
+    } else if (next.y > below + 0.02) this.state = "flying";
     if (this.state === "flying" && blocked(next.x, next.y, next.z)) {
       this.state = "crashed";
       this.armed = false;
