@@ -848,10 +848,10 @@ export class TestRoom {
     }
     if (this.mode !== "drone") return;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if (!["w", "a", "s", "d", "q", "e", " ", "ArrowUp", "ArrowDown", "r", "f"].includes(k)) return;
+    if (!["w", "a", "s", "d", "q", "e", " ", "ArrowUp", "ArrowDown", "r", "b"].includes(k)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (k === "f") {
+    if (k === "b") {
       if (down && !e.repeat) this.toggleFast();
       return;
     }

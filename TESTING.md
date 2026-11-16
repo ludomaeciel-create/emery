@@ -451,7 +451,7 @@ The lab's compiler now knows what beginner programs use every day. Each line bel
 
 Open the Quadcopter project → Run → Lab tools → Test room.
 
-- [ ] Take off and fly up (↑, and F for fast). From high up you see the city, green hills with forests, snowy mountains to the north, the beach and the sea to the south. The sea mirrors the sky and the clouds (on a PC).
+- [ ] Take off and fly up (↑, and B for fast; F is full screen again). From high up you see the city, green hills with forests, snowy mountains to the north, the beach and the sea to the south. The sea mirrors the sky and the clouds (on a PC).
 - [ ] **📍 Go to…** menu: try each place. The drone appears there, landed and ready: the tallest tower (helipad), the village church tower, the farm, the mountain hut (1,750 m up), the pier, a boat, the big island. The status line says what it stands on.
 - [ ] Land gently on a roof, a car, the pier, a boat: it stays landed ("on a roof"…). Landing too fast or tipped over is a crash. Landing on the water: "Splash!".
 - [ ] Animals: cows and deer on the hills, sheep and horses in the farm field (they walk and stop to eat), dolphins jumping off the beach, a whale further out (it blows every 20 seconds).
