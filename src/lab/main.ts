@@ -3523,7 +3523,7 @@ function fixMistake() {
 function emeryDefault(): string {
   if (!circuit.parts.length) return lt("lab.e.empty");
   const leds = [...(solved?.leds.values() ?? [])];
-  if (leds.some((l) => l.level > 1.6)) return lt("lab.e.burn");
+  if (leds.some((l) => l.level > 1.5)) return lt("lab.e.burn");
   const chan: Record<string, LabKey> = { R: "lab.c.red", G: "lab.c.green", B: "lab.c.blue" };
   const lit = leds.filter((l) => l.level > 0).map((l) => (l.id.includes(":") ? `${label(l.id.split(":")[0])} (${lt(chan[l.id.split(":")[1]])})` : label(l.id)));
   if (running && lit.length) {

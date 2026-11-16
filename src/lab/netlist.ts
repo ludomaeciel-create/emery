@@ -46,7 +46,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating";
+  kind: "short" | "noResistor" | "tooMuch" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating";
   part: string;
   /** Pin name for pin problems. */
   pin?: string;
@@ -612,6 +612,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       const mA = (live.ledAmps.get(d.id) ?? 0) * 1000;
       const l = leds.get(d.id)!;
       leds.set(d.id, { ...l, mA: Math.round(mA * 10) / 10, level: mA <= 0.05 ? 0 : mA / 14 });
+      // A resistor is there but too small: the LED still gets too much current.
+      if (mA > 21 && l.problem === null && !d.id.includes(":") && !flagged.has(`m${d.id}`)) problems.push({ kind: "tooMuch", part: d.id }), flagged.add(`m${d.id}`);
     }
   const volts = (ref: PinRef): number | null => (live ? live.v(netOf(ref)) : null);
   const buzzers = new Set<string>();

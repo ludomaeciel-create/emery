@@ -120,6 +120,11 @@ const BURNT = t(
   "Attention : trop de courant passe dans la LED — elle brûlerait. Mets une résistance dans la boucle.",
   "Tahadhari: mkondo mwingi mno unapita kwenye LED — ingeungua. Weka resista kwenye kitanzi.",
 );
+const SMALL_RES = t(
+  "There is a resistor, but it is too small: too much current still flows and a real LED would burn. Click the resistor and choose 220 Ω.",
+  "Il y a une résistance, mais elle est trop petite : trop de courant passe encore et une vraie LED grillerait. Clique sur la résistance et choisis 220 Ω.",
+  "Kuna resista, lakini ni ndogo mno: mkondo mwingi bado unapita na LED halisi ingeungua. Bofya resista na uchague 220 Ω.",
+);
 const BACKWARDS = t(
   "The LED is the wrong way round: its long leg (+) must face 5V. Turn it with the Turn button (or R).",
   "La LED est à l'envers : sa longue patte (+) doit être du côté du 5V. Tourne-la avec le bouton Tourner (ou R).",
@@ -136,7 +141,8 @@ function oneLedLit(api: LabTestApi): TestResult {
   if (!has(api, "led")) return fail(NO_LED);
   if (api.problems().includes("short")) return fail(SHORT);
   const leds = api.leds();
-  if (leds.some((l) => l.problem === "noResistor" || l.level > 1.5)) return fail(BURNT);
+  if (leds.some((l) => l.problem === "noResistor")) return fail(BURNT);
+  if (leds.some((l) => l.level > 1.5)) return fail(SMALL_RES);
   if (leds.some((l) => l.level >= LIT)) return OK;
   if (leds.some((l) => l.problem === "backwards")) return fail(BACKWARDS);
   return fail(NOT_LIT);
