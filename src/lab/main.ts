@@ -3595,9 +3595,214 @@ interface ChatMsg {
   /** A whole new circuit Emery suggests, as a Project Builder plan. */
   plan?: Plan;
 }
-const chat = { open: false, busy: false, msgs: [] as ChatMsg[], draft: "" };
+const chat = { open: false, busy: false, msgs: [] as ChatMsg[], draft: "", key: "" };
+type BuilderContext = { title: string; summary: string; history: string[] };
 /** Where this project came from: the Project Builder conversation, if any. */
-let builderContext: { title: string; summary: string; history: string[] } | null = null;
+let builderContext: BuilderContext | null = null;
+/** A plan just arrived from the Project Builder: its chat starts with that context. */
+let pendingBuilder: BuilderContext | null = null;
+
+// Each project has its own chat with Emery, kept on this computer (per person).
+function chatProjectKey(): string {
+  if (project.kind === "ready") return project.ready.id === "plan" ? `plan:${project.ready.texts?.title ?? ""}` : `ready:${project.ready.id}`;
+  return `free:${project.name ?? ""}`;
+}
+const chatStoreKey = () => `emery.lab.chat.${me.id}.${chatProjectKey()}`;
+
+/** Load this project's chat, if the project changed since the chat was last shown. */
+function ensureChat() {
+  const key = chatStoreKey();
+  if (key === chat.key) return;
+  const prev = chat.key, prevMsgs = chat.msgs;
+  chat.key = key;
+  chat.draft = "";
+  let saved: { msgs?: ChatMsg[]; builder?: BuilderContext | null } | null = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(key) ?? "null");
+  } catch {
+    saved = null;
+  }
+  if (saved?.msgs) {
+    chat.msgs = saved.msgs;
+    builderContext = saved.builder ?? null;
+    return;
+  }
+  chat.msgs = [];
+  builderContext = pendingBuilder && key.endsWith(`plan:${pendingBuilder.title}`) ? pendingBuilder : null;
+  // An unnamed bench that just got its name keeps its chat.
+  if (prev.endsWith(".free:") && key.includes(".free:") && prev.split(".free:")[0] === key.split(".free:")[0] && prevMsgs.length) {
+    chat.msgs = prevMsgs;
+    saveChat();
+  }
+}
+
+function saveChat() {
+  try {
+    const msgs = chat.msgs.slice(-40).map((m) => ({ ...m, code: m.code && m.code.length > 6000 ? undefined : m.code }));
+    localStorage.setItem(chat.key, JSON.stringify({ msgs, builder: builderContext }));
+  } catch {
+    /* full: the chat still works, it just isn't kept */
+  }
+}
+
+/** Everything Emery should know about where this project is going. */
+function projectKnowledge(): string {
+  const say = (k: string, v?: Record<string, string | number>) => lt(k as LabKey, v);
+  if (project.kind === "ready" && project.step < project.ready.steps.length + 1) {
+    const r = project.ready, total = r.steps.length;
+    if (project.step <= total && (project.diy || project.step < total)) {
+      const step = Math.max(1, project.step);
+      const after = circuitAt(r, step, project.fixed), before = circuitAt(r, step - 1, project.fixed);
+      const name = nameIn(after);
+      const steps = (r.texts?.steps ?? []).map((x, i) => `${i + 1}. ${x}${i + 1 === step ? "  <- the student is here" : ""}`).join("\n");
+      const now = stepInstructions(before, after, name, say).join(" ");
+      const issues = project.diy ? checkStep(after, circuit, name, say) : null;
+      return (
+        `This is a guided build, step ${step} of ${total}. The student builds it part by part.\n` +
+        (steps ? `All the steps:\n${steps}\n` : "") +
+        `What this step asks: ${now}\n` +
+        (issues ? (issues.ok ? "The student's bench matches this step.\n" : `What is still different from this step: ${issues.issues.join("; ")}\n`) : "") +
+        `The finished circuit:\n${listCircuit(circuitAt(r, total, project.fixed))}\n`
+      );
+    }
+  }
+  const l = courseTestLesson();
+  if (l) {
+    return (
+      `The student is doing the lab test of lesson ${lessonNumber(l.id)} "${l.title.en}". The task: ${l.test.task.en}\n` +
+      (l.test.tips?.length ? `Tips: ${l.test.tips.map((t) => t.en).join(" ")}\n` : "") +
+      (l.test.solution ? `One right answer:\n${listCircuit(l.test.solution())}\n` : "") +
+      `It is a test: explain and give hints, never the whole answer.\n`
+    );
+  }
+  return "";
+}
+
+/** A circuit as text: its parts, where they are plugged in, and its wires and resistors. */
+function listCircuit(c: Circuit): string {
+  const name = nameIn(c);
+  const parts = c.parts.map((p) => {
+    const ins = insertion(c, p);
+    return `${p.id} (${name(p.id)})${ins ? ": " + Object.entries(ins).map(([leg, r]) => `${leg} in ${r.pin}`).join(", ") : ""}`;
+  });
+  const links = c.links.map((l) => `${l.type}${l.type === "resistor" ? " " + ohms(l.ohms ?? 220) : ""} ${l.a.part}.${l.a.pin} -> ${l.b.part}.${l.b.pin}`);
+  return `${parts.join("\n")}\n${links.join("\n")}`;
+}
+
+/** What "show me how" plays: the steps from here to the end, or the lesson's answer. */
+function showHowFrames(): { c: Circuit; caption: string }[] | null {
+  const pr = project;
+  if (pr.kind !== "ready") return null;
+  const r = pr.ready, total = r.steps.length;
+  if (!pr.diy || pr.step > total || !total) return null;
+  const from = Math.max(1, pr.step);
+  let ks = Array.from({ length: total - from + 1 }, (_, i) => from + i);
+  if (ks.length > 8) ks = [...ks.slice(0, 6), ...ks.slice(-2)];
+  return ks.map((k) => ({
+    c: circuitAt(r, k, pr.fixed),
+    caption: k === total ? lt("lab.chat.peekLast", { n: k, total, what: r.texts?.steps?.[k - 1] ?? "" }) : lt("lab.chat.peekStep", { n: k, total, what: r.texts?.steps?.[k - 1] ?? "" }),
+  }));
+}
+
+/** Pictures of circuits, cropped to the parts, then the student's own bench back as it was. */
+async function circuitPictures(cs: Circuit[]): Promise<string[]> {
+  const raw: string[] = [];
+  let crop: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  try {
+    const r = bench.canvas.getBoundingClientRect();
+    for (const c of cs) {
+      bench.sync(c, false);
+      raw.push(bench.snapshot());
+      for (const p of c.parts) {
+        const f = footprint(p);
+        for (const [x, z] of [[f.x0, f.z0], [f.x1, f.z0], [f.x0, f.z1], [f.x1, f.z1]]) {
+          const q = bench.screen(new THREE.Vector3(x, 0, z));
+          const u = (q.x - r.left) / r.width, v = (q.y - r.top) / r.height;
+          crop = crop ? { x0: Math.min(crop.x0, u), y0: Math.min(crop.y0, v), x1: Math.max(crop.x1, u), y1: Math.max(crop.y1, v) } : { x0: u, y0: v, x1: u, y1: v };
+        }
+      }
+    }
+  } finally {
+    bench.sync(circuit, false);
+    for (const id of burnt) bench.setBurnt(id, true);
+    bench.select(selected);
+    resolve();
+  }
+  if (!crop) return raw;
+  const c = crop;
+  return Promise.all(raw.map((src) => new Promise<string>((done) => {
+    const full = new Image();
+    full.onload = () => {
+      const pad = 0.06;
+      const x0 = Math.max(0, c.x0 - pad) * full.width, y0 = Math.max(0, c.y0 - pad) * full.height;
+      const w = Math.min(1, c.x1 + pad) * full.width - x0, hh = Math.min(1, c.y1 + pad) * full.height - y0;
+      if (w < 20 || hh < 20) return done(src);
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(w);
+      cv.height = Math.round(hh);
+      cv.getContext("2d")!.drawImage(full, x0, y0, w, hh, 0, 0, w, hh);
+      done(cv.toDataURL("image/png"));
+    };
+    full.onerror = () => done(src);
+    full.src = src;
+  })));
+}
+
+let showHowTimer = 0;
+/** Emery's "show me how": 30 seconds of pictures, step after step, then they go away. */
+async function playShowHow(frames: { c: Circuit; caption: string }[]) {
+  endShowHow();
+  const imgs = await circuitPictures(frames.map((f) => f.c));
+  const until = Date.now() + PEEK_SECONDS * 1000;
+  const each = Math.min(6000, Math.max(2500, (PEEK_SECONDS * 1000) / frames.length));
+  const pic = h("img", { alt: lt("lab.chat.peekTitle") }) as HTMLImageElement;
+  const cap = h("p", { class: "lab-c-peekcap" });
+  const count = h("b", { class: "lab-c-peekcount", text: String(PEEK_SECONDS) });
+  const box = h("div", { class: "lab-c-peek show", id: "showhow", title: lt("lab.c.peekBig") },
+    h("div", { class: "lab-c-peekhead" }, h("span", { text: `🎬 ${lt("lab.chat.peekTitle")}` }), count, h("button", { class: "lab-chip small", text: "✕", onclick: (e: Event) => { e.stopPropagation(); endShowHow(); } })),
+    pic, cap);
+  box.addEventListener("click", () => box.classList.toggle("big"));
+  $("#bench").append(box);
+  const t0 = Date.now();
+  const draw = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    count.textContent = String(Math.max(0, left));
+    const i = Math.floor((Date.now() - t0) / each) % frames.length;
+    if (pic.dataset.i !== String(i)) {
+      pic.dataset.i = String(i);
+      pic.src = imgs[i];
+      cap.textContent = frames[i].caption;
+    }
+    if (left <= 0) endShowHow();
+  };
+  draw();
+  showHowTimer = window.setInterval(draw, 200);
+}
+
+function endShowHow() {
+  clearInterval(showHowTimer);
+  document.getElementById("showhow")?.remove();
+}
+
+/** The student asks Emery to do it: Emery shows how (30 s) instead of doing it. */
+function showHow(): boolean {
+  const frames = showHowFrames();
+  if (frames) {
+    chat.msgs.push({ me: false, text: lt("lab.chat.showSay") });
+    void playShowHow(frames);
+    return true;
+  }
+  const l = courseTestLesson();
+  if (!l) return false;
+  const tries = courseState.fails[l.id] ?? 0;
+  if (!prog().teacher && tries < HINT_AFTER) chat.msgs.push({ me: false, text: lt("lab.chat.peekWait", { n: HINT_AFTER - tries }) });
+  else {
+    chat.msgs.push({ me: false, text: lt(l.test.solution ? "lab.chat.showSay" : "lab.chat.showCode") });
+    showHint(l);
+  }
+  return true;
+}
+const DO_IT = /(do it for me|build it for me|finish it for me|make it for me|show me how|i'?m stuck|i am stuck|fais[- ]le pour moi|faites[- ]le pour moi|construis[- ]le pour moi|montre[- ]moi comment|je suis bloqu|nifanyie|nijengee|nionyeshe jinsi|nimekwama)/i;
 
 const LAB_PARTS = "Arduino Uno, breadboard, LEDs (any colour), RGB LED, resistors, push button, potentiometer, LDR light sensor module, PIR motion sensor, sound sensor, TMP36, DHT11, DHT22, BMP280, HC-SR04 ultrasonic sensor, SG90 servo, active buzzer, passive buzzer, NPN transistor, 16x2 I2C LCD";
 
@@ -3608,6 +3813,7 @@ function chatPrompt(question: string): string {
   const past = chat.msgs.slice(-10).map((m) => `${m.me ? "Student" : "Emery"}: ${m.text}${m.code ? " [suggested new code]" : ""}${m.plan ? " [suggested new circuit]" : ""}`).join("\n");
   return (
     `You are Emery, a friendly lab partner in Emery Lab, an offline 3D electronics lab with a simulated Arduino Uno. Parts the lab has: ${LAB_PARTS}.\n` +
+    projectKnowledge() +
     (builderContext ? `This project came from the Project Builder: "${builderContext.title}". ${builderContext.summary}\nThe Project Builder conversation (latest last):\n${builderContext.history.join("\n")}\n` : "") +
     `Project: ${projectTitle()}. The code is ${running ? "running" : "stopped"}.\n${describe()}\n` +
     `The code:\n${programOf(circuit).ino}\n` +
@@ -3617,27 +3823,37 @@ function chatPrompt(question: string): string {
     `Student: ${question}\n` +
     `Reply with JSON only: {"answer": "short and concrete, in ${langName}"` +
     `, "code": "the WHOLE new sketch, only if the student asked to change the code or a fix needs it"` +
-    `, "plan": {"title": "...", "summary": "...", "parts": [{"id": "led1", "name": "Red LED", "why": "..."}], "wires": [{"from": "uno.D9", "to": "led1.A"}], "code": "..."} only if the student asked to add, remove or rewire parts (the WHOLE new circuit, parts from the list above, Uno pins like uno.D9 / uno.A0 / uno.5V / uno.GND)}. ` +
-    `Leave out "code" and "plan" unless they are needed. Never change what the student didn't ask for. Code may only use these libraries: Servo, Wire, LiquidCrystal_I2C, DHT, Adafruit_BMP280, pitches.h. ${forReader()}`
+    `, "plan": {"title": "...", "summary": "...", "parts": [{"id": "led1", "name": "Red LED", "why": "..."}], "wires": [{"from": "uno.D9", "to": "led1.A"}], "code": "..."} only if the student asked to add, remove or rewire parts (the WHOLE new circuit, parts from the list above, Uno pins like uno.D9 / uno.A0 / uno.5V / uno.GND)` +
+    `, "show": true only if the student asks you to do or finish it for them, or how to finish it (the lab then plays a 30-second picture of how to finish; you never build it for them)` +
+    `}. Leave out "code", "plan" and "show" unless they are needed. Never build or finish a guided build or a test for the student: explain the next step instead. Never change what the student didn't ask for. Code may only use these libraries: Servo, Wire, LiquidCrystal_I2C, DHT, Adafruit_BMP280, pitches.h. ${forReader()}`
   );
 }
 
 async function sendChat(text: string) {
   const q = text.trim();
   if (!q || chat.busy) return;
+  ensureChat();
   chat.msgs.push({ me: true, text: q });
-  chat.busy = true;
   chat.draft = "";
+  // "Do it for me": Emery shows how instead (works without internet too).
+  if (DO_IT.test(q) && showHow()) {
+    saveChat();
+    renderChat();
+    return;
+  }
+  chat.busy = true;
   renderChat();
   try {
     const raw = await Bridge.aiJson(chatPrompt(q));
-    const r = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { answer?: string; code?: string; plan?: Plan };
+    const r = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { answer?: string; code?: string; plan?: Plan; show?: boolean };
     const plan = r.plan && Array.isArray(r.plan.parts) && Array.isArray(r.plan.wires) ? { ...r.plan, code: r.plan.code || r.code || programOf(circuit).ino } : undefined;
     chat.msgs.push({ me: false, text: r.answer?.trim() || "…", code: typeof r.code === "string" && r.code.includes("loop") && !plan ? r.code : undefined, plan });
+    if (r.show === true) showHow();
   } catch {
     chat.msgs.push({ me: false, text: lt("lab.noNet") });
   }
   chat.busy = false;
+  saveChat();
   renderChat();
 }
 
@@ -3664,6 +3880,7 @@ function renderChat() {
     panel = h("div", { class: "lab-chat", id: "emery-chat" });
     document.body.append(panel);
   }
+  ensureChat();
   clear(panel);
   const list = h("div", { class: "lab-chat-list" });
   if (!chat.msgs.length) list.append(h("p", { class: "lab-chat-empty", text: lt(builderContext ? "lab.chat.emptyPlan" : "lab.chat.empty", { title: builderContext?.title ?? "" }) }));
@@ -3693,10 +3910,11 @@ function renderChat() {
     }
   });
   panel.append(
-    h("div", { class: "lab-chat-head" }, octopus(30), h("div", {}, h("b", { text: lt("lab.emery") }), h("span", { text: builderContext ? builderContext.title : lt("lab.chat.sub") })),
+    h("div", { class: "lab-chat-head" }, octopus(30), h("div", {}, h("b", { text: lt("lab.emery") }), h("span", { text: `${lt("lab.chat.sub")} · ${projectTitle()}` })),
       h("span", { class: "lab-grow" }), h("button", { class: "lab-fold", text: "×", title: lt("lab.shop.close"), onclick: () => { chat.open = false; renderChat(); } })),
     list,
     h("div", { class: "lab-chat-quick" },
+      ...(showHowFrames() || courseTestLesson() ? [h("button", { class: "lab-chip amber", text: `🎬 ${lt("lab.chat.showHow")}`, disabled: chat.busy, onclick: () => void sendChat(lt("lab.chat.showHow.ask")) })] : []),
       ...(["why", "fix", "explain"] as const).map((k) => h("button", { class: "lab-chip ghost", text: lt(`lab.chat.q.${k}` as LabKey), disabled: chat.busy, onclick: () => void sendChat(lt(`lab.chat.q.${k}.ask` as LabKey)) }))),
     h("div", { class: "lab-chat-send" }, input, h("button", { class: "lab-chip pink", text: lt("lab.serial.send"), disabled: chat.busy, onclick: () => void sendChat(input.value) })),
     h("span", { class: "lab-muted small", text: lt("lab.needsNet") }),
@@ -4318,8 +4536,7 @@ function checkImport() {
     if (data.at && data.at === lastImport) return;
     lastImport = data.at ?? Date.now();
     if (data.plan && Array.isArray(data.plan.parts)) {
-      builderContext = { title: data.plan.title, summary: data.plan.summary ?? "", history: (data.history ?? []).slice(-10).map((x) => String(x).slice(0, 700)) };
-      chat.msgs = [];
+      pendingBuilder = { title: data.plan.title, summary: data.plan.summary ?? "", history: (data.history ?? []).slice(-10).map((x) => String(x).slice(0, 700)) };
       importDialog(data.plan);
     }
   } catch {
@@ -4381,6 +4598,8 @@ function openPlan(plan: Plan, placed: Placement, mode: "build" | "guide") {
   renderCode();
   renderLeft();
   setTimeout(() => bench.setView("home"), 60);
+  endShowHow();
+  if (chat.open) renderChat();
   // Build it for me: compile Emery's code and run it straight away.
   if (mode === "build") {
     ui.codeOpen = true;
@@ -5818,6 +6037,9 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
+    chatSay: (t: string) => { chat.open = true; renderChat(); return sendChat(t); },
+    chatMsgs: () => chat.msgs.map((m) => `${m.me ? "me" : "emery"}: ${m.text}`),
+    chatKey: () => chat.key,
     addLink: (l: Record<string, unknown>) => change((c) => c.links.push(l as unknown as Circuit["links"][number])),
     burnt: () => [...burnt],
     openReadyAt: (i: number) => openReady(READY[i]),

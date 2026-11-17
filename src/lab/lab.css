@@ -729,3 +729,7 @@ body.focus .lab-rail { display: none !important; }
 .lab-chalk-tray i.y { left: 26%; width: 18px; background: #f6e27a; }
 .lab-chalk-tray i.p { left: 31%; width: 14px; background: #ff9fb1; }
 .lab-chalk-tray b { position: absolute; top: -9px; right: 14%; width: 46px; height: 11px; border-radius: 3px; background: linear-gradient(#c9a26b 0 45%, #3b3b3b 45%); }
+.lab-c-peek.show { border-color: #ff6f86; }
+.lab-c-peek.show .lab-c-peekhead { color: #ff9fb1; }
+.lab-c-peek.show .lab-c-peekcount { background: #ff6f86; }
+.lab-c-peekcap { margin: 0; padding: 7px 10px 9px; font-size: 13px; color: #e8edf3; background: #151c26; }
