@@ -12,6 +12,7 @@
 
 import type { Circuit, Linked, Placed } from "./model";
 import { BB, UNO, kit } from "./projects";
+import { traceLoop } from "./loopcheck";
 import CODE from "./course-code.json";
 
 export type Lang = "en" | "fr" | "sw";
@@ -151,7 +152,7 @@ function oneLedLit(api: LabTestApi): TestResult {
   if (leds.some((l) => l.level > 1.5)) return fail(SMALL_RES);
   if (leds.some((l) => l.level >= LIT)) return OK;
   if (leds.some((l) => l.problem === "backwards")) return fail(BACKWARDS);
-  return fail(NOT_LIT);
+  return fail(traceLoop(api.circuit) ?? NOT_LIT);
 }
 
 /** Runs the code and samples how bright each LED is, every 20 ms. */
@@ -612,6 +613,7 @@ const UNIT2: Unit = {
           api.press(btn.id, true);
           const res = oneLedLit(api);
           api.press(btn.id, false);
+          if (!res.ok && res.hint !== NOT_LIT) return res;
           if (!res.ok) return fail(t("With the button pressed the LED still does not light (safely). Check the loop: + → button → resistor → LED → −.", "Bouton appuyé, la LED ne s'allume toujours pas (sans danger). Vérifie la boucle : + → bouton → résistance → LED → −.", "Kitufe kikibonyezwa LED bado haiwaki (kwa usalama). Kagua kitanzi: + → kitufe → resista → LED → −."));
           return OK;
         },
