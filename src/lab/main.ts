@@ -3199,6 +3199,7 @@ function renderRight() {
   if (!r) return;
   clear(r);
   r.append(h("div", { class: "lab-right-head" }, h("span", { class: "lab-kicker grey", text: lt("lab.this") }), h("button", { class: "lab-fold", text: "›", title: lt("lab.fold"), onclick: () => toggle("right") })));
+  if (film.open && filmBox) r.append(filmBox);
   r.append(partBox());
 
   const problems = solved?.problems ?? [];
@@ -3771,7 +3772,8 @@ interface FilmShot {
   hint?: string;
 }
 
-const film = { open: false, shots: [] as FilmShot[], aspect: 16 / 9, i: 0, playing: false, speed: 1, t: 0, big: false, timer: 0, last: 0, title: "", steps: 0 };
+let filmBox: HTMLElement | null = null;
+const film = { open: false, folded: false, shots: [] as FilmShot[], aspect: 16 / 9, i: 0, playing: false, speed: 1, t: 0, big: false, timer: 0, last: 0, title: "", steps: 0 };
 const SHOT_MS = 4200;
 
 async function buildFilm(r: ReadyProject): Promise<FilmShot[]> {
@@ -3812,9 +3814,13 @@ async function buildFilm(r: ReadyProject): Promise<FilmShot[]> {
         crop = { x0: Math.min(crop.x0, u.x), y0: Math.min(crop.y0, u.y), x1: Math.max(crop.x1, u.x), y1: Math.max(crop.y1, u.y) };
       }
     }
+    // Everything is drawn once; each shot only hides what is not there yet
+    // (so no part is caught half-loaded in a picture).
+    const allIds = [...full.parts.map((p) => p.id), ...full.links.map((l) => l.id)];
+    await new Promise((ok) => setTimeout(ok, 120));
     for (const pl of plans) {
       const c = at(pl.ids);
-      bench.sync(c, false);
+      bench.setHidden(new Set(allIds.filter((id) => !pl.ids.has(id))));
       const marks: FilmShot["marks"] = [];
       for (const id of pl.fresh) {
         const part = c.parts.find((p) => p.id === id);
@@ -3836,6 +3842,7 @@ async function buildFilm(r: ReadyProject): Promise<FilmShot[]> {
       await new Promise((ok) => setTimeout(ok, 0));
     }
   } finally {
+    bench.setHidden(browser.hidden);
     bench.sync(circuit, false);
     for (const id of burnt) bench.setBurnt(id, true);
     bench.restoreCamera(cam);
@@ -3879,8 +3886,15 @@ async function openFilm(r: ReadyProject) {
   film.open = true;
   film.title = r.texts?.title ?? lt(`lab.p.${r.id}.title` as LabKey);
   film.steps = r.steps.length;
+  // The film lives in the right panel, beside the bench, never on top of it.
   const box = h("div", { class: "lab-film", id: "film" }, h("div", { class: "lab-film-wait", text: lt("lab.film.making") }));
-  $("#bench").append(box);
+  filmBox = box;
+  film.folded = false;
+  film.big = false;
+  if (PHONE.matches) phonePanel("right");
+  else document.body.classList.remove("fold-right");
+  renderRight();
+  $("#right").scrollTop = 0;
   await new Promise((ok) => setTimeout(ok, 30));
   film.shots = await buildFilm(r);
   if (!film.open) return;
@@ -3895,7 +3909,8 @@ async function openFilm(r: ReadyProject) {
 function closeFilm() {
   film.open = false;
   clearInterval(film.timer);
-  document.getElementById("film")?.remove();
+  filmBox?.remove();
+  filmBox = null;
 }
 
 function tickFilm() {
@@ -3955,7 +3970,7 @@ function renderFilm() {
     });
     box.append(
       h("div", { class: "lab-film-head" },
-        h("span", { text: `🎬 ${film.title}` }),
+        h("button", { class: "lab-film-title", title: lt("lab.fold"), onclick: () => { film.folded = !film.folded; renderFilm(); } }, h("span", { class: "f-arrow" }), h("span", { text: `🎬 ${film.title}` })),
         h("span", { class: "lab-grow" }),
         h("button", { class: "lab-chip small ghost f-big", title: lt("lab.c.peekBig"), onclick: () => { film.big = !film.big; renderFilm(); } }),
         h("button", { class: "lab-chip small ghost", text: "✕", title: lt("lab.shop.close"), onclick: closeFilm })),
@@ -3981,6 +3996,8 @@ function renderFilm() {
     );
   }
   box.classList.toggle("big", film.big);
+  box.classList.toggle("folded", film.folded && !film.big);
+  q0(box, ".f-arrow").textContent = film.folded && !film.big ? "▸ " : "▾ ";
   const q = (sel: string) => box.querySelector<HTMLElement>(sel)!;
   q(".f-big").textContent = film.big ? "⤡" : "⤢";
   q(".f-play").textContent = filmEnded() ? "↺" : film.playing ? "❚❚" : "▶";
@@ -4028,6 +4045,15 @@ function renderFilm() {
   updateFilmBar();
 }
 
+// Esc brings a big film back to its place in the panel.
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && film.open && film.big) {
+    film.big = false;
+    renderFilm();
+    e.stopImmediatePropagation();
+  }
+}, true);
+const q0 = (el: HTMLElement, sel: string) => el.querySelector<HTMLElement>(sel)!;
 const filmEnded = () => !film.playing && film.i === film.shots.length - 1 && film.t >= SHOT_MS;
 
 let showHowTimer = 0;
@@ -6320,7 +6346,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
     film: (id: string) => { const r = READY.find((x) => x.id === id); if (r) void openFilm(r); },
-    filmState: () => ({ open: film.open, shots: film.shots.length, i: film.i, caps: film.shots.map((x) => x.caption) }),
+    filmState: () => ({ open: film.open, shots: film.shots.length, i: film.i, caps: film.shots.map((x) => x.caption), marks: film.shots.map((x) => x.marks) }),
     chatSay: (t: string) => { chat.open = true; renderChat(); return sendChat(t); },
     chatMsgs: () => chat.msgs.map((m) => `${m.me ? "me" : "emery"}: ${m.text}`),
     chatKey: () => chat.key,
