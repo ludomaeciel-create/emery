@@ -50,7 +50,10 @@ export class BuildGuide {
   private ticked = new Set<string>();
   private labels: { el: HTMLElement; at: () => THREE.Vector3 | null }[] = [];
   private show: CarShow | null = null;
+  /** Half the size of the finished project: how close the camera may come. */
+  private radius = 150;
   private showTimer = 0;
+  private droneRaf = 0;
 
   constructor(private deps: GuideDeps) {
     window.addEventListener("keydown", (e) => {
@@ -78,7 +81,19 @@ export class BuildGuide {
     else {
       this.bench = new Bench(this.screen!.querySelector<HTMLElement>(".bg-view")!);
       this.bench.onFrame = () => this.placeLabels();
+      // Room to step back for big projects (a drone frame is 45 cm across), and no haze close by.
+      this.bench.controls.maxDistance = 4000;
+      const fog = this.bench.scene.fog;
+      if (fog instanceof THREE.Fog) (fog.near = 3000), (fog.far = 9000);
     }
+    const box = new THREE.Box3();
+    this.bench.sync(this.full, false);
+    for (const p of this.full.parts) {
+      const real = this.bench.partSize(p.id);
+      const [w, d] = real ? [real.w, real.d] : sizeOf(p);
+      box.expandByPoint(new THREE.Vector3(p.x - w / 2, 0, p.z - d / 2)).expandByPoint(new THREE.Vector3(p.x + w / 2, 0, p.z + d / 2));
+    }
+    this.radius = box.getSize(new THREE.Vector3()).length() / 2;
     // Draw everything once to know how big each part really is, then lay out the tray.
     this.bench.sync(this.full, false);
     this.layTray();
@@ -157,7 +172,7 @@ export class BuildGuide {
     for (let s = 1; s < step; s++) for (const id of r.steps[s - 1].add) done.add(id);
     if (step >= 1 && step <= r.steps.length) for (let i = 0; i <= sub; i++) for (const it of this.subs[step - 1][i]?.items ?? []) done.add(it.id);
     if (step > r.steps.length) for (const p of this.full.parts) done.add(p.id), this.full.links.forEach((l) => done.add(l.id));
-    const parts: Placed[] = this.full.parts.map((p) => (done.has(p.id) ? p : { ...p, ...this.tray.get(p.id)!, rot: 0 }));
+    const parts: Placed[] = this.full.parts.map((p) => (done.has(p.id) ? p : { ...p, ...this.tray.get(p.id)!, rot: 0, y: undefined }));
     return { program: this.full.program, parts, links: this.full.links.filter((l) => done.has(l.id)) };
   }
 
@@ -185,7 +200,7 @@ export class BuildGuide {
   private stepTitle(n: number): string {
     const r = this.r!;
     if (n === 0) return lt("lab.bg.parts");
-    if (n > r.steps.length) return lt(r.working === "car" ? "lab.bg.carShort" : "lab.bg.doneTitle");
+    if (n > r.steps.length) return lt(r.working === "car" ? "lab.bg.carShort" : r.working === "drone" ? "lab.bg.droneShort" : "lab.bg.doneTitle");
     return r.texts ? r.texts.steps[n - 1] ?? "" : lt(`lab.p.${r.id}.s${n}` as LabKey);
   }
 
@@ -204,6 +219,12 @@ export class BuildGuide {
     const b = this.bench!;
     this.endShow();
     b.sync(this.stateAt(this.step, -1), false);
+    if (this.step > r.steps.length && r.working === "drone") {
+      this.playing = false;
+      this.startFlight();
+      this.renderSide();
+      return;
+    }
     if (this.step > r.steps.length && r.working === "car") {
       this.playing = false;
       this.startShow();
@@ -244,8 +265,6 @@ export class BuildGuide {
   private startShow() {
     const b = this.bench!;
     b.setHidden(new Set([...this.full.parts.map((p) => p.id), ...this.full.links.map((l) => l.id)]));
-    b.controls.maxDistance = 4000;
-    if (b.scene.fog instanceof THREE.Fog) (b.scene.fog.near = 3000), (b.scene.fog.far = 9000);
     const show = (this.show = new CarShow(this.full, -4, 6));
     show.onFrame = () => b.wake(120);
     b.scene.add(show.group);
@@ -254,13 +273,58 @@ export class BuildGuide {
     this.showTimer = window.setTimeout(() => this.show === show && b.lookAt(-4, 6, 1800, 2200, [-30, 50]), 4600);
   }
 
+  /** The drone's finale: the props spin up, it lifts off and flies a slow circle over the desk. */
+  private startFlight() {
+    const b = this.bench!;
+    const frame = this.full.parts.find((p) => p.type === "f450");
+    if (!frame) return;
+    const ids = [...this.full.parts.map((p) => p.id), ...this.full.links.map((l) => l.id)];
+    const pivot = { x: frame.x, z: frame.z };
+    const t0 = performance.now();
+    const R = 260;
+    b.lookAt(pivot.x, pivot.z, 1100, 900, [-35, 32], 60);
+    let stepped = false;
+    const tick = (now: number) => {
+      this.droneRaf = requestAnimationFrame(tick);
+      const t = (now - t0) / 1000;
+      const spin = Math.min(1, t / 1.6);
+      b.setQuad(frame.id, [1, 1, 1, 1].map((k, i) => k * (12 + 30 * spin + (t > 1.6 ? Math.sin(t * 3 + i) * 2 : 0))) as [number, number, number, number]);
+      let lift = 0, dx = 0, dz = 0, yaw = 0, tilt = 0;
+      if (t > 1.6) {
+        const k = Math.min(1, (t - 1.6) / 2.2);
+        lift = 300 * (1 - Math.pow(1 - k, 3)) + Math.sin(t * 2.1) * 6;
+      }
+      if (t > 4.2) {
+        // A slow circle, nose first, leaning a little into the turn.
+        const a = (t - 4.2) * 0.45;
+        dx = R * Math.sin(a);
+        dz = R * (1 - Math.cos(a));
+        yaw = -a;
+        tilt = Math.min(1, (t - 4.2) / 1.5) * 0.09;
+        if (!stepped) {
+          stepped = true;
+          b.lookAt(pivot.x, pivot.z + R, 1900, 2200, [-30, 30], 330);
+        }
+      }
+      b.pose(ids, pivot, dx, lift, dz, yaw, tilt);
+    };
+    this.droneRaf = requestAnimationFrame(tick);
+  }
+
   private endShow() {
+    if (this.droneRaf) {
+      cancelAnimationFrame(this.droneRaf);
+      this.droneRaf = 0;
+      const ids = [...this.full.parts.map((p) => p.id), ...this.full.links.map((l) => l.id)];
+      const frame = this.full.parts.find((p) => p.type === "f450");
+      this.bench?.pose(ids, { x: frame?.x ?? 0, z: frame?.z ?? 0 }, 0, 0, 0, 0);
+      if (frame) this.bench?.setQuad(frame.id, [0, 0, 0, 0]);
+    }
     clearTimeout(this.showTimer);
     if (!this.show) return;
     this.show.dispose();
     this.show = null;
     this.bench?.setHidden(new Set());
-    if (this.bench) this.bench.controls.maxDistance = 1000;
   }
 
   /** Waits `ms` (at the chosen speed), holding while paused; false if something else started. */
@@ -297,14 +361,14 @@ export class BuildGuide {
       const c = this.stateAt(this.step, i);
       // Look where the work happens, then do it.
       const at = this.focusOf(c, s);
-      b.lookAt(at.x, at.z, at.d, 850 / this.speed);
+      b.lookAt(at.x, at.z, at.d, 850 / this.speed, undefined, at.y);
       if (!(await this.wait(750, id))) return;
       const before = this.stateAt(this.step, i - 1);
       b.sync(c, false);
       for (const it of s.items) {
         if (it.kind === "part") {
           const was = before.parts.find((p) => p.id === it.id)!;
-          b.fly(it.id, { x: was.x, z: was.z }, 1300 / this.speed);
+          b.fly(it.id, { x: was.x, z: was.z, y: 0 }, 1300 / this.speed);
         } else b.grow(it.id, 1200 / this.speed);
       }
       this.showTag(s);
@@ -327,14 +391,14 @@ export class BuildGuide {
   }
 
   /** Where the camera looks for a move, and from how far: mostly where it lands, a little towards where it comes from. */
-  private focusOf(c: Circuit, s: Sub): { x: number; z: number; d: number } {
+  private focusOf(c: Circuit, s: Sub): { x: number; y: number; z: number; d: number } {
     const land: THREE.Vector3[] = [];
     const from: THREE.Vector3[] = [];
     for (const it of s.items) {
       const p = c.parts.find((q) => q.id === it.id);
       if (p) {
         const [w, d] = sizeOf(p);
-        land.push(new THREE.Vector3(p.x - w / 2, 0, p.z - d / 2), new THREE.Vector3(p.x + w / 2, 0, p.z + d / 2));
+        land.push(new THREE.Vector3(p.x - w / 2, p.y ?? 0, p.z - d / 2), new THREE.Vector3(p.x + w / 2, p.y ?? 0, p.z + d / 2));
         const t = this.stateAt(this.step, this.sub - 1).parts.find((q) => q.id === it.id);
         if (t) from.push(new THREE.Vector3(t.x, 0, t.z));
       }
@@ -353,7 +417,7 @@ export class BuildGuide {
       span = Math.max(span, f.distanceTo(ctr) * 1.35);
       ctr.lerp(f, 0.28);
     }
-    return { x: ctr.x, z: ctr.z, d: Math.max(230, span) };
+    return { x: ctr.x, y: Math.max(6, ctr.y), z: ctr.z, d: Math.max(230, this.radius * 1.4, span) };
   }
 
   // ─── Name tags in the 3D view ─────────────────────────────────────────────
@@ -480,6 +544,9 @@ export class BuildGuide {
       if (r.working === "car") side.append(head("✓", lt("lab.bg.finish"), lt("lab.bg.carTitle")), h("p", { class: "bg-text", text: lt("lab.bg.carText") }),
         h("p", { class: "bg-text small", text: lt("lab.bg.carPreview") }),
         h("button", { class: "lab-chip amber", text: lt("lab.bg.testRoom"), onclick: () => { this.close(); this.deps.testRoom(r); } }));
+      else if (r.working === "drone") side.append(head("✓", lt("lab.bg.finish"), lt("lab.bg.droneTitle")), h("p", { class: "bg-text", text: lt("lab.bg.droneText") }),
+        h("p", { class: "bg-text small", text: lt("lab.bg.dronePreview") }),
+        h("button", { class: "lab-chip amber", text: lt("lab.bg.flyRoom"), onclick: () => { this.close(); this.deps.testRoom(r); } }));
       else side.append(head("✓", lt("lab.bg.finish"), lt("lab.bg.doneTitle")), h("p", { class: "bg-text", text: lt("lab.film.done") }));
       const real = lt(`lab.film.real.${r.id}` as LabKey);
       if (real && !real.startsWith("lab.")) side.append(h("div", { class: "bg-note" }, h("b", { text: lt("lab.bg.realKit") }), h("p", { text: real })));

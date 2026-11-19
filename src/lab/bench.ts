@@ -320,15 +320,34 @@ export class Bench {
     return { w: s.x, d: s.z };
   }
 
+  /**
+   * Move everything listed as one piece (the finished drone taking off): lifted by
+   * `lift`, turned by `yaw` round the pivot, shifted by (dx, dz). (0, 0, 0, 0) puts it back.
+   */
+  pose(ids: string[], pivot: { x: number; z: number }, dx: number, lift: number, dz: number, yaw: number, tilt = 0) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (const id of ids) {
+      const g = this.drawn.get(id)?.group;
+      if (!g) continue;
+      if (!g.userData.base) g.userData.base = { p: g.position.clone(), r: g.rotation.y };
+      const b = g.userData.base as { p: THREE.Vector3; r: number };
+      const x = b.p.x - pivot.x, z = b.p.z - pivot.z;
+      g.position.set(pivot.x + dx + x * c + z * s, b.p.y + lift, pivot.z + dz - x * s + z * c);
+      g.rotation.set(tilt, b.r + yaw, 0, "YXZ");
+      if (!lift && !yaw && !dx && !dz) delete g.userData.base;
+    }
+    this.wake(200);
+  }
+
   /** Is anything still flying or drawing? */
   get animating() {
     return this.flights.size > 0 || this.grows.size > 0;
   }
 
   /** Glide the camera to look at a point from the usual angle, from `distance` away. */
-  lookAt(x: number, z: number, distance: number, ms = 900, angles: [number, number] = VIEWS.home) {
+  lookAt(x: number, z: number, distance: number, ms = 900, angles: [number, number] = VIEWS.home, y = 6) {
     this.view = null;
-    this.place(angles, false, new THREE.Vector3(x, 6, z), distance);
+    this.place(angles, false, new THREE.Vector3(x, y, z), distance);
     if (this.tween) this.tween.ms = ms;
     this.wake(ms + 200);
   }

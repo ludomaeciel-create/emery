@@ -70,7 +70,12 @@ export function stepInstructions(before: Circuit, after: Circuit, name: (id: str
       }
       const legs = Object.entries(ins).map(([leg, ref]) => say("lab.g.legIn", { leg: legWords(p, leg, say), hole: ref.pin }));
       out.push(say("lab.g.take", { part: name(p.id), legs: legs.join(", ") }));
-    } else out.push(say("lab.g.placeBeside", { part: name(p.id) }));
+    } else {
+      // No breadboard (a drone): say where it goes instead.
+      const onFrame = (p.y ?? 0) > 0 || (p.type === "battery" && after.parts.some((q) => q.type === "f450"));
+      const key = after.parts.some((q) => q.type === "breadboard") ? "lab.g.placeBeside" : onFrame ? "lab.g.placeOnFrame" : "lab.g.placeHere";
+      out.push(say(key, { part: name(p.id) }));
+    }
   }
   for (const l of after.links) {
     if (had.has(l.id)) continue;

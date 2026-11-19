@@ -105,7 +105,7 @@ export interface ReadyProject {
   /** Has a Build guide (parts laid out, parts flying into place, step by step). */
   film?: boolean;
   /** How the Build guide ends: the parts come together on a robot car that drives. */
-  working?: "car";
+  working?: "car" | "drone";
 }
 
 // The Arduino and breadboard always sit in the same spots in ready projects.
@@ -619,6 +619,8 @@ READY.push({
   id: "quad_f450",
   level: "intermediate",
   program: "blink",
+  film: true,
+  working: "drone",
   steps: [
     { add: ["frame", "lipo", "b1", "b2"], focus: "frame" },
     { add: ["fc", "p5", "pg"], focus: "fc" },
