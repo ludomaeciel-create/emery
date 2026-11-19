@@ -3765,6 +3765,13 @@ const buildGuide = new BuildGuide({
     bench.paused = open;
     if (!open) bench.wake();
   },
+  testRoom: (r) => {
+    openReady(r);
+    setTimeout(() => {
+      if (!running) setRunning(true);
+      if (!room?.isOpen) toggleRoom();
+    }, 400);
+  },
   buildSelf: (r) => {
     openReady(r);
     project = { kind: "ready", ready: r, step: 1, fixed: false, diy: true };

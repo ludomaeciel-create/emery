@@ -6,6 +6,7 @@
 
 import * as THREE from "three";
 import { Bench } from "./bench";
+import { CarShow } from "./carshow";
 import { stepInstructions, stepPicture } from "./guide";
 import { lt, type LabKey } from "./i18n";
 import { pinWorld, sizeOf, type Circuit, type Placed } from "./model";
@@ -19,6 +20,8 @@ export interface GuideDeps {
   buildSelf: (r: ReadyProject) => void;
   /** The guide opened or closed (the lab's own bench can rest meanwhile). */
   shown: (open: boolean) => void;
+  /** "Run the real code in the Test room": leave the guide, open the project, run it, open the room. */
+  testRoom: (r: ReadyProject) => void;
 }
 
 interface Item {
@@ -46,6 +49,8 @@ export class BuildGuide {
   private run = 0;
   private ticked = new Set<string>();
   private labels: { el: HTMLElement; at: () => THREE.Vector3 | null }[] = [];
+  private show: CarShow | null = null;
+  private showTimer = 0;
 
   constructor(private deps: GuideDeps) {
     window.addEventListener("keydown", (e) => {
@@ -83,6 +88,7 @@ export class BuildGuide {
   close() {
     this.run++;
     this.playing = false;
+    this.endShow();
     if (this.screen) this.screen.hidden = true;
     if (this.bench) this.bench.paused = true;
     document.body.classList.remove("bg-on");
@@ -179,7 +185,7 @@ export class BuildGuide {
   private stepTitle(n: number): string {
     const r = this.r!;
     if (n === 0) return lt("lab.bg.parts");
-    if (n > r.steps.length) return lt("lab.bg.doneTitle");
+    if (n > r.steps.length) return lt(r.working === "car" ? "lab.bg.carShort" : "lab.bg.doneTitle");
     return r.texts ? r.texts.steps[n - 1] ?? "" : lt(`lab.p.${r.id}.s${n}` as LabKey);
   }
 
@@ -196,7 +202,14 @@ export class BuildGuide {
     this.sub = -1;
     this.render();
     const b = this.bench!;
+    this.endShow();
     b.sync(this.stateAt(this.step, -1), false);
+    if (this.step > r.steps.length && r.working === "car") {
+      this.playing = false;
+      this.startShow();
+      this.renderSide();
+      return;
+    }
     if (this.step === 0 || this.step > r.steps.length) {
       this.playing = false;
       b.overview(this.step === 0 ? 0.95 : 0.85, 700);
@@ -225,6 +238,29 @@ export class BuildGuide {
   private nextSpeed() {
     this.speed = this.speed === 1 ? 1.5 : this.speed === 1.5 ? 2 : this.speed === 2 ? 0.5 : 1;
     this.renderCtl();
+  }
+
+  /** The finale: the parts come together on the car, then it drives. */
+  private startShow() {
+    const b = this.bench!;
+    b.setHidden(new Set([...this.full.parts.map((p) => p.id), ...this.full.links.map((l) => l.id)]));
+    b.controls.maxDistance = 4000;
+    if (b.scene.fog instanceof THREE.Fog) (b.scene.fog.near = 3000), (b.scene.fog.far = 9000);
+    const show = (this.show = new CarShow(this.full, -4, 6));
+    show.onFrame = () => b.wake(120);
+    b.scene.add(show.group);
+    b.lookAt(30, 6, 640, 900);
+    // Once it is put together, step back to watch it drive.
+    this.showTimer = window.setTimeout(() => this.show === show && b.lookAt(-4, 6, 1800, 2200, [-30, 50]), 4600);
+  }
+
+  private endShow() {
+    clearTimeout(this.showTimer);
+    if (!this.show) return;
+    this.show.dispose();
+    this.show = null;
+    this.bench?.setHidden(new Set());
+    if (this.bench) this.bench.controls.maxDistance = 1000;
   }
 
   /** Waits `ms` (at the chosen speed), holding while paused; false if something else started. */
@@ -441,7 +477,10 @@ export class BuildGuide {
       return;
     }
     if (this.step > total) {
-      side.append(head("✓", lt("lab.bg.finish"), lt("lab.bg.doneTitle")), h("p", { class: "bg-text", text: lt("lab.film.done") }));
+      if (r.working === "car") side.append(head("✓", lt("lab.bg.finish"), lt("lab.bg.carTitle")), h("p", { class: "bg-text", text: lt("lab.bg.carText") }),
+        h("p", { class: "bg-text small", text: lt("lab.bg.carPreview") }),
+        h("button", { class: "lab-chip amber", text: lt("lab.bg.testRoom"), onclick: () => { this.close(); this.deps.testRoom(r); } }));
+      else side.append(head("✓", lt("lab.bg.finish"), lt("lab.bg.doneTitle")), h("p", { class: "bg-text", text: lt("lab.film.done") }));
       const real = lt(`lab.film.real.${r.id}` as LabKey);
       if (real && !real.startsWith("lab.")) side.append(h("div", { class: "bg-note" }, h("b", { text: lt("lab.bg.realKit") }), h("p", { text: real })));
       side.append(h("div", { class: "bg-nav col" },
