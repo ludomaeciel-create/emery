@@ -49,7 +49,9 @@ export class Bench {
   readonly controls: OrbitControls;
   private drawn = new Map<string, Drawn>();
   private drops = new Map<string, number>();
-  private tween: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t0: number } | null = null;
+  private tween: { from: THREE.Vector3; to: THREE.Vector3; tFrom: THREE.Vector3; tTo: THREE.Vector3; t0: number; ms?: number } | null = null;
+  private flights = new Map<string, { from: THREE.Vector3; to: THREE.Vector3; t0: number; ms: number }>();
+  private grows = new Map<string, { t0: number; ms: number }>();
   private highlight: THREE.BoxHelper | null = null;
   private highlightId: string | null = null;
   private pulseT0 = 0;
@@ -125,7 +127,7 @@ export class Bench {
       if (LIGHT) {
         // The camera keeps gliding after the finger lifts: while it still moves, draw every frame.
         if (!this.tween && this.controls.update()) this.awakeUntil = Math.max(this.awakeUntil, now + 300);
-        const moving = now < this.awakeUntil || this.tween || this.drops.size || this.smokeBusy();
+        const moving = now < this.awakeUntil || this.tween || this.drops.size || this.flights.size || this.grows.size || this.smokeBusy();
         const gap = moving ? 0 : this.busy ? 33 : 100;
         if (now - last < gap) return;
       }
@@ -282,6 +284,62 @@ export class Bench {
     const dir = this.camera.position.clone().sub(this.controls.target);
     const len = THREE.MathUtils.clamp(dir.length() * factor, this.controls.minDistance, this.controls.maxDistance);
     this.tween = { from: this.camera.position.clone(), to: this.controls.target.clone().add(dir.setLength(len)), tFrom: this.controls.target.clone(), tTo: this.controls.target.clone(), t0: performance.now() };
+  }
+
+  // ─── Build guide: parts that fly into place, wires that draw themselves ─────
+
+  /** Fly part `id` from `from` (in the air or on the parts tray) to where it is now, in an arc. */
+  fly(id: string, from: { x: number; z: number; y?: number }, ms: number) {
+    const d = this.drawn.get(id);
+    if (!d) return;
+    const to = d.group.position.clone();
+    const start = new THREE.Vector3(from.x, from.y ?? to.y, from.z);
+    d.group.position.copy(start);
+    this.flights.set(id, { from: start, to, t0: performance.now(), ms });
+    this.wake(ms + 200);
+  }
+
+  /** Draw wire (or resistor) `id` from its first end to its last, over `ms`. */
+  grow(id: string, ms: number) {
+    const d = this.drawn.get(id);
+    if (!d) return;
+    d.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.userData.grab) return;
+      if (o.geometry instanceof THREE.TubeGeometry) o.geometry.setDrawRange(0, 0);
+      else o.visible = false;
+    });
+    this.grows.set(id, { t0: performance.now(), ms });
+    this.wake(ms + 200);
+  }
+
+  /** How much room a drawn part really takes on the desk (wheels stick out of their footprint). */
+  partSize(id: string): { w: number; d: number } | null {
+    const g = this.drawn.get(id)?.group;
+    if (!g) return null;
+    const s = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
+    return { w: s.x, d: s.z };
+  }
+
+  /** Is anything still flying or drawing? */
+  get animating() {
+    return this.flights.size > 0 || this.grows.size > 0;
+  }
+
+  /** Glide the camera to look at a point from the usual angle, from `distance` away. */
+  lookAt(x: number, z: number, distance: number, ms = 900, angles: [number, number] = VIEWS.home) {
+    this.view = null;
+    this.place(angles, false, new THREE.Vector3(x, 6, z), distance);
+    if (this.tween) this.tween.ms = ms;
+    this.wake(ms + 200);
+  }
+
+  /** Glide back to see everything on the bench. */
+  overview(closer = 1, ms = 900) {
+    this.measure();
+    this.view = "home";
+    this.place(VIEWS.home, false, this.center, this.fitDistance(this.radius) * closer);
+    if (this.tween) this.tween.ms = ms;
+    this.wake(ms + 200);
   }
 
   /** Look closely at one part (for "Show me"). */
@@ -821,11 +879,37 @@ export class Bench {
     this.smokeStep(now);
     for (const d of this.drawn.values()) d.mod?.tick?.(now);
     if (this.tween) {
-      const k = Math.min(1, (now - this.tween.t0) / 650);
+      const k = Math.min(1, (now - this.tween.t0) / (this.tween.ms ?? 650));
       const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
       this.camera.position.lerpVectors(this.tween.from, this.tween.to, e);
       this.controls.target.lerpVectors(this.tween.tFrom, this.tween.tTo, e);
       if (k >= 1) this.tween = null;
+    }
+    for (const [id, f] of this.flights) {
+      const d = this.drawn.get(id);
+      const k = Math.min(1, (now - f.t0) / f.ms);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      if (d) {
+        d.group.position.lerpVectors(f.from, f.to, e);
+        d.group.position.y += 34 * Math.sin(Math.PI * e);
+      }
+      if (k >= 1) {
+        d?.group.position.copy(f.to);
+        this.flights.delete(id);
+      }
+    }
+    for (const [id, g] of this.grows) {
+      const d = this.drawn.get(id);
+      const k = Math.min(1, (now - g.t0) / g.ms);
+      d?.group.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || o.userData.grab) return;
+        if (o.geometry instanceof THREE.TubeGeometry) {
+          const per = (o.geometry.parameters.radialSegments ?? 8) * 6;
+          const all = o.geometry.index ? o.geometry.index.count : Infinity;
+          o.geometry.setDrawRange(0, k >= 1 ? Infinity : Math.floor((all / per) * k) * per);
+        } else if (k >= 1) o.visible = true;
+      });
+      if (k >= 1) this.grows.delete(id);
     }
     for (const [id, t0] of this.drops) {
       const d = this.drawn.get(id);
