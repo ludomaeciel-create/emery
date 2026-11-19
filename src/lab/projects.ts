@@ -102,6 +102,8 @@ export interface ReadyProject {
   mistake?: { led: string; remove: string; add: Linked };
   /** Words written for this project (a plan from the Project Builder) instead of i18n keys. */
   texts?: { title: string; learn: string; steps: string[]; hints: string[] };
+  /** Has a "Watch it being built" film (shot by shot, made from its steps). */
+  film?: boolean;
 }
 
 // The Arduino and breadboard always sit in the same spots in ready projects.
@@ -524,6 +526,7 @@ READY.push({
   id: "robot_car",
   level: "intermediate",
   program: "robot_car",
+  film: true,
   steps: [
     { add: ["uno", "bb", "wg"], focus: "uno" },
     { add: ["sonar", "w5v", "wsg", "wt", "we"], focus: "sonar" },

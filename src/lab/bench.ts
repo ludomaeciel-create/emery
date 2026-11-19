@@ -251,6 +251,27 @@ export class Bench {
     this.onView(v);
   }
 
+  /** The camera as it is now, to put it back after taking pictures. */
+  saveCamera() {
+    return { pos: this.camera.position.clone(), target: this.controls.target.clone(), view: this.view };
+  }
+
+  restoreCamera(s: { pos: THREE.Vector3; target: THREE.Vector3; view: View | null }) {
+    this.tween = null;
+    this.camera.position.copy(s.pos);
+    this.controls.target.copy(s.target);
+    this.controls.update();
+    this.view = s.view;
+    this.wake();
+  }
+
+  /** Frame everything on the bench at once, no glide (for pictures). */
+  frameNow(v: View, closer = 1) {
+    this.tween = null;
+    this.measure();
+    this.place(VIEWS[v], true, this.center, this.fitDistance(this.radius) * closer);
+  }
+
   fit() {
     this.wake();
     this.setView(this.view ?? "home");

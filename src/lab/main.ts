@@ -932,12 +932,20 @@ const LED_NAMES: Record<string, LabKey> = { "#FF3B4E": "lab.c.red", "#FFC21A": "
 
 /** A part's name, for one that may not be on the bench (the target of a guided step). */
 function nameIn(c: Circuit) {
-  return (id: string) => {
-    const p = c.parts.find((q) => q.id === id);
-    if (!p) return label(id);
+  const base = (p: Placed) => {
     if (p.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
     if (p.type === "battery") return lt("lab.part.battery", { v: p.volts ?? 9 });
     return lt(`lab.part.${p.kind ?? p.type}` as LabKey);
+  };
+  return (id: string) => {
+    const p = c.parts.find((q) => q.id === id);
+    if (!p) return label(id);
+    const name = base(p);
+    // Two of the same part: say which one (left / right), or number them.
+    const same = c.parts.filter((q) => base(q) === name).sort((a, b) => a.x - b.x);
+    if (same.length === 2) return lt("lab.sideNamed", { part: name, side: lt(same[0].id === p.id ? "lab.side.left" : "lab.side.right") });
+    if (same.length > 2) return `${name} ${same.findIndex((q) => q.id === p.id) + 1}`;
+    return name;
   };
 }
 
@@ -3079,6 +3087,7 @@ function renderMission() {
   if (step > 0 && r.steps[step - 1]) row.append(h("button", { class: "lab-chip", text: lt("lab.showMe"), onclick: () => bench.focus(r.steps[Math.min(step, total) - 1].focus) }));
   if (step > 0) row.append(h("button", { class: `lab-chip${ui.guideOpen ? " on" : ""}`, text: lt("lab.g.picture"), onclick: () => { ui.guideOpen = !ui.guideOpen; renderMission(); renderGuide(); } }));
   m.append(row);
+  if (r.film) m.append(h("button", { class: "lab-chip amber lab-film-open", text: `🎬 ${lt("lab.film.watch")}`, onclick: () => void openFilm(r) }));
   renderGuide();
   if (done) m.append(h("button", { class: "lab-link", text: lt("lab.mission.again"), onclick: () => go(0) }));
 }
@@ -3746,6 +3755,258 @@ async function circuitPictures(cs: Circuit[]): Promise<string[]> {
     full.onerror = () => done(src);
     full.src = src;
   })));
+}
+
+// ─── "Watch it being built": a short film made from a ready project's steps ───
+// Shot by shot: each part or wire appears, a ring shows where, a caption says
+// what to do. Pictures of the real bench, so it is always right, in every
+// language, and needs nothing downloaded.
+
+interface FilmShot {
+  img: string;
+  /** Where to look, as fractions of the picture: rings for parts, lines for wires. */
+  marks: { kind: "ring" | "line"; x: number; y: number; x2?: number; y2?: number }[];
+  step: number;
+  caption: string;
+  hint?: string;
+}
+
+const film = { open: false, shots: [] as FilmShot[], aspect: 16 / 9, i: 0, playing: false, speed: 1, t: 0, big: false, timer: 0, last: 0, title: "", steps: 0 };
+const SHOT_MS = 4200;
+
+async function buildFilm(r: ReadyProject): Promise<FilmShot[]> {
+  const say = (k: string, v?: Record<string, string | number>) => lt(k as LabKey, v);
+  const key = (k: "s" | "h", n: number) => (r.texts ? (k === "s" ? r.texts.steps : r.texts.hints)[n - 1] ?? "" : lt(`lab.p.${r.id}.${k}${n}` as LabKey));
+  const full = circuitAt(r, r.steps.length, false);
+  const name = nameIn(full);
+  // The shots: the Arduino and breadboard together, then one item at a time.
+  type Plan = { ids: Set<string>; fresh: string[]; step: number };
+  const plans: Plan[] = [];
+  const have = new Set<string>();
+  r.steps.forEach((st, si) => {
+    const boards = st.add.filter((id) => id === "uno" || id === "bb");
+    const groups = [...(boards.length ? [boards] : []), ...st.add.filter((id) => id !== "uno" && id !== "bb").map((id) => [id])];
+    for (const g of groups) {
+      g.forEach((id) => have.add(id));
+      plans.push({ ids: new Set(have), fresh: g, step: si + 1 });
+    }
+  });
+  const at = (ids: Set<string>): Circuit => ({ program: full.program, parts: full.parts.filter((x) => ids.has(x.id)), links: full.links.filter((x) => ids.has(x.id)) });
+
+  const cam = bench.saveCamera();
+  const rect = bench.canvas.getBoundingClientRect();
+  const raw: { src: string; marks: FilmShot["marks"] }[] = [];
+  let crop = { x0: 1, y0: 1, x1: 0, y1: 0 };
+  const frac = (v: THREE.Vector3) => {
+    const q = bench.screen(v);
+    return { x: (q.x - rect.left) / rect.width, y: (q.y - rect.top) / rect.height };
+  };
+  try {
+    // One fixed camera for the whole film, framed on the finished project.
+    bench.sync(full, false);
+    bench.frameNow("home", 0.92);
+    for (const p of full.parts) {
+      const f = footprint(p);
+      for (const [x, z] of [[f.x0, f.z0], [f.x1, f.z0], [f.x0, f.z1], [f.x1, f.z1]]) {
+        const u = frac(new THREE.Vector3(x, 0, z));
+        crop = { x0: Math.min(crop.x0, u.x), y0: Math.min(crop.y0, u.y), x1: Math.max(crop.x1, u.x), y1: Math.max(crop.y1, u.y) };
+      }
+    }
+    for (const pl of plans) {
+      const c = at(pl.ids);
+      bench.sync(c, false);
+      const marks: FilmShot["marks"] = [];
+      for (const id of pl.fresh) {
+        const part = c.parts.find((p) => p.id === id);
+        const link = c.links.find((l) => l.id === id);
+        if (part) {
+          const u = frac(new THREE.Vector3(part.x, 4, part.z));
+          marks.push({ kind: "ring", ...u });
+        } else if (link) {
+          const a = pinWorld(c, link.a), b = pinWorld(c, link.b);
+          if (a && b) {
+            const ua = frac(a), ub = frac(b);
+            marks.push({ kind: "line", x: ua.x, y: ua.y, x2: ub.x, y2: ub.y });
+          }
+        }
+      }
+      raw.push({ src: bench.snapshot(), marks });
+      const wait = document.querySelector("#film .lab-film-wait");
+      if (wait) wait.textContent = `${lt("lab.film.making")} ${raw.length} / ${plans.length}`;
+      await new Promise((ok) => setTimeout(ok, 0));
+    }
+  } finally {
+    bench.sync(circuit, false);
+    for (const id of burnt) bench.setBurnt(id, true);
+    bench.restoreCamera(cam);
+    bench.select(selected);
+    resolve();
+  }
+  const pad = 0.04;
+  const c0 = { x0: Math.max(0, crop.x0 - pad), y0: Math.max(0, crop.y0 - pad), x1: Math.min(1, crop.x1 + pad), y1: Math.min(1, crop.y1 + pad) };
+  const cw = c0.x1 - c0.x0, ch = c0.y1 - c0.y0;
+  film.aspect = Math.max(1, Math.min(2.4, (cw * rect.width) / (ch * rect.height)));
+  const toCrop = (m: FilmShot["marks"][number]) => ({ ...m, x: (m.x - c0.x0) / cw, y: (m.y - c0.y0) / ch, ...(m.x2 !== undefined ? { x2: (m.x2 - c0.x0) / cw, y2: (m.y2! - c0.y0) / ch } : {}) });
+  const cropped = await Promise.all(raw.map((r0) => new Promise<string>((done) => {
+    const im = new Image();
+    im.onload = () => {
+      const cv = document.createElement("canvas");
+      const w = cw * im.width, hh = ch * im.height;
+      const scale = Math.min(1, 1280 / w);
+      cv.width = Math.round(w * scale);
+      cv.height = Math.round(hh * scale);
+      cv.getContext("2d")!.drawImage(im, c0.x0 * im.width, c0.y0 * im.height, w, hh, 0, 0, cv.width, cv.height);
+      done(cv.toDataURL("image/jpeg", 0.86));
+    };
+    im.onerror = () => done(r0.src);
+    im.src = r0.src;
+  })));
+  let prev: Circuit = { program: full.program, parts: [], links: [] };
+  const shots: FilmShot[] = plans.map((pl, i) => {
+    const c = at(pl.ids);
+    const caption = stepInstructions(prev, c, name, say).join(" ");
+    const first = i === 0 || plans[i - 1].step !== pl.step;
+    prev = c;
+    return { img: cropped[i], marks: raw[i].marks.map(toCrop), step: pl.step, caption, hint: first ? key("h", pl.step) : undefined };
+  });
+  // The last shot: the finished project, and what to do next.
+  shots.push({ img: cropped[cropped.length - 1], marks: [], step: r.steps.length, caption: lt("lab.film.done"), hint: lt(`lab.film.real.${r.id}` as LabKey) || undefined });
+  return shots;
+}
+
+async function openFilm(r: ReadyProject) {
+  closeFilm();
+  film.open = true;
+  film.title = r.texts?.title ?? lt(`lab.p.${r.id}.title` as LabKey);
+  film.steps = r.steps.length;
+  const box = h("div", { class: "lab-film", id: "film" }, h("div", { class: "lab-film-wait", text: lt("lab.film.making") }));
+  $("#bench").append(box);
+  await new Promise((ok) => setTimeout(ok, 30));
+  film.shots = await buildFilm(r);
+  if (!film.open) return;
+  film.i = 0;
+  film.t = 0;
+  film.playing = true;
+  film.last = performance.now();
+  renderFilm();
+  film.timer = window.setInterval(tickFilm, 100);
+}
+
+function closeFilm() {
+  film.open = false;
+  clearInterval(film.timer);
+  document.getElementById("film")?.remove();
+}
+
+function tickFilm() {
+  const now = performance.now();
+  const dt = now - film.last;
+  film.last = now;
+  if (!film.playing) return;
+  film.t += dt * film.speed;
+  if (film.t >= SHOT_MS) {
+    if (film.i >= film.shots.length - 1) {
+      film.playing = false;
+      film.t = SHOT_MS;
+      renderFilm();
+      return;
+    }
+    film.i++;
+    film.t = 0;
+    renderFilm();
+  } else updateFilmBar();
+}
+
+const filmTime = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
+
+function updateFilmBar() {
+  const fill = document.querySelector<HTMLElement>("#film .lab-film-fill");
+  const time = document.querySelector<HTMLElement>("#film .lab-film-time");
+  const total = film.shots.length * SHOT_MS;
+  const now = film.i * SHOT_MS + Math.min(film.t, SHOT_MS);
+  if (fill) fill.style.width = `${(now / total) * 100}%`;
+  if (time) time.textContent = `${filmTime(now / film.speed)} / ${filmTime(total / film.speed)}`;
+}
+
+function seekFilm(i: number) {
+  film.i = Math.max(0, Math.min(film.shots.length - 1, i));
+  film.t = 0;
+  film.last = performance.now();
+  renderFilm();
+}
+
+function renderFilm() {
+  const box = document.getElementById("film");
+  if (!box) return;
+  const s = film.shots[film.i];
+  if (!s) return;
+  const prevImg = box.querySelector<HTMLImageElement>(".lab-film-stage img.now");
+  clear(box);
+  box.classList.toggle("big", film.big);
+  const stage = h("div", { class: "lab-film-stage", style: `aspect-ratio:${film.aspect.toFixed(3)}` });
+  // The picture before fades out while the new one comes in.
+  if (prevImg && prevImg.src !== s.img) stage.append(h("img", { class: "was", src: prevImg.src, alt: "" }));
+  const m0 = s.marks[0];
+  const origin = m0 ? `${(m0.kind === "line" ? (m0.x + (m0.x2 ?? m0.x)) / 2 : m0.x) * 100}% ${(m0.kind === "line" ? (m0.y + (m0.y2 ?? m0.y)) / 2 : m0.y) * 100}%` : "50% 50%";
+  const zoom = h("div", { class: `lab-film-zoom${prevImg && prevImg.src !== s.img ? " in" : ""}`, style: `transform-origin:${origin}` }, h("img", { class: "now", src: s.img, alt: s.caption }));
+  stage.append(zoom);
+  const over = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  over.setAttribute("viewBox", "0 0 100 100");
+  over.setAttribute("preserveAspectRatio", "none");
+  over.classList.add("lab-film-marks");
+  for (const m of s.marks) {
+    if (m.kind === "line") {
+      const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      l.setAttribute("x1", String(m.x * 100));
+      l.setAttribute("y1", String(m.y * 100));
+      l.setAttribute("x2", String((m.x2 ?? m.x) * 100));
+      l.setAttribute("y2", String((m.y2 ?? m.y) * 100));
+      over.append(l);
+    }
+  }
+  zoom.append(over);
+  for (const m of s.marks) {
+    const pts = m.kind === "ring" ? [[m.x, m.y]] : [[m.x, m.y], [m.x2 ?? m.x, m.y2 ?? m.y]];
+    for (const [x, y] of pts) zoom.append(h("i", { class: `lab-film-ring${m.kind === "line" ? " end" : ""}`, style: `left:${x * 100}%;top:${y * 100}%` }));
+  }
+  // The bar: one tick at the start of each step; click to jump.
+  const bar = h("div", { class: "lab-film-bar", title: lt("lab.film.seek") });
+  bar.append(h("div", { class: "lab-film-fill" }));
+  film.shots.forEach((x, i) => {
+    if (i > 0 && film.shots[i - 1].step !== x.step) bar.append(h("b", { style: `left:${(i / film.shots.length) * 100}%` }));
+  });
+  bar.addEventListener("click", (e) => {
+    const r0 = bar.getBoundingClientRect();
+    seekFilm(Math.floor(((e.clientX - r0.left) / r0.width) * film.shots.length));
+  });
+  const ended = !film.playing && film.i === film.shots.length - 1 && film.t >= SHOT_MS;
+  box.append(
+    h("div", { class: "lab-film-head" },
+      h("span", { text: `🎬 ${film.title}` }),
+      h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-chip small ghost", text: film.big ? "⤡" : "⤢", title: lt("lab.c.peekBig"), onclick: () => { film.big = !film.big; renderFilm(); } }),
+      h("button", { class: "lab-chip small ghost", text: "✕", title: lt("lab.shop.close"), onclick: closeFilm })),
+    stage,
+    h("div", { class: "lab-film-cap" },
+      h("span", { class: "lab-kicker", text: s.step <= film.steps && film.i < film.shots.length - 1 ? lt("lab.mission.step", { n: s.step, total: film.steps }) : lt("lab.film.end") }),
+      h("p", { text: s.caption }),
+      ...(s.hint ? [h("small", { text: `💡 ${s.hint}` })] : [])),
+    bar,
+    h("div", { class: "lab-film-ctl" },
+      h("button", { class: "lab-chip small", text: "⏮", title: lt("lab.back"), onclick: () => seekFilm(film.i - 1) }),
+      h("button", { class: "lab-chip small pink", text: ended ? "↺" : film.playing ? "⏸" : "▶", onclick: () => {
+        if (ended) return seekFilm(0), (film.playing = true), renderFilm();
+        film.playing = !film.playing;
+        film.last = performance.now();
+        renderFilm();
+      } }),
+      h("button", { class: "lab-chip small", text: "⏭", title: lt("lab.next"), onclick: () => seekFilm(film.i + 1) }),
+      h("span", { class: "lab-film-time" }),
+      h("span", { class: "lab-grow" }),
+      h("span", { class: "lab-muted", text: `${film.i + 1} / ${film.shots.length}` }),
+      h("button", { class: "lab-chip small ghost", text: `${film.speed}×`, title: lt("lab.film.speed"), onclick: () => { film.speed = film.speed === 1 ? 1.5 : film.speed === 1.5 ? 2 : film.speed === 2 ? 0.5 : 1; renderFilm(); } })),
+  );
+  updateFilmBar();
 }
 
 let showHowTimer = 0;
@@ -6037,12 +6298,14 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
+    film: (id: string) => { const r = READY.find((x) => x.id === id); if (r) void openFilm(r); },
+    filmState: () => ({ open: film.open, shots: film.shots.length, i: film.i, caps: film.shots.map((x) => x.caption) }),
     chatSay: (t: string) => { chat.open = true; renderChat(); return sendChat(t); },
     chatMsgs: () => chat.msgs.map((m) => `${m.me ? "me" : "emery"}: ${m.text}`),
     chatKey: () => chat.key,
     addLink: (l: Record<string, unknown>) => change((c) => c.links.push(l as unknown as Circuit["links"][number])),
     burnt: () => [...burnt],
-    openReadyAt: (i: number) => openReady(READY[i]),
+    openReadyAt: (i: number | string) => openReady(typeof i === "string" ? READY.find((r) => r.id === i)! : READY[i]),
     autosave: () => autosave(),
     projectsPage: () => showProjectsPage(),
     kit,

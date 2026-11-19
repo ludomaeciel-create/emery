@@ -733,3 +733,40 @@ body.focus .lab-rail { display: none !important; }
 .lab-c-peek.show .lab-c-peekhead { color: #ff9fb1; }
 .lab-c-peek.show .lab-c-peekcount { background: #ff6f86; }
 .lab-c-peekcap { margin: 0; padding: 7px 10px 9px; font-size: 13px; color: #e8edf3; background: #151c26; }
+
+/* ─── "Watch it being built" film ─────────────────────────────────────────── */
+.lab-film {
+  position: absolute; left: 16px; bottom: 56px; z-index: 30; width: min(560px, 46vw);
+  display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  background: #121821; border: 1.5px solid #f2c230; border-radius: 14px;
+  box-shadow: 0 14px 40px rgba(0,0,0,0.5); color: #e8edf3;
+}
+.lab-film.big { width: min(1000px, calc(100% - 32px)); left: 50%; transform: translateX(-50%); bottom: 20px; }
+.lab-film-wait { padding: 40px 10px; text-align: center; color: #f2c230; animation: lab-film-blink 1.2s ease-in-out infinite; }
+@keyframes lab-film-blink { 50% { opacity: 0.45; } }
+.lab-film-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: #f6d870; }
+.lab-film-stage { position: relative; overflow: hidden; border-radius: 9px; background: #0b0f15; aspect-ratio: 16 / 9; }
+.lab-film-stage img { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.lab-film-zoom { position: absolute; inset: 0; animation: lab-film-push 4.2s ease-out both; }
+.lab-film-zoom.in { animation: lab-film-fadein .5s ease-out both, lab-film-push 4.2s ease-out both; }
+.lab-film-stage img.was { animation: lab-film-fadeout .5s ease-out both; }
+@keyframes lab-film-fadein { from { opacity: 0; } to { opacity: 1; } }
+@keyframes lab-film-fadeout { from { opacity: 1; } to { opacity: 0; } }
+/* A slow push towards what is new, like a camera moving in. */
+@keyframes lab-film-push { from { transform: scale(1); } to { transform: scale(1.06); } }
+.lab-film-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.lab-film-marks line { stroke: #f2c230; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-dasharray: 8 7; opacity: .9; animation: lab-film-dash 1s linear infinite; filter: drop-shadow(0 0 4px rgba(242,194,48,.8)); }
+@keyframes lab-film-dash { to { stroke-dashoffset: -30; } }
+.lab-film-ring { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid #f2c230; box-shadow: 0 0 14px rgba(242,194,48,.75); pointer-events: none; animation: lab-film-ring 1.3s ease-out infinite; }
+.lab-film-ring.end { width: 22px; height: 22px; margin: -11px 0 0 -11px; border-width: 2.5px; }
+@keyframes lab-film-ring { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(1.5); opacity: .15; } }
+@media (prefers-reduced-motion: reduce) { .lab-film-zoom, .lab-film-ring, .lab-film-marks line { animation: none; } }
+.lab-film-cap { display: flex; flex-direction: column; gap: 3px; min-height: 64px; }
+.lab-film-cap p { margin: 0; font-size: 14.5px; line-height: 1.4; }
+.lab-film-cap small { color: #ffc98a; font-size: 12.5px; line-height: 1.35; }
+.lab-film-bar { position: relative; height: 8px; border-radius: 4px; background: #263241; cursor: pointer; }
+.lab-film-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: linear-gradient(90deg, #f2c230, #ff6f86); }
+.lab-film-bar b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #e8edf3; opacity: .6; }
+.lab-film-ctl { display: flex; align-items: center; gap: 6px; }
+.lab-film-time { font-variant-numeric: tabular-nums; font-size: 12.5px; color: #9fb0c3; }
+.lab-film-open { margin-top: 6px; }
