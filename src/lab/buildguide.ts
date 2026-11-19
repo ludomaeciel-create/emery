@@ -459,11 +459,19 @@ export class BuildGuide {
   private placeLabels() {
     if (!this.labels.length || !this.bench) return;
     const r = this.bench.canvas.getBoundingClientRect();
-    for (const l of this.labels) {
-      const w = l.at();
-      if (!w) continue;
-      const q = this.bench.screen(w);
-      l.el.style.transform = `translate(${q.x - r.left}px, ${q.y - r.top}px) translate(-50%, -100%)`;
+    // Tags that would sit on top of each other move apart (small screens).
+    const placed: { x: number; y: number; w: number; h: number }[] = [];
+    const items = this.labels.map((l) => ({ l, q: l.at() && this.bench!.screen(l.at()!) })).filter((x) => x.q).sort((a, b) => a.q!.y - b.q!.y);
+    for (const { l, q } of items) {
+      const w = l.el.offsetWidth || 80, hh = l.el.offsetHeight || 20;
+      let x = q!.x - r.left, y = q!.y - r.top;
+      for (let tries = 0; tries < 6; tries++) {
+        const hit = placed.find((p) => Math.abs(p.x - x) < (p.w + w) / 2 + 4 && Math.abs(p.y - y) < (p.h + hh) / 2 + 2);
+        if (!hit) break;
+        y = hit.y + (hit.h + hh) / 2 + 3;
+      }
+      placed.push({ x, y, w, h: hh });
+      l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     }
   }
 
