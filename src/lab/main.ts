@@ -3940,22 +3940,71 @@ function renderFilm() {
   if (!box) return;
   const s = film.shots[film.i];
   if (!s) return;
-  const prevImg = box.querySelector<HTMLImageElement>(".lab-film-stage img.now");
-  clear(box);
+  // The frame (title, bar, buttons) is made once; each shot only swaps the picture and words,
+  // so a button never moves away under the mouse.
+  if (!box.querySelector(".lab-film-head")) {
+    clear(box);
+    const bar = h("div", { class: "lab-film-bar", title: lt("lab.film.seek") });
+    bar.append(h("div", { class: "lab-film-fill" }));
+    film.shots.forEach((x, i) => {
+      if (i > 0 && film.shots[i - 1].step !== x.step) bar.append(h("b", { style: `left:${(i / film.shots.length) * 100}%` }));
+    });
+    bar.addEventListener("click", (e) => {
+      const r0 = bar.getBoundingClientRect();
+      seekFilm(Math.floor(((e.clientX - r0.left) / r0.width) * film.shots.length));
+    });
+    box.append(
+      h("div", { class: "lab-film-head" },
+        h("span", { text: `🎬 ${film.title}` }),
+        h("span", { class: "lab-grow" }),
+        h("button", { class: "lab-chip small ghost f-big", title: lt("lab.c.peekBig"), onclick: () => { film.big = !film.big; renderFilm(); } }),
+        h("button", { class: "lab-chip small ghost", text: "✕", title: lt("lab.shop.close"), onclick: closeFilm })),
+      h("div", { class: "lab-film-stage", style: `aspect-ratio:${film.aspect.toFixed(3)}` }),
+      h("div", { class: "lab-film-cap" }),
+      bar,
+      h("div", { class: "lab-film-ctl" },
+        h("button", { class: "lab-chip small", text: "⏮", title: lt("lab.back"), onclick: () => seekFilm(film.i - 1) }),
+        h("button", { class: "lab-chip small pink f-play", onclick: () => {
+          if (filmEnded()) {
+            film.playing = true;
+            return seekFilm(0);
+          }
+          film.playing = !film.playing;
+          film.last = performance.now();
+          renderFilm();
+        } }),
+        h("button", { class: "lab-chip small", text: "⏭", title: lt("lab.next"), onclick: () => seekFilm(film.i + 1) }),
+        h("span", { class: "lab-film-time" }),
+        h("span", { class: "lab-grow" }),
+        h("span", { class: "lab-muted f-count" }),
+        h("button", { class: "lab-chip small ghost f-speed", title: lt("lab.film.speed"), onclick: () => { film.speed = film.speed === 1 ? 1.5 : film.speed === 1.5 ? 2 : film.speed === 2 ? 0.5 : 1; renderFilm(); } })),
+    );
+  }
   box.classList.toggle("big", film.big);
-  const stage = h("div", { class: "lab-film-stage", style: `aspect-ratio:${film.aspect.toFixed(3)}` });
-  // The picture before fades out while the new one comes in.
-  if (prevImg && prevImg.src !== s.img) stage.append(h("img", { class: "was", src: prevImg.src, alt: "" }));
-  const m0 = s.marks[0];
-  const origin = m0 ? `${(m0.kind === "line" ? (m0.x + (m0.x2 ?? m0.x)) / 2 : m0.x) * 100}% ${(m0.kind === "line" ? (m0.y + (m0.y2 ?? m0.y)) / 2 : m0.y) * 100}%` : "50% 50%";
-  const zoom = h("div", { class: `lab-film-zoom${prevImg && prevImg.src !== s.img ? " in" : ""}`, style: `transform-origin:${origin}` }, h("img", { class: "now", src: s.img, alt: s.caption }));
-  stage.append(zoom);
-  const over = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  over.setAttribute("viewBox", "0 0 100 100");
-  over.setAttribute("preserveAspectRatio", "none");
-  over.classList.add("lab-film-marks");
-  for (const m of s.marks) {
-    if (m.kind === "line") {
+  const q = (sel: string) => box.querySelector<HTMLElement>(sel)!;
+  q(".f-big").textContent = film.big ? "⤡" : "⤢";
+  q(".f-play").textContent = filmEnded() ? "↺" : film.playing ? "❚❚" : "▶";
+  q(".f-count").textContent = `${film.i + 1} / ${film.shots.length}`;
+  q(".f-speed").textContent = `${film.speed}×`;
+
+  // The picture: only when the shot changed.
+  const stage = q(".lab-film-stage");
+  if (stage.dataset.i !== String(film.i)) {
+    stage.dataset.i = String(film.i);
+    const prevImg = stage.querySelector<HTMLImageElement>("img.now");
+    clear(stage);
+    const fresh = !!prevImg && prevImg.src !== s.img;
+    if (fresh) stage.append(h("img", { class: "was", src: prevImg.src, alt: "" }));
+    const m0 = s.marks[0];
+    const cx = m0 ? (m0.kind === "line" ? (m0.x + (m0.x2 ?? m0.x)) / 2 : m0.x) : 0.5, cy = m0 ? (m0.kind === "line" ? (m0.y + (m0.y2 ?? m0.y)) / 2 : m0.y) : 0.5;
+    const zoom = h("div", { class: `lab-film-zoom${fresh ? " in" : ""}`, style: `transform-origin:${cx * 100}% ${cy * 100}%` }, h("img", { class: "now", src: s.img, alt: s.caption }));
+    stage.append(zoom);
+    const over = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    over.setAttribute("viewBox", "0 0 100 100");
+    over.setAttribute("preserveAspectRatio", "none");
+    over.classList.add("lab-film-marks");
+    for (const m of s.marks) {
+      if (m.kind !== "line") continue;
       const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
       l.setAttribute("x1", String(m.x * 100));
       l.setAttribute("y1", String(m.y * 100));
@@ -3963,51 +4012,23 @@ function renderFilm() {
       l.setAttribute("y2", String((m.y2 ?? m.y) * 100));
       over.append(l);
     }
-  }
-  zoom.append(over);
-  for (const m of s.marks) {
-    const pts = m.kind === "ring" ? [[m.x, m.y]] : [[m.x, m.y], [m.x2 ?? m.x, m.y2 ?? m.y]];
-    for (const [x, y] of pts) zoom.append(h("i", { class: `lab-film-ring${m.kind === "line" ? " end" : ""}`, style: `left:${x * 100}%;top:${y * 100}%` }));
-  }
-  // The bar: one tick at the start of each step; click to jump.
-  const bar = h("div", { class: "lab-film-bar", title: lt("lab.film.seek") });
-  bar.append(h("div", { class: "lab-film-fill" }));
-  film.shots.forEach((x, i) => {
-    if (i > 0 && film.shots[i - 1].step !== x.step) bar.append(h("b", { style: `left:${(i / film.shots.length) * 100}%` }));
-  });
-  bar.addEventListener("click", (e) => {
-    const r0 = bar.getBoundingClientRect();
-    seekFilm(Math.floor(((e.clientX - r0.left) / r0.width) * film.shots.length));
-  });
-  const ended = !film.playing && film.i === film.shots.length - 1 && film.t >= SHOT_MS;
-  box.append(
-    h("div", { class: "lab-film-head" },
-      h("span", { text: `🎬 ${film.title}` }),
-      h("span", { class: "lab-grow" }),
-      h("button", { class: "lab-chip small ghost", text: film.big ? "⤡" : "⤢", title: lt("lab.c.peekBig"), onclick: () => { film.big = !film.big; renderFilm(); } }),
-      h("button", { class: "lab-chip small ghost", text: "✕", title: lt("lab.shop.close"), onclick: closeFilm })),
-    stage,
-    h("div", { class: "lab-film-cap" },
-      h("span", { class: "lab-kicker", text: s.step <= film.steps && film.i < film.shots.length - 1 ? lt("lab.mission.step", { n: s.step, total: film.steps }) : lt("lab.film.end") }),
+    zoom.append(over);
+    for (const m of s.marks) {
+      const pts = m.kind === "ring" ? [[m.x, m.y]] : [[m.x, m.y], [m.x2 ?? m.x, m.y2 ?? m.y]];
+      for (const [x, y] of pts) zoom.append(h("i", { class: `lab-film-ring${m.kind === "line" ? " end" : ""}`, style: `left:${x * 100}%;top:${y * 100}%` }));
+    }
+    const cap = q(".lab-film-cap");
+    clear(cap);
+    cap.append(
+      h("span", { class: "lab-kicker", text: film.i < film.shots.length - 1 ? lt("lab.mission.step", { n: s.step, total: film.steps }) : lt("lab.film.end") }),
       h("p", { text: s.caption }),
-      ...(s.hint ? [h("small", { text: `💡 ${s.hint}` })] : [])),
-    bar,
-    h("div", { class: "lab-film-ctl" },
-      h("button", { class: "lab-chip small", text: "⏮", title: lt("lab.back"), onclick: () => seekFilm(film.i - 1) }),
-      h("button", { class: "lab-chip small pink", text: ended ? "↺" : film.playing ? "⏸" : "▶", onclick: () => {
-        if (ended) return seekFilm(0), (film.playing = true), renderFilm();
-        film.playing = !film.playing;
-        film.last = performance.now();
-        renderFilm();
-      } }),
-      h("button", { class: "lab-chip small", text: "⏭", title: lt("lab.next"), onclick: () => seekFilm(film.i + 1) }),
-      h("span", { class: "lab-film-time" }),
-      h("span", { class: "lab-grow" }),
-      h("span", { class: "lab-muted", text: `${film.i + 1} / ${film.shots.length}` }),
-      h("button", { class: "lab-chip small ghost", text: `${film.speed}×`, title: lt("lab.film.speed"), onclick: () => { film.speed = film.speed === 1 ? 1.5 : film.speed === 1.5 ? 2 : film.speed === 2 ? 0.5 : 1; renderFilm(); } })),
-  );
+      ...(s.hint ? [h("small", { text: `💡 ${s.hint}` })] : []),
+    );
+  }
   updateFilmBar();
 }
+
+const filmEnded = () => !film.playing && film.i === film.shots.length - 1 && film.t >= SHOT_MS;
 
 let showHowTimer = 0;
 /** Emery's "show me how": 30 seconds of pictures, step after step, then they go away. */
