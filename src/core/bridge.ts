@@ -182,6 +182,12 @@ export const Bridge = {
   labSaveText: (name: string, ext: "svg" | "csv", data: string) => (IS_TAURI ? callOrThrow<string>("lab_save_text", { name, ext, data }) : Promise.resolve(download(`${name}.${ext}`, data, ext === "svg" ? "image/svg+xml" : "text/csv"))),
   labCompilerStatus: () => callOrThrow<{ found: boolean; source: "emery" | "arduino" | "path" | null; download_mb: number }>("lab_compiler_status"),
   labCompilerInstall: () => callOrThrow<void>("lab_compiler_install"),
+  // Emery Lab classes: this PC as the classroom hub (desktop only).
+  classGet: () => callOrThrow<ClassView>("class_get"),
+  classCreate: (name: string) => callOrThrow<ClassView>("class_create", { name }),
+  classDelete: () => callOrThrow<ClassView>("class_delete"),
+  classDecide: (id: string, decision: "ok" | "no" | "remove") => callOrThrow<ClassView>("class_decide", { id, decision }),
+  classOpen: (open: boolean) => callOrThrow<ClassView>("class_open", { open }),
   labCompile: (source: string, prototypes: string) =>
     callOrThrow<{ ok: boolean; hex: string; size: number; diagnostics: { line: number; col: number; kind: "error" | "warning"; message: string }[]; log: string }>("lab_compile", { source, prototypes }),
   activeWindow: () => call<{ title: string; exe: string }>("active_window"),
@@ -360,4 +366,20 @@ export async function onDragDrop(handler: (e: DragDropPayload) => void) {
 export async function onEvent<T>(name: string, handler: (payload: T) => void) {
   if (!IS_TAURI) return () => {};
   return listen<T>(name, (e) => handler(e.payload));
+}
+
+export interface ClassStudent {
+  id: string;
+  name: string;
+  status: "pending" | "ok" | "no";
+  joined_at: number;
+  last_seen: number;
+  progress: { lessons?: Record<string, { quiz?: number; test?: boolean; at?: number }> } | null;
+}
+export interface ClassView {
+  class: { name: string; code: string; created_at: number; students: ClassStudent[] } | null;
+  open: boolean;
+  port: number;
+  addresses: string[];
+  error: string | null;
 }

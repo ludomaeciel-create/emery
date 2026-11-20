@@ -807,3 +807,24 @@ body.focus .lab-rail { display: none !important; }
   .bg-side { width: auto; flex: 1; }
 }
 .lab-film-open { margin-top: 6px; }
+
+/* ─── Classes ─────────────────────────────────────────────────────────────── */
+.lab-modal.wide { width: min(760px, 94vw); }
+.lab-cl { display: flex; flex-direction: column; gap: 10px; max-height: 72vh; overflow: auto; }
+.lab-cl-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.lab-cl-head h3 { margin: 2px 0 6px; font-size: 20px; }
+.lab-cl-head p { margin: 0; }
+.lab-cl-code { font-size: 26px; letter-spacing: 3px; font-variant-numeric: tabular-nums; color: #f6d870; }
+.lab-cl-join { display: flex; gap: 16px; align-items: flex-start; padding: 12px; border-radius: 12px; background: #1a2330; border: 1px solid #263241; }
+.lab-cl-qr { flex: 0 0 auto; width: 190px; height: 190px; padding: 8px; border-radius: 10px; background: #fff; }
+.lab-cl-qr svg { width: 100%; height: 100%; display: block; }
+.lab-cl-steps { margin: 6px 0; padding-left: 20px; font-size: 13.5px; line-height: 1.5; }
+.lab-cl-url { display: inline-block; padding: 5px 8px; border-radius: 7px; background: #0f141b; font-size: 13px; word-break: break-all; user-select: all; }
+.lab-cl-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: #161e29; border: 1px solid #222c38; }
+.lab-cl-row.wait { border-color: rgba(242,194,48,0.5); background: rgba(242,194,48,0.07); }
+.lab-cl-who { display: flex; flex-direction: column; min-width: 140px; }
+.lab-cl-prog { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.lab-cl-pill { display: flex; flex-direction: column; gap: 2px; padding: 9px 11px; margin: 6px 0; border-radius: 10px; background: #1a2330; border: 1px solid #263241; }
+.lab-cl-pill.ok { border-color: rgba(51,194,122,0.55); background: rgba(51,194,122,0.08); }
+.lab-cl-pill.pending { border-color: rgba(242,194,48,0.5); }
+@media (max-width: 600px) { .lab-cl-join { flex-direction: column; align-items: center; } .lab-cl-row { flex-wrap: wrap; } }

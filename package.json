@@ -25,6 +25,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2",
     "avr8js": "^0.20.1",
+    "qrcode-generator": "^1.4.4",
     "three": "^0.169.0"
   }
 }

@@ -37,6 +37,9 @@ import { CAMS, DRONE_CAMS, TestRoom, type CamMode, type RoomMode } from "./room"
 import { placePlan, type Placement, type Plan } from "./placer";
 import { checkStep, stepInstructions, stepPicture } from "./guide";
 import { BuildGuide } from "./buildguide";
+import { classInfo, join as joinClass, joinCode, leave as leaveClass, member as classMember, startSync, type Member } from "./classlink";
+import qrcode from "qrcode-generator";
+import type { ClassView } from "../core/bridge";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, kit, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -4937,6 +4940,9 @@ function renderCourse(list: HTMLElement) {
     next ? h("button", { class: "lab-chip pink wide", text: done ? lt("lab.c.continue", { n: lessonNumber(next.id) }) : lt("lab.c.start"), onclick: () => lessonDialog(next.id) }) : h("p", { class: "lab-muted small", text: lt("lab.c.allDone") }),
     h("p", { class: "lab-muted small", text: lt("lab.c.rule", { need: PASS, total: 5 }) })));
   if (p.teacher) list.append(h("p", { class: "lab-c-teacher on", text: `👩‍🏫 ${lt("lab.c.teacherOn")}` }));
+  if (p.teacher && IS_TAURI) list.append(h("button", { class: "lab-chip amber wide", text: `🏫 ${lt("lab.cl.mine")}`, onclick: () => void classDialog() }));
+  const cm = classMember();
+  if (cm) list.append(classPill(cm));
   UNITS.forEach((u, ui_) => {
     const n = u.lessons.filter((l) => lessonDone(p, l.id)).length;
     list.append(h("div", { class: "lab-list-head", text: `${lt("lab.c.unit", { n: ui_ + 1 })} · ${tr(u.title)} (${n}/${u.lessons.length})` }));
@@ -4962,6 +4968,187 @@ function renderCourse(list: HTMLElement) {
   });
   list.append(h("label", { class: "lab-c-teacher" }, box, h("span", {}, h("b", { text: `🔒 ${lt("lab.c.teacher")}` }), h("span", { class: "lab-muted small", text: lt("lab.c.teacherNote") }))));
   if (p.teacher && teacherPin()) list.append(h("button", { class: "lab-c-howbtn", text: lt("lab.c.changePin"), onclick: () => teacherPinDialog("ask", () => teacherPinDialog("create", () => toast(lt("lab.c.pinChanged")))) }));
+}
+
+// ─── Classes: the teacher's PC as the classroom hub ─────────────────────────
+
+let classTimer = 0;
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? lt("lab.cl.now") : m < 60 ? lt("lab.cl.min", { n: m }) : m < 1440 ? lt("lab.cl.hour", { n: Math.round(m / 60) }) : lt("lab.cl.day", { n: Math.round(m / 1440) });
+};
+
+/** The teacher's class: create it, open it to the room, approve students, see their progress. */
+async function classDialog() {
+  let v: ClassView;
+  try {
+    v = await Bridge.classGet();
+  } catch {
+    return toast(lt("lab.cl.desktopOnly"));
+  }
+  const body = h("div", { class: "lab-cl" });
+  const draw = () => {
+    clear(body);
+    const c = v.class;
+    if (!c) {
+      const name = h("input", { class: "lab-input", placeholder: lt("lab.cl.namePh"), maxlength: 60 }) as HTMLInputElement;
+      const make = async () => {
+        if (!name.value.trim()) return name.focus();
+        v = await Bridge.classCreate(name.value);
+        draw();
+      };
+      name.addEventListener("keydown", (e) => e.key === "Enter" && void make());
+      body.append(h("p", { class: "lab-muted", text: lt("lab.cl.intro") }), h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.name") }), name),
+        h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.cl.create"), onclick: () => void make() })));
+      setTimeout(() => name.focus(), 30);
+      return;
+    }
+    const ip = v.addresses[0];
+    const url = ip ? `http://${ip}:${v.port}/lab.html?join=${c.code}` : "";
+    // The class, its code, and the way in.
+    const head = h("div", { class: "lab-cl-head" },
+      h("div", {}, h("span", { class: "lab-kicker", text: lt("lab.cl.class") }), h("h3", { text: c.name }),
+        h("p", { class: "lab-muted small", text: lt("lab.cl.code") }), h("b", { class: "lab-cl-code", text: c.code })),
+      h("button", { class: `lab-chip ${v.open ? "" : "pink"}`, text: v.open ? lt("lab.cl.close") : lt("lab.cl.open"), onclick: async () => {
+        try {
+          v = await Bridge.classOpen(!v.open);
+        } catch (e) {
+          toast(String(e));
+          v = await Bridge.classGet();
+        }
+        draw();
+      } }));
+    body.append(head);
+    if (v.open && url) {
+      const qr = qrcode(0, "M");
+      qr.addData(url);
+      qr.make();
+      const pic = h("div", { class: "lab-cl-qr" });
+      pic.innerHTML = qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+      body.append(h("div", { class: "lab-cl-join" }, pic,
+        h("div", {}, h("b", { text: lt("lab.cl.howTitle") }),
+          h("ol", { class: "lab-cl-steps" }, h("li", { text: lt("lab.cl.how1") }), h("li", { text: lt("lab.cl.how2") }), h("li", { text: lt("lab.cl.how3") })),
+          h("p", { class: "lab-muted small", text: lt("lab.cl.orType") }), h("code", { class: "lab-cl-url", text: url }),
+          ...(v.addresses.length > 1 ? [h("p", { class: "lab-muted small", text: `${lt("lab.cl.other")} ${v.addresses.slice(1).map((a) => `http://${a}:${v.port}`).join(" · ")}` })] : []))));
+    } else if (v.open) body.append(h("p", { class: "lab-c-why", text: lt("lab.cl.noNet") }));
+    else body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.closedNote") }));
+    if (v.error) body.append(h("p", { class: "lab-c-why", text: v.error }));
+    // Waiting for approval.
+    const waiting = c.students.filter((x) => x.status === "pending");
+    if (waiting.length) {
+      body.append(h("div", { class: "lab-list-head", text: lt("lab.cl.waiting", { n: waiting.length }) }));
+      for (const st of waiting)
+        body.append(h("div", { class: "lab-cl-row wait" }, h("b", { text: st.name }), h("span", { class: "lab-muted small", text: ago(st.joined_at) }), h("span", { class: "lab-grow" }),
+          h("button", { class: "lab-chip small pink", text: `✓ ${lt("lab.cl.approve")}`, onclick: async () => { v = await Bridge.classDecide(st.id, "ok"); draw(); } }),
+          h("button", { class: "lab-chip small", text: "✗", title: lt("lab.cl.refuse"), onclick: async () => { v = await Bridge.classDecide(st.id, "no"); draw(); } })));
+    }
+    // The class, with each student's progress.
+    const ok = c.students.filter((x) => x.status === "ok").sort((a, b) => a.name.localeCompare(b.name));
+    body.append(h("div", { class: "lab-list-head", text: lt("lab.cl.students", { n: ok.length }) }));
+    if (!ok.length) body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.none") }));
+    for (const st of ok) {
+      const lessons = st.progress?.lessons ?? {};
+      const passed = LESSONS.filter((l) => lessons[l.id]?.test).length;
+      const quizzes = Object.values(lessons).filter((x) => x.quiz !== undefined);
+      const avg = quizzes.length ? quizzes.reduce((a, x) => a + (x.quiz ?? 0), 0) / quizzes.length : null;
+      const nextL = LESSONS.find((l) => !lessons[l.id]?.test);
+      body.append(h("div", { class: "lab-cl-row" },
+        h("div", { class: "lab-cl-who" }, h("b", { text: st.name }), h("span", { class: "lab-muted small", text: `${lt("lab.cl.seen")} ${ago(st.last_seen)}` })),
+        h("div", { class: "lab-cl-prog" },
+          h("div", { class: "lab-c-bar" }, h("i", { style: `width:${(100 * passed) / LESSONS.length}%` })),
+          h("span", { class: "small", text: `${lt("lab.c.done", { n: passed, total: LESSONS.length })}${avg !== null ? ` · ${lt("lab.cl.avg", { n: avg.toFixed(1) })}` : ""}${nextL ? ` · ${lt("lab.cl.at", { n: lessonNumber(nextL.id) })}` : ""}` })),
+        h("button", { class: "lab-chip small ghost", text: "✗", title: lt("lab.cl.remove"), onclick: async () => {
+          if (!confirm(lt("lab.cl.removeAsk", { name: st.name }))) return;
+          v = await Bridge.classDecide(st.id, "remove");
+          draw();
+        } })));
+    }
+    body.append(h("div", { class: "lab-row end" },
+      h("button", { class: "lab-link", text: lt("lab.cl.delete"), onclick: async () => {
+        if (!confirm(lt("lab.cl.deleteAsk", { name: c.name }))) return;
+        v = await Bridge.classDelete();
+        draw();
+      } }),
+      h("button", { class: "lab-chip", text: lt("lab.ok"), onclick: closeModal })));
+  };
+  draw();
+  modal(h("b", { class: "lab-modal-title", text: `🏫 ${lt("lab.cl.mine")}` }), body);
+  body.closest(".lab-modal")?.classList.add("wide");
+  // New students and progress arrive while the window is open.
+  clearInterval(classTimer);
+  classTimer = window.setInterval(async () => {
+    if (!body.isConnected) return clearInterval(classTimer);
+    const before = JSON.stringify(v);
+    try {
+      v = await Bridge.classGet();
+    } catch {
+      return;
+    }
+    if (JSON.stringify(v) !== before && !body.contains(document.activeElement)) draw();
+  }, 3000);
+}
+
+/** On a student's phone: which class, and whether the teacher has let them in. */
+function classPill(m: Member) {
+  const state = m.status === "ok" ? lt("lab.cl.in") : m.status === "pending" ? lt("lab.cl.waitTeacher") : lt("lab.cl.out");
+  return h("div", { class: `lab-cl-pill ${m.status}` }, h("span", { text: `🏫 ${m.class} · ${m.name}` }), h("span", { class: "lab-muted small", text: state }));
+}
+
+/** "Join your class": the student opened the teacher's QR code. */
+async function joinDialog(code: string) {
+  const name = await classInfo(code);
+  if (!name) return toast(lt("lab.cl.badCode"));
+  const input = h("input", { class: "lab-input", placeholder: lt("lab.cl.yourNamePh"), maxlength: 40, value: me.name ?? "" }) as HTMLInputElement;
+  const msg = h("p", { class: "lab-muted small", text: lt("lab.cl.joinNote") });
+  const go = async () => {
+    if (!input.value.trim()) return input.focus();
+    const r = await joinClass(code, input.value);
+    if (typeof r === "string") {
+      msg.textContent = lt(r === "full" ? "lab.cl.full" : r === "offline" ? "lab.cl.offline" : "lab.cl.badCode");
+      msg.classList.add("bad");
+      return;
+    }
+    closeModal();
+    window.history.replaceState(null, "", location.pathname);
+    beginClassSync();
+    toast(lt("lab.cl.asked"));
+  };
+  input.addEventListener("keydown", (e) => e.key === "Enter" && void go());
+  modal(h("b", { class: "lab-modal-title", text: `🏫 ${lt("lab.cl.joinTitle", { name })}` }), msg,
+    h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.yourName") }), input),
+    h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: closeModal }), h("button", { class: "lab-chip pink", text: lt("lab.cl.join"), onclick: () => void go() })));
+  setTimeout(() => input.focus(), 30);
+}
+
+let classSyncing = 0;
+function beginClassSync() {
+  if (classSyncing) return;
+  classSyncing = startSync(
+    () => readProgress(me.id),
+    (p) => {
+      writeProgress(me.id, { ...readProgress(me.id), lessons: p.lessons });
+      if (ui.leftTab === "course") renderLeft();
+    },
+    (m) => {
+      if (m.status === "ok") toast(lt("lab.cl.welcome", { name: m.class }));
+      if (m.status === "no" || m.status === "gone") {
+        toast(lt("lab.cl.removed"));
+        leaveClass();
+        clearInterval(classSyncing);
+        classSyncing = 0;
+      }
+      if (ui.leftTab === "course") renderLeft();
+    },
+  );
+}
+
+/** At start: a QR code to join, or a class this phone is already in. */
+function startClass() {
+  if (IS_TAURI) return;
+  const code = joinCode();
+  const m = classMember();
+  if (m && (!code || code === m.code)) beginClassSync();
+  else if (code) void joinDialog(code);
 }
 
 function setTeacher(on: boolean) {
@@ -6025,6 +6212,8 @@ async function start() {
     if (!restoreLast()) openReady(READY[0]);
     void refreshSaved();
     checkImport();
+    // Opened from a teacher's QR code, or a phone already in a class.
+    startClass();
   };
   if (profiles().length > 1) {
     picking = true;
@@ -6071,6 +6260,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
+    classDemo: (v: ClassView) => { Object.assign(Bridge, { classGet: async () => v, classDecide: async () => v, classOpen: async () => v }); void classDialog(); },
     readyIds: () => READY.map((r) => r.id),
     setBench: (c: Circuit) => setCircuit(c, false),
     lessonInfo: () => LESSONS.map((l) => ({ id: l.id, sol: !!l.test.solution, code: !!l.test.code, answer: l.test.answer ?? null })),

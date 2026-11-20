@@ -10,6 +10,7 @@ mod focus;
 mod fix;
 mod gemini;
 mod groq;
+mod class;
 mod lab;
 mod labc;
 mod gemini_hooks;
@@ -1009,8 +1010,14 @@ pub fn run() {
         .manage(openai::OpenAiChat::default())
         .manage(fix::Fixes::default())
         .manage(PhoneChats::default())
+        .manage(class::ClassHub::default())
         .invoke_handler(tauri::generate_handler![
             log_ui,
+            class::class_get,
+            class::class_create,
+            class::class_delete,
+            class::class_decide,
+            class::class_open,
             lab::lab_list,
             lab::lab_save,
             lab::lab_load,

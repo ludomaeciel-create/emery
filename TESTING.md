@@ -459,6 +459,24 @@ Open the Quadcopter project → Run → Lab tools → Test room.
 - [ ] Fly far: the status shows "… m from home". Past 10 km: "Too far".
 - [ ] On a phone it stays smooth (simpler sea, fewer trees and clouds). Tell me if it is slow.
 
+## 27. Build guides (new)
+- [ ] Robot car → 🎬 Watch the build guide: its own screen; 00 shows every part with its name and a parts list to tick.
+- [ ] Steps 01–05: parts fly to their place, wires draw themselves, both ends glow; the matching "Do this" line lights up. Click a line to see it again. Pause, speed, replay work.
+- [ ] Last step "On the car": the parts come together on the chassis, then the car drives and turns away from the boxes. "Run the real code in the Test room" opens the room.
+- [ ] Quadcopter → the same; last step: the props spin up, it takes off and flies a circle.
+- [ ] ← Back to my lab (or Esc): your bench is exactly as you left it.
+
+## 28. My class: teacher PC + students' phones (new)
+Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's phone hotspot. No internet.
+- [ ] Course → teacher mode on (PIN) → 🏫 My class → name → Create the class. A class code appears (like K7Q-2MX).
+- [ ] ▶ Open to the room. Windows may ask to allow Emery on the network: allow it for private networks.
+- [ ] A QR code and an address (http://<PC>:4747/lab.html?join=…) appear.
+- [ ] Phone: scan the QR → Emery Lab opens from the PC → "Join 5B…" → type a name → Join → "Waiting for the teacher".
+- [ ] PC: the name appears under "Waiting for you" → ✓ Let in. Within ~6 s the phone shows "In the class ✓".
+- [ ] Phone: pass a quiz or a lab test → within a few seconds the PC shows it (lessons done, quiz average, "now at").
+- [ ] Phone with cleared data: scan again, same name → teacher lets them in → their earlier progress comes back.
+- [ ] ✗ removes a student; Close stops phones from reaching the PC; Delete this class asks first.
+
 ## Parked (finish later)
 
 - **Dictation typing into other apps** (10.3): the voice part works, but typing the text into Notepad is still unreliable (menu letters, key repeats). Tried so far: releasing only held keys, a menu-mask key, Escape before pasting in Notepad/Office, moving the shortcut to Ctrl+Shift+Space and ignoring key repeats. Next idea to try: type the text with Windows' own text input (SendInput Unicode) instead of the clipboard and Ctrl+V, and test it in Notepad, Word, Google Docs and WhatsApp.
