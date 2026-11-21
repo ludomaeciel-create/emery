@@ -476,6 +476,11 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 - [ ] Phone: pass a quiz or a lab test → within a few seconds the PC shows it (lessons done, quiz average, "now at").
 - [ ] Phone with cleared data: scan again, same name → teacher lets them in → their earlier progress comes back.
 - [ ] ✗ removes a student; Close stops phones from reaching the PC; Delete this class asks first.
+- [ ] **Progress table** tab: students × lessons 1.1–5.x: green ✓ = lab test passed, yellow = quiz passed, pink = quiz under 4/5; class quizzes at the end (📝1…).
+- [ ] **My quizzes** → New quiz: title, questions, 2–4 answers, tick the right one, why → Save. Hidden until you click "Hidden" → "Open ✓".
+- [ ] Phone: Course → "Quizzes from your teacher" → the quiz on the blackboard → Send my answers → score + right answers + why. A second try shows the same result (one try only).
+- [ ] PC: the quiz shows "n of N answered · average"; the table shows each score.
+- [ ] **This week**: from lesson, to lesson, date, note → Give to the class. Phone: "📌 From your teacher: lessons 2.1 to 2.4 · by …" at the top of Course. The table highlights those lessons; "x of N students have passed every lesson of this week".
 
 ## Parked (finish later)
 
@@ -487,6 +492,8 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 - [ ] Voice auto-stop
 - [ ] Reddit (after your answers on how clients use it)
 - [ ] Emery Plus (a paid tier through our own server, which never ships our API keys)
+- [ ] **Reminder (asked on 21 Nov):** student Telegram bot, always on (a server, not the PC): separate from the personal Emery bot; answers students and sends an "▶ Open it in the lab" link. Step 1: the lab opens a project from a link. Step 2: the bot on Cloudflare/Vercel (needs a new @BotFather bot and a server-only AI key).
+- [ ] Classes, next: exam mode (timed, no hints), printable report per student / class, teacher's own lab tests, lock/unlock lessons for the class.
 
 ### Sonar radar (new)
 - [ ] Parts shelf: search "sonar" shows **Sonar turret** (~$4.50); the new **Objects** category has a **Box**.

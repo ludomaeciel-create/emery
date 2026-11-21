@@ -37,9 +37,9 @@ import { CAMS, DRONE_CAMS, TestRoom, type CamMode, type RoomMode } from "./room"
 import { placePlan, type Placement, type Plan } from "./placer";
 import { checkStep, stepInstructions, stepPicture } from "./guide";
 import { BuildGuide } from "./buildguide";
-import { classInfo, join as joinClass, joinCode, leave as leaveClass, member as classMember, startSync, type Member } from "./classlink";
+import { answer, classInfo, join as joinClass, joinCode, leave as leaveClass, member as classMember, quiz, startSync, work, type Member, type QuizAnswer } from "./classlink";
 import qrcode from "qrcode-generator";
-import type { ClassView } from "../core/bridge";
+import type { ClassQuiz, ClassView } from "../core/bridge";
 import { drawSchematic, netsCsv } from "./schematic";
 import { PROGRAMS, READY, circuitAt, kit, programOf, type ReadyProject } from "./projects";
 import { runTests, type TestResult } from "./tests";
@@ -4942,7 +4942,14 @@ function renderCourse(list: HTMLElement) {
   if (p.teacher) list.append(h("p", { class: "lab-c-teacher on", text: `👩‍🏫 ${lt("lab.c.teacherOn")}` }));
   if (p.teacher && IS_TAURI) list.append(h("button", { class: "lab-chip amber wide", text: `🏫 ${lt("lab.cl.mine")}`, onclick: () => void classDialog() }));
   const cm = classMember();
-  if (cm) list.append(classPill(cm));
+  if (cm) {
+    list.append(classPill(cm));
+    if (cm.status === "ok") {
+      const box = h("div", { class: "lab-cl-work" });
+      list.append(box);
+      classWork(box);
+    }
+  }
   UNITS.forEach((u, ui_) => {
     const n = u.lessons.filter((l) => lessonDone(p, l.id)).length;
     list.append(h("div", { class: "lab-list-head", text: `${lt("lab.c.unit", { n: ui_ + 1 })} · ${tr(u.title)} (${n}/${u.lessons.length})` }));
@@ -4979,6 +4986,9 @@ const ago = (t: number) => {
 };
 
 /** The teacher's class: create it, open it to the room, approve students, see their progress. */
+let classTab: "room" | "table" | "quizzes" | "week" = "room";
+let quizDraft: ClassQuiz | null = null;
+
 async function classDialog() {
   let v: ClassView;
   try {
@@ -4987,38 +4997,44 @@ async function classDialog() {
     return toast(lt("lab.cl.desktopOnly"));
   }
   const body = h("div", { class: "lab-cl" });
+  const act = async (f: () => Promise<ClassView>) => {
+    try {
+      v = await f();
+    } catch (e) {
+      toast(String(e));
+    }
+    draw();
+  };
   const draw = () => {
     clear(body);
     const c = v.class;
     if (!c) {
       const name = h("input", { class: "lab-input", placeholder: lt("lab.cl.namePh"), maxlength: 60 }) as HTMLInputElement;
-      const make = async () => {
-        if (!name.value.trim()) return name.focus();
-        v = await Bridge.classCreate(name.value);
-        draw();
-      };
+      const make = () => name.value.trim() ? act(() => Bridge.classCreate(name.value)) : name.focus();
       name.addEventListener("keydown", (e) => e.key === "Enter" && void make());
       body.append(h("p", { class: "lab-muted", text: lt("lab.cl.intro") }), h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.name") }), name),
         h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.cl.create"), onclick: () => void make() })));
       setTimeout(() => name.focus(), 30);
       return;
     }
+    const waiting = c.students.filter((x) => x.status === "pending");
+    const tabs = h("div", { class: "lab-cl-tabs" },
+      ...(["room", "table", "quizzes", "week"] as const).map((t) => h("button", { class: `lab-tab${classTab === t ? " on" : ""}`, text: lt(`lab.cl.tab.${t}` as LabKey) + (t === "room" && waiting.length ? ` (${waiting.length})` : ""), onclick: () => { classTab = t; quizDraft = null; draw(); } })));
+    body.append(h("div", { class: "lab-cl-title" }, h("b", { text: c.name }), h("span", { class: "lab-cl-code small", text: c.code }), h("span", { class: `lab-cl-state ${v.open ? "on" : ""}`, text: v.open ? lt("lab.cl.isOpen") : lt("lab.cl.isClosed") })), tabs);
+    if (classTab === "room") drawRoom(c);
+    if (classTab === "table") drawTable(c);
+    if (classTab === "quizzes") drawQuizzes(c);
+    if (classTab === "week") drawWeek(c);
+  };
+
+  type C = NonNullable<ClassView["class"]>;
+
+  const drawRoom = (c: C) => {
     const ip = v.addresses[0];
     const url = ip ? `http://${ip}:${v.port}/lab.html?join=${c.code}` : "";
-    // The class, its code, and the way in.
-    const head = h("div", { class: "lab-cl-head" },
-      h("div", {}, h("span", { class: "lab-kicker", text: lt("lab.cl.class") }), h("h3", { text: c.name }),
-        h("p", { class: "lab-muted small", text: lt("lab.cl.code") }), h("b", { class: "lab-cl-code", text: c.code })),
-      h("button", { class: `lab-chip ${v.open ? "" : "pink"}`, text: v.open ? lt("lab.cl.close") : lt("lab.cl.open"), onclick: async () => {
-        try {
-          v = await Bridge.classOpen(!v.open);
-        } catch (e) {
-          toast(String(e));
-          v = await Bridge.classGet();
-        }
-        draw();
-      } }));
-    body.append(head);
+    body.append(h("div", { class: "lab-cl-head" },
+      h("div", {}, h("p", { class: "lab-muted small", text: lt("lab.cl.code") }), h("b", { class: "lab-cl-code", text: c.code })),
+      h("button", { class: `lab-chip ${v.open ? "" : "pink"}`, text: v.open ? lt("lab.cl.close") : lt("lab.cl.open"), onclick: () => act(async () => { try { return await Bridge.classOpen(!v.open); } catch (e) { toast(String(e)); return Bridge.classGet(); } }) })));
     if (v.open && url) {
       const qr = qrcode(0, "M");
       qr.addData(url);
@@ -5033,51 +5049,169 @@ async function classDialog() {
     } else if (v.open) body.append(h("p", { class: "lab-c-why", text: lt("lab.cl.noNet") }));
     else body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.closedNote") }));
     if (v.error) body.append(h("p", { class: "lab-c-why", text: v.error }));
-    // Waiting for approval.
     const waiting = c.students.filter((x) => x.status === "pending");
     if (waiting.length) {
       body.append(h("div", { class: "lab-list-head", text: lt("lab.cl.waiting", { n: waiting.length }) }));
       for (const st of waiting)
         body.append(h("div", { class: "lab-cl-row wait" }, h("b", { text: st.name }), h("span", { class: "lab-muted small", text: ago(st.joined_at) }), h("span", { class: "lab-grow" }),
-          h("button", { class: "lab-chip small pink", text: `✓ ${lt("lab.cl.approve")}`, onclick: async () => { v = await Bridge.classDecide(st.id, "ok"); draw(); } }),
-          h("button", { class: "lab-chip small", text: "✗", title: lt("lab.cl.refuse"), onclick: async () => { v = await Bridge.classDecide(st.id, "no"); draw(); } })));
+          h("button", { class: "lab-chip small pink", text: `✓ ${lt("lab.cl.approve")}`, onclick: () => act(() => Bridge.classDecide(st.id, "ok")) }),
+          h("button", { class: "lab-chip small", text: "✗", title: lt("lab.cl.refuse"), onclick: () => act(() => Bridge.classDecide(st.id, "no")) })));
     }
-    // The class, with each student's progress.
     const ok = c.students.filter((x) => x.status === "ok").sort((a, b) => a.name.localeCompare(b.name));
     body.append(h("div", { class: "lab-list-head", text: lt("lab.cl.students", { n: ok.length }) }));
     if (!ok.length) body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.none") }));
     for (const st of ok) {
       const lessons = st.progress?.lessons ?? {};
       const passed = LESSONS.filter((l) => lessons[l.id]?.test).length;
-      const quizzes = Object.values(lessons).filter((x) => x.quiz !== undefined);
-      const avg = quizzes.length ? quizzes.reduce((a, x) => a + (x.quiz ?? 0), 0) / quizzes.length : null;
+      const quizzes = LESSONS.map((l) => lessons[l.id]?.quiz).filter((x): x is number => x !== undefined);
+      const avg = quizzes.length ? quizzes.reduce((a, x) => a + x, 0) / quizzes.length : null;
       const nextL = LESSONS.find((l) => !lessons[l.id]?.test);
       body.append(h("div", { class: "lab-cl-row" },
         h("div", { class: "lab-cl-who" }, h("b", { text: st.name }), h("span", { class: "lab-muted small", text: `${lt("lab.cl.seen")} ${ago(st.last_seen)}` })),
         h("div", { class: "lab-cl-prog" },
           h("div", { class: "lab-c-bar" }, h("i", { style: `width:${(100 * passed) / LESSONS.length}%` })),
           h("span", { class: "small", text: `${lt("lab.c.done", { n: passed, total: LESSONS.length })}${avg !== null ? ` · ${lt("lab.cl.avg", { n: avg.toFixed(1) })}` : ""}${nextL ? ` · ${lt("lab.cl.at", { n: lessonNumber(nextL.id) })}` : ""}` })),
-        h("button", { class: "lab-chip small ghost", text: "✗", title: lt("lab.cl.remove"), onclick: async () => {
-          if (!confirm(lt("lab.cl.removeAsk", { name: st.name }))) return;
-          v = await Bridge.classDecide(st.id, "remove");
-          draw();
-        } })));
+        h("button", { class: "lab-chip small ghost", text: "✗", title: lt("lab.cl.remove"), onclick: () => { if (confirm(lt("lab.cl.removeAsk", { name: st.name }))) void act(() => Bridge.classDecide(st.id, "remove")); } })));
     }
     body.append(h("div", { class: "lab-row end" },
-      h("button", { class: "lab-link", text: lt("lab.cl.delete"), onclick: async () => {
-        if (!confirm(lt("lab.cl.deleteAsk", { name: c.name }))) return;
-        v = await Bridge.classDelete();
-        draw();
-      } }),
+      h("button", { class: "lab-link", text: lt("lab.cl.delete"), onclick: () => { if (confirm(lt("lab.cl.deleteAsk", { name: c.name }))) void act(() => Bridge.classDelete()); } }),
       h("button", { class: "lab-chip", text: lt("lab.ok"), onclick: closeModal })));
   };
+
+  /** Every student against every lesson (and every class quiz): who is ahead, who is stuck. */
+  const drawTable = (c: C) => {
+    const ok = c.students.filter((x) => x.status === "ok").sort((a, b) => a.name.localeCompare(b.name));
+    if (!ok.length) return body.append(h("p", { class: "lab-muted", text: lt("lab.cl.none") }));
+    const a = c.assignment;
+    const inWeek = (id: string) => {
+      if (!a) return false;
+      const i = LESSONS.findIndex((l) => l.id === id), f = LESSONS.findIndex((l) => l.id === a.from), t = LESSONS.findIndex((l) => l.id === a.to);
+      return f >= 0 && t >= 0 && i >= Math.min(f, t) && i <= Math.max(f, t);
+    };
+    const quizzes = c.quizzes;
+    const table = h("table", { class: "lab-cl-table" });
+    table.append(h("tr", {}, h("th", { text: lt("lab.cl.student") }),
+      ...LESSONS.map((l) => h("th", { class: inWeek(l.id) ? "week" : "", title: tr(l.title), text: lessonNumber(l.id) })),
+      ...quizzes.map((q) => h("th", { class: "quiz", title: q.title, text: `📝${quizzes.indexOf(q) + 1}` }))));
+    for (const st of ok) {
+      const ls = st.progress?.lessons ?? {};
+      table.append(h("tr", {}, h("td", { class: "who", text: st.name }),
+        ...LESSONS.map((l) => {
+          const x = ls[l.id];
+          const cls = x?.test ? "pass" : x?.quiz !== undefined ? (x.quiz >= PASS ? "quiz" : "low") : "";
+          return h("td", { class: `${cls}${inWeek(l.id) ? " week" : ""}`, title: x ? `${tr(l.title)} · ${lt("lab.c.quizN", { n: x.quiz ?? 0 })}${x.test ? " · " + lt("lab.c.testOk") : ""}` : tr(l.title), text: x?.test ? "✓" : x?.quiz !== undefined ? String(x.quiz) : "" });
+        }),
+        ...quizzes.map((q) => {
+          const r = st.quizzes?.[q.id];
+          return h("td", { class: r ? (r.score / r.total >= 0.5 ? "pass" : "low") : "", text: r ? `${r.score}/${r.total}` : "" });
+        })));
+    }
+    body.append(h("div", { class: "lab-cl-legend small lab-muted" },
+      h("span", {}, h("i", { class: "pass" }), lt("lab.cl.legPass")), h("span", {}, h("i", { class: "quiz" }), lt("lab.cl.legQuiz")), h("span", {}, h("i", { class: "low" }), lt("lab.cl.legLow")),
+      ...(a ? [h("span", {}, h("i", { class: "week" }), lt("lab.cl.legWeek"))] : [])),
+      h("div", { class: "lab-cl-tablewrap" }, table));
+  };
+
+  /** The teacher's own quizzes: write, open to the class, see the results. */
+  const drawQuizzes = (c: C) => {
+    if (quizDraft) return drawEditor();
+    body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.quizIntro") }),
+      h("div", { class: "lab-row" }, h("button", { class: "lab-chip pink", text: `＋ ${lt("lab.cl.newQuiz")}`, onclick: () => { quizDraft = { id: "", title: "", questions: [{ q: "", options: ["", "", "", ""], right: 0, why: "" }], created_at: 0, open: false }; draw(); } })));
+    const ok = c.students.filter((x) => x.status === "ok");
+    for (const q of c.quizzes) {
+      const results = ok.map((st) => st.quizzes?.[q.id]).filter((r): r is NonNullable<typeof r> => !!r);
+      const avg = results.length ? results.reduce((a, r) => a + r.score, 0) / results.length : null;
+      body.append(h("div", { class: "lab-cl-row" },
+        h("div", { class: "lab-cl-who" }, h("b", { text: q.title }), h("span", { class: "lab-muted small", text: lt("lab.cl.qCount", { n: q.questions.length }) })),
+        h("div", { class: "lab-cl-prog" }, h("span", { class: "small", text: lt("lab.cl.answered", { n: results.length, total: ok.length }) + (avg !== null ? ` · ${lt("lab.cl.qAvg", { n: avg.toFixed(1), total: q.questions.length })}` : "") })),
+        h("button", { class: `lab-chip small ${q.open ? "pink" : ""}`, text: q.open ? lt("lab.cl.qOpen") : lt("lab.cl.qClosed"), title: lt("lab.cl.qToggle"), onclick: () => act(() => Bridge.classQuizSave({ ...q, open: !q.open })) }),
+        h("button", { class: "lab-chip small ghost", text: "✎", title: lt("lab.cl.edit"), onclick: () => { quizDraft = JSON.parse(JSON.stringify(q)); quizDraft!.questions.forEach((x) => { while (x.options.length < 4) x.options.push(""); }); draw(); } }),
+        h("button", { class: "lab-chip small ghost", text: "✗", title: lt("lab.cl.qDelete"), onclick: () => { if (confirm(lt("lab.cl.qDeleteAsk", { name: q.title }))) void act(() => Bridge.classQuizDelete(q.id)); } })));
+    }
+    if (!c.quizzes.length) body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.noQuiz") }));
+  };
+
+  const drawEditor = () => {
+    const d = quizDraft!;
+    const title = h("input", { class: "lab-input", value: d.title, placeholder: lt("lab.cl.qTitlePh"), maxlength: 80 }) as HTMLInputElement;
+    title.addEventListener("input", () => (d.title = title.value));
+    body.append(h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.qTitle") }), title));
+    d.questions.forEach((x, qi) => {
+      const box = h("div", { class: "lab-cl-qedit" });
+      const qa = h("textarea", { class: "lab-input", rows: 2, placeholder: lt("lab.cl.qPh") }) as HTMLTextAreaElement;
+      qa.value = x.q;
+      qa.addEventListener("input", () => (x.q = qa.value));
+      box.append(h("div", { class: "lab-row" }, h("b", { text: `${qi + 1}.` }), h("span", { class: "lab-grow" }),
+        d.questions.length > 1 ? h("button", { class: "lab-link small", text: lt("lab.cl.qRemove"), onclick: () => { d.questions.splice(qi, 1); draw(); } }) : null), qa);
+      x.options.forEach((o, oi) => {
+        const radio = h("input", { type: "radio", name: `right-${qi}`, title: lt("lab.cl.qRight") }) as HTMLInputElement;
+        radio.checked = x.right === oi;
+        radio.addEventListener("change", () => (x.right = oi));
+        const inp = h("input", { class: "lab-input", value: o, placeholder: lt("lab.cl.qOption", { n: oi + 1 }), maxlength: 140 }) as HTMLInputElement;
+        inp.addEventListener("input", () => (x.options[oi] = inp.value));
+        box.append(h("label", { class: "lab-cl-opt" }, radio, inp));
+      });
+      const why = h("input", { class: "lab-input", value: x.why, placeholder: lt("lab.cl.qWhyPh"), maxlength: 300 }) as HTMLInputElement;
+      why.addEventListener("input", () => (x.why = why.value));
+      box.append(h("p", { class: "lab-muted small", text: lt("lab.cl.qRightNote") }), why);
+      body.append(box);
+    });
+    body.append(h("div", { class: "lab-row" },
+      h("button", { class: "lab-chip", text: `＋ ${lt("lab.cl.qAdd")}`, onclick: () => { d.questions.push({ q: "", options: ["", "", "", ""], right: 0, why: "" }); draw(); } }),
+      h("span", { class: "lab-grow" }),
+      h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: () => { quizDraft = null; draw(); } }),
+      h("button", { class: "lab-chip pink", text: lt("lab.cl.qSave"), onclick: async () => {
+        try {
+          v = await Bridge.classQuizSave(d);
+          quizDraft = null;
+          toast(lt("lab.cl.qSaved"));
+        } catch (e) {
+          toast(String(e));
+        }
+        draw();
+      } })));
+  };
+
+  /** What the class should do now: a range of lessons, by a day, with a note. */
+  const drawWeek = (c: C) => {
+    const a = c.assignment;
+    const pick = (val: string) => {
+      const sel = h("select", { class: "lab-select" }) as HTMLSelectElement;
+      for (const l of LESSONS) sel.append(h("option", { value: l.id, text: `${lessonNumber(l.id)} · ${tr(l.title)}` }));
+      sel.value = val;
+      return sel;
+    };
+    const next = LESSONS[0].id;
+    const from = pick(a?.from ?? next), to = pick(a?.to ?? next);
+    const due = h("input", { class: "lab-input", type: "date", value: a?.due ?? "" }) as HTMLInputElement;
+    const note = h("textarea", { class: "lab-input", rows: 2, placeholder: lt("lab.cl.notePh"), maxlength: 300 }) as HTMLTextAreaElement;
+    note.value = a?.note ?? "";
+    body.append(h("p", { class: "lab-muted small", text: lt("lab.cl.weekIntro") }),
+      h("div", { class: "lab-cl-week" },
+        h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.from") }), from),
+        h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.to") }), to),
+        h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.due") }), due)),
+      h("label", { class: "lab-set-row col" }, h("span", { text: lt("lab.cl.note") }), note),
+      h("div", { class: "lab-row end" },
+        a ? h("button", { class: "lab-link", text: lt("lab.cl.clearWeek"), onclick: () => act(() => Bridge.classAssign(null)) }) : null,
+        h("button", { class: "lab-chip pink", text: lt("lab.cl.saveWeek"), onclick: async () => { await act(() => Bridge.classAssign({ from: from.value, to: to.value, due: due.value, note: note.value })); toast(lt("lab.cl.weekSaved")); } })));
+    if (a) {
+      const ok = c.students.filter((x) => x.status === "ok");
+      const f = LESSONS.findIndex((l) => l.id === a.from), t = LESSONS.findIndex((l) => l.id === a.to);
+      const ids = LESSONS.slice(Math.min(f, t), Math.max(f, t) + 1).map((l) => l.id);
+      const done = ok.filter((st) => ids.every((id) => st.progress?.lessons?.[id]?.test)).length;
+      body.append(h("p", { class: "lab-cl-pill ok", text: lt("lab.cl.weekDone", { n: done, total: ok.length }) }));
+    }
+  };
+
   draw();
   modal(h("b", { class: "lab-modal-title", text: `🏫 ${lt("lab.cl.mine")}` }), body);
   body.closest(".lab-modal")?.classList.add("wide");
-  // New students and progress arrive while the window is open.
+  // New students and progress arrive while the window is open (not while the teacher is typing).
   clearInterval(classTimer);
   classTimer = window.setInterval(async () => {
     if (!body.isConnected) return clearInterval(classTimer);
+    if (quizDraft || classTab === "week") return;
     const before = JSON.stringify(v);
     try {
       v = await Bridge.classGet();
@@ -5086,6 +5220,73 @@ async function classDialog() {
     }
     if (JSON.stringify(v) !== before && !body.contains(document.activeElement)) draw();
   }, 3000);
+}
+
+/** The teacher's work, on the student's Course page: the week's lessons and the class quizzes. */
+function classWork(box: HTMLElement) {
+  void work().then((w) => {
+    if (!w || !box.isConnected) return;
+    const a = w.assignment;
+    if (a) {
+      const date = a.due ? new Date(a.due + "T12:00").toLocaleDateString(labLang(), { weekday: "short", day: "numeric", month: "short" }) : "";
+      box.append(h("div", { class: "lab-cl-assign" }, h("b", { text: `📌 ${lt("lab.cl.fromTeacher")}` }),
+        h("span", { text: `${lt("lab.cl.lessons", { from: lessonNumber(a.from), to: lessonNumber(a.to) })}${date ? ` · ${lt("lab.cl.by", { date })}` : ""}` }),
+        ...(a.note ? [h("span", { class: "lab-muted small", text: a.note })] : [])));
+    }
+    if (w.quizzes.length) {
+      box.append(h("div", { class: "lab-list-head", text: `📝 ${lt("lab.cl.classQuizzes")}` }));
+      for (const q of w.quizzes)
+        box.append(h("button", { class: `lab-c-row${q.done ? " done" : " open"}`, onclick: () => void takeClassQuiz(q.id) },
+          h("span", { class: "lab-c-ico", text: q.done ? "✓" : "▶" }),
+          h("span", { class: "lab-c-name" }, h("b", { text: q.title }), h("span", { class: "lab-muted small", text: q.done ? lt("lab.cl.yourScore", { n: q.done.score, total: q.done.total }) : lt("lab.cl.qCount", { n: q.count }) }))));
+    }
+  });
+}
+
+/** A class quiz on the blackboard: one try, checked on the teacher's PC. */
+async function takeClassQuiz(id: string) {
+  const q = await quiz(id);
+  if (!q) return toast(lt("lab.cl.offline"));
+  const picks: number[] = q.questions.map(() => -1);
+  const body = h("div", { class: "lab-c-quiz" });
+  const draw = (res: QuizAnswer | null) => {
+    clear(body);
+    const board = h("div", { class: `lab-chalk${res ? "" : " writing"}` },
+      h("div", { class: "lab-chalk-head" }, h("span", { text: q.title }), h("span", { class: "lab-chalk-rule", text: res ? lt("lab.cl.yourScore", { n: res.score, total: res.total }) : lt("lab.cl.oneTry") })));
+    q.questions.forEach((qq, i) => {
+      const box = h("div", { class: "lab-c-q", style: `--d:${i * 0.35}s` }, h("b", { text: `${i + 1}. ${qq.q}` }));
+      const opts = h("div", { class: "lab-c-opts" });
+      qq.options.forEach((o, oi) => {
+        const mine = (res ? res.picks[i] : picks[i]) === oi;
+        const right = res ? res.review[i].right === oi : false;
+        const b = h("button", { class: `lab-c-opt${mine ? " on" : ""}${res && right ? " right" : ""}${res && mine && !right ? " wrong" : ""}`, text: o, disabled: !!res, onclick: () => {
+          picks[i] = oi;
+          opts.querySelectorAll(".lab-c-opt").forEach((x, k) => x.classList.toggle("on", k === oi));
+        } });
+        opts.append(b);
+      });
+      box.append(opts);
+      if (res && res.review[i].why) box.append(h("p", { class: `lab-c-why${res.picks[i] === res.review[i].right ? " ok" : ""}`, text: res.review[i].why }));
+      board.append(box);
+    });
+    body.append(board, h("div", { class: "lab-chalk-tray" }, h("i"), h("i", { class: "y" }), h("i", { class: "p" }), h("b")));
+    body.append(h("div", { class: "lab-row end" }, res
+      ? h("button", { class: "lab-chip pink", text: lt("lab.ok"), onclick: () => { closeModal(); if (ui.leftTab === "course") renderLeft(); } })
+      : h("button", { class: "lab-chip pink", text: lt("lab.cl.send"), onclick: async () => {
+        if (picks.some((p) => p < 0) && !confirm(lt("lab.cl.notAll"))) return;
+        const r = await answer(id, picks);
+        if (!r) return toast(lt("lab.cl.offline"));
+        draw(r);
+      } })));
+  };
+  modal(h("b", { class: "lab-modal-title", text: `📝 ${q.title}` }), body);
+  body.closest(".lab-modal")?.classList.add("wide");
+  // Already answered: show the result straight away.
+  const done = (await work())?.quizzes.find((x) => x.id === id)?.done;
+  if (done) {
+    const r = await answer(id, picks);
+    draw(r);
+  } else draw(null);
 }
 
 /** On a student's phone: which class, and whether the teacher has let them in. */

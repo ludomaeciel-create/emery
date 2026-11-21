@@ -188,6 +188,9 @@ export const Bridge = {
   classDelete: () => callOrThrow<ClassView>("class_delete"),
   classDecide: (id: string, decision: "ok" | "no" | "remove") => callOrThrow<ClassView>("class_decide", { id, decision }),
   classOpen: (open: boolean) => callOrThrow<ClassView>("class_open", { open }),
+  classQuizSave: (quiz: ClassQuiz) => callOrThrow<ClassView>("class_quiz_save", { quiz }),
+  classQuizDelete: (id: string) => callOrThrow<ClassView>("class_quiz_delete", { id }),
+  classAssign: (assignment: ClassAssignment | null) => callOrThrow<ClassView>("class_assign", { assignment }),
   labCompile: (source: string, prototypes: string) =>
     callOrThrow<{ ok: boolean; hex: string; size: number; diagnostics: { line: number; col: number; kind: "error" | "warning"; message: string }[]; log: string }>("lab_compile", { source, prototypes }),
   activeWindow: () => call<{ title: string; exe: string }>("active_window"),
@@ -375,9 +378,30 @@ export interface ClassStudent {
   joined_at: number;
   last_seen: number;
   progress: { lessons?: Record<string, { quiz?: number; test?: boolean; at?: number }> } | null;
+  quizzes?: Record<string, { score: number; total: number; at: number; picks: number[] }>;
+}
+export interface ClassQuestion {
+  q: string;
+  options: string[];
+  right: number;
+  why: string;
+}
+export interface ClassQuiz {
+  id: string;
+  title: string;
+  questions: ClassQuestion[];
+  created_at: number;
+  open: boolean;
+}
+export interface ClassAssignment {
+  from: string;
+  to: string;
+  due: string;
+  note: string;
+  set_at?: number;
 }
 export interface ClassView {
-  class: { name: string; code: string; created_at: number; students: ClassStudent[] } | null;
+  class: { name: string; code: string; created_at: number; students: ClassStudent[]; quizzes: ClassQuiz[]; assignment: ClassAssignment | null } | null;
   open: boolean;
   port: number;
   addresses: string[];

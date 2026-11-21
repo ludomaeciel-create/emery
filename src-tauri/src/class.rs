@@ -9,6 +9,7 @@
 //!
 //! Nothing goes to the internet. The class lives in <config>/lab-class.json.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write as _;
 use std::net::{Ipv4Addr, UdpSocket};
@@ -44,6 +45,53 @@ pub struct Student {
     /// The student's course progress, as their phone keeps it.
     #[serde(default)]
     pub progress: Value,
+    /// The teacher's quizzes this student has answered (one try each).
+    #[serde(default)]
+    pub quizzes: BTreeMap<String, QuizResult>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct QuizResult {
+    pub score: usize,
+    pub total: usize,
+    pub at: u64,
+    pub picks: Vec<i64>,
+}
+
+/// A quiz the teacher wrote: same shape as Emery's own (2 to 4 answers, one right, and why).
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Question {
+    pub q: String,
+    pub options: Vec<String>,
+    pub right: usize,
+    #[serde(default)]
+    pub why: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Quiz {
+    #[serde(default)]
+    pub id: String,
+    pub title: String,
+    pub questions: Vec<Question>,
+    #[serde(default)]
+    pub created_at: u64,
+    /// Students only see it once it is open.
+    #[serde(default)]
+    pub open: bool,
+}
+
+/// "This week: lessons 2.1 to 2.3, by Friday."
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct Assignment {
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub due: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub set_at: u64,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -52,6 +100,10 @@ pub struct Class {
     pub code: String,
     pub created_at: u64,
     pub students: Vec<Student>,
+    #[serde(default)]
+    pub quizzes: Vec<Quiz>,
+    #[serde(default)]
+    pub assignment: Option<Assignment>,
 }
 
 /// What the teacher's screen gets.
@@ -199,7 +251,7 @@ pub fn class_create(name: String, hub: tauri::State<'_, ClassHub>) -> Result<Vie
     if name.is_empty() {
         return Err("Give the class a name.".into());
     }
-    let class = Class { name, code: class_code(), created_at: now(), students: Vec::new() };
+    let class = Class { name, code: class_code(), created_at: now(), ..Default::default() };
     if let Ok(mut c) = hub.class.lock() {
         *c = Some(class);
         save(&c);
@@ -241,6 +293,7 @@ pub fn class_decide(id: String, decision: String, hub: tauri::State<'_, ClassHub
                             let prev = class.students.remove(i);
                             if let Some(s) = class.students.iter_mut().find(|s| s.id == id) {
                                 s.progress = prev.progress;
+                                s.quizzes = prev.quizzes;
                             }
                         }
                     }
@@ -249,6 +302,74 @@ pub fn class_decide(id: String, decision: String, hub: tauri::State<'_, ClassHub
                     s.status = decision;
                 }
             }
+        }
+        save(&c);
+    }
+    view(&hub)
+}
+
+fn clip(s: &str, n: usize) -> String {
+    s.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(n).collect()
+}
+
+/// Save one of the teacher's quizzes (new when it has no id yet).
+#[tauri::command]
+pub fn class_quiz_save(quiz: Quiz, hub: tauri::State<'_, ClassHub>) -> Result<View, String> {
+    ensure_loaded(&hub);
+    let title = clip(&quiz.title, 80);
+    if title.is_empty() {
+        return Err("Give the quiz a title.".into());
+    }
+    let mut questions = Vec::new();
+    for q in quiz.questions.iter().take(30) {
+        let options: Vec<String> = q.options.iter().map(|o| clip(o, 140)).filter(|o| !o.is_empty()).take(4).collect();
+        let text = clip(&q.q, 300);
+        if text.is_empty() && options.is_empty() {
+            continue;
+        }
+        if text.is_empty() || options.len() < 2 || q.right >= options.len() {
+            return Err(format!("Question {}: write the question, at least 2 answers, and mark the right one.", questions.len() + 1));
+        }
+        questions.push(Question { q: text, options, right: q.right, why: clip(&q.why, 300) });
+    }
+    if questions.is_empty() {
+        return Err("Add at least one question.".into());
+    }
+    if let Ok(mut c) = hub.class.lock() {
+        let Some(class) = c.as_mut() else { return Err("Create the class first.".into()) };
+        let id = if quiz.id.is_empty() { random_hex(&title, 10) } else { quiz.id.clone() };
+        let saved = Quiz { id: id.clone(), title, questions, created_at: if quiz.created_at > 0 { quiz.created_at } else { now() }, open: quiz.open };
+        match class.quizzes.iter_mut().find(|q| q.id == id) {
+            Some(q) => *q = saved,
+            None => class.quizzes.push(saved),
+        }
+        save(&c);
+    }
+    Ok(view(&hub))
+}
+
+#[tauri::command]
+pub fn class_quiz_delete(id: String, hub: tauri::State<'_, ClassHub>) -> View {
+    ensure_loaded(&hub);
+    if let Ok(mut c) = hub.class.lock() {
+        if let Some(class) = c.as_mut() {
+            class.quizzes.retain(|q| q.id != id);
+            for s in &mut class.students {
+                s.quizzes.remove(&id);
+            }
+        }
+        save(&c);
+    }
+    view(&hub)
+}
+
+/// Set (or clear, with None) what the class should do now.
+#[tauri::command]
+pub fn class_assign(assignment: Option<Assignment>, hub: tauri::State<'_, ClassHub>) -> View {
+    ensure_loaded(&hub);
+    if let Ok(mut c) = hub.class.lock() {
+        if let Some(class) = c.as_mut() {
+            class.assignment = assignment.map(|a| Assignment { from: clip(&a.from, 12), to: clip(&a.to, 12), due: clip(&a.due, 10), note: clip(&a.note, 300), set_at: now() });
         }
         save(&c);
     }
@@ -480,7 +601,7 @@ fn api(req: &Request, class: &Arc<Mutex<Option<Class>>>) -> Value {
                 let token = random_hex(&name, 32);
                 let id = random_hex(&token, 10);
                 let t = now();
-                c.students.push(Student { id: id.clone(), name: name.clone(), status: "pending".into(), token: token.clone(), joined_at: t, last_seen: t, progress: Value::Null });
+                c.students.push(Student { id: id.clone(), name: name.clone(), status: "pending".into(), token: token.clone(), joined_at: t, last_seen: t, progress: Value::Null, quizzes: BTreeMap::new() });
                 json!({ "id": id, "token": token, "name": name, "class": c.name, "status": "pending" })
             }
         }
@@ -510,10 +631,61 @@ fn api(req: &Request, class: &Arc<Mutex<Option<Class>>>) -> Value {
                 None => json!({ "status": "gone" }),
             }
         }
+        "/api/class/work" => {
+            let token = query_value(&req.query, "token");
+            let quizzes = c.quizzes.clone();
+            let assignment = c.assignment.clone();
+            match find(c, &token) {
+                Some(s) if s.status == "ok" => {
+                    s.last_seen = now();
+                    let list: Vec<Value> = quizzes
+                        .iter()
+                        .filter(|q| q.open)
+                        .map(|q| json!({ "id": q.id, "title": q.title, "count": q.questions.len(), "done": s.quizzes.get(&q.id).map(|r| json!({ "score": r.score, "total": r.total })) }))
+                        .collect();
+                    json!({ "assignment": assignment, "quizzes": list })
+                }
+                _ => json!({ "error": "not-in" }),
+            }
+        }
+        "/api/class/quiz" => {
+            let token = query_value(&req.query, "token");
+            let id = query_value(&req.query, "id");
+            let quiz = c.quizzes.iter().find(|q| q.id == id && q.open).cloned();
+            match (find(c, &token), quiz) {
+                (Some(s), Some(q)) if s.status == "ok" => {
+                    // The questions, never the right answers: those are checked here.
+                    let qs: Vec<Value> = q.questions.iter().map(|x| json!({ "q": x.q, "options": x.options })).collect();
+                    json!({ "id": q.id, "title": q.title, "questions": qs })
+                }
+                _ => json!({ "error": "no-quiz" }),
+            }
+        }
+        "/api/class/answer" => {
+            let token = body["token"].as_str().unwrap_or("").to_string();
+            let id = body["id"].as_str().unwrap_or("").to_string();
+            let quiz = c.quizzes.iter().find(|q| q.id == id && q.open).cloned();
+            match (find(c, &token), quiz) {
+                (Some(s), Some(q)) if s.status == "ok" => {
+                    let review: Vec<Value> = q.questions.iter().map(|x| json!({ "right": x.right, "why": x.why })).collect();
+                    if let Some(r) = s.quizzes.get(&id) {
+                        json!({ "score": r.score, "total": r.total, "picks": r.picks, "review": review, "already": true })
+                    } else {
+                        let picks: Vec<i64> = (0..q.questions.len()).map(|i| body["picks"][i].as_i64().unwrap_or(-1)).collect();
+                        let score = q.questions.iter().zip(&picks).filter(|(x, p)| **p == x.right as i64).count();
+                        let r = QuizResult { score, total: q.questions.len(), at: now(), picks: picks.clone() };
+                        s.quizzes.insert(id.clone(), r);
+                        s.last_seen = now();
+                        json!({ "score": score, "total": q.questions.len(), "picks": picks, "review": review })
+                    }
+                }
+                _ => json!({ "error": "no-quiz" }),
+            }
+        }
         _ => json!({ "error": "unknown" }),
     };
     // Joins, approvals and progress are kept at once (a class must survive a power cut).
-    if matches!(req.path.as_str(), "/api/class/join" | "/api/class/sync") {
+    if matches!(req.path.as_str(), "/api/class/join" | "/api/class/sync" | "/api/class/answer") {
         save(&guard);
     }
     out
@@ -534,7 +706,7 @@ mod tests {
 
     #[test]
     fn join_approve_sync() {
-        let class = Arc::new(Mutex::new(Some(Class { name: "5B".into(), code: "ABC-DEF".into(), created_at: 0, students: vec![] })));
+        let class = Arc::new(Mutex::new(Some(Class { name: "5B".into(), code: "ABC-DEF".into(), ..Default::default() })));
         let req = |path: &str, body: Value| Request { method: "POST".into(), path: path.into(), query: String::new(), body: body.to_string().into_bytes() };
         let bad = api(&req("/api/class/join", json!({ "code": "XXX", "name": "Grace" })), &class);
         assert_eq!(bad["error"], "code");
@@ -554,10 +726,37 @@ mod tests {
     }
 
     #[test]
+    fn teacher_quiz_one_try() {
+        let class = Arc::new(Mutex::new(Some(Class { name: "5B".into(), code: "ABC-DEF".into(), ..Default::default() })));
+        {
+            let mut g = class.lock().unwrap();
+            let c = g.as_mut().unwrap();
+            c.quizzes.push(Quiz { id: "q1".into(), title: "Ohm".into(), open: true, created_at: 1, questions: vec![
+                Question { q: "V = ?".into(), options: vec!["I × R".into(), "I / R".into()], right: 0, why: "Ohm's law".into() },
+                Question { q: "1 kΩ = ?".into(), options: vec!["10 Ω".into(), "1000 Ω".into(), "100 Ω".into()], right: 1, why: String::new() },
+            ] });
+            c.students.push(Student { id: "s".into(), name: "Grace".into(), status: "ok".into(), token: "tok".into(), ..Default::default() });
+        }
+        let get = |path: &str, q: &str| Request { method: "GET".into(), path: path.into(), query: q.into(), body: vec![] };
+        let post = |path: &str, body: Value| Request { method: "POST".into(), path: path.into(), query: String::new(), body: body.to_string().into_bytes() };
+        let w = api(&get("/api/class/work", "token=tok"), &class);
+        assert_eq!(w["quizzes"][0]["count"], 2);
+        let q = api(&get("/api/class/quiz", "token=tok&id=q1"), &class);
+        assert!(q["questions"][0].get("right").is_none(), "answers must not leave the PC");
+        let a = api(&post("/api/class/answer", json!({ "token": "tok", "id": "q1", "picks": [0, 2] })), &class);
+        assert_eq!(a["score"], 1);
+        // A second try changes nothing.
+        let b = api(&post("/api/class/answer", json!({ "token": "tok", "id": "q1", "picks": [0, 1] })), &class);
+        assert_eq!(b["score"], 1);
+        assert_eq!(b["already"], true);
+        assert_eq!(api(&get("/api/class/work", "token=nope"), &class)["error"], "not-in");
+    }
+
+    #[test]
     fn over_a_real_socket() {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         rt.block_on(async {
-            let class = Arc::new(Mutex::new(Some(Class { name: "5B".into(), code: "ABC-DEF".into(), created_at: 0, students: vec![] })));
+            let class = Arc::new(Mutex::new(Some(Class { name: "5B".into(), code: "ABC-DEF".into(), ..Default::default() })));
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let addr = listener.local_addr().unwrap();
             let c2 = class.clone();

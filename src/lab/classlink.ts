@@ -131,3 +131,57 @@ export function startSync(read: () => Progress, write: (p: Progress) => void, on
   void tick();
   return window.setInterval(() => void tick(), 6000);
 }
+
+// ─── What the teacher gives the class: the week's lessons, and quizzes ──────
+
+export interface Work {
+  assignment: { from: string; to: string; due: string; note: string } | null;
+  quizzes: { id: string; title: string; count: number; done: { score: number; total: number } | null }[];
+}
+
+export async function work(): Promise<Work | null> {
+  const m = member();
+  if (!m || m.status !== "ok") return null;
+  try {
+    const r = await api<Work & { error?: string }>(`work?token=${encodeURIComponent(m.token)}`);
+    return r.error ? null : r;
+  } catch {
+    return null;
+  }
+}
+
+export interface ClassQuizForStudent {
+  id: string;
+  title: string;
+  questions: { q: string; options: string[] }[];
+}
+
+export async function quiz(id: string): Promise<ClassQuizForStudent | null> {
+  const m = member();
+  if (!m) return null;
+  try {
+    const r = await api<ClassQuizForStudent & { error?: string }>(`quiz?token=${encodeURIComponent(m.token)}&id=${encodeURIComponent(id)}`);
+    return r.error ? null : r;
+  } catch {
+    return null;
+  }
+}
+
+export interface QuizAnswer {
+  score: number;
+  total: number;
+  picks: number[];
+  review: { right: number; why: string }[];
+  already?: boolean;
+}
+
+export async function answer(id: string, picks: number[]): Promise<QuizAnswer | null> {
+  const m = member();
+  if (!m) return null;
+  try {
+    const r = await api<QuizAnswer & { error?: string }>("answer", { token: m.token, id, picks });
+    return r.error ? null : r;
+  } catch {
+    return null;
+  }
+}
