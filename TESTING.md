@@ -596,3 +596,11 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 - [ ] Drag a wire's end (or a resistor's leg) to another hole or pin: the target turns green; let go and it's plugged there ("Plugged into c13"). Let go on nothing: it stays where it was. Undo works.
 - [ ] Two wires on the same hole: click the one you want first; dragging from that hole moves the selected one (otherwise the newest).
 - [ ] Right-click a wire or a resistor: it's pulled out ("Undo puts it back"). Delete / the "Pull this wire out" button do the same.
+
+## 29. Student or teacher (first open)
+
+1. Open the lab on a new phone or a fresh browser → "Welcome to Emery Lab!" asks Student or Teacher.
+2. Pick **Student** → Course has no 🔒 Teacher mode switch and no "My class" button.
+3. Reload → it does not ask again.
+4. ⋯ → **Student or teacher…** → pick **Teacher** → asks for the PIN (or makes one) → teacher mode on. On the PC the class window opens; on a phone a note says classes run from the PC app.
+5. A phone that joined from a teacher's QR code is a student's phone automatically (Teacher is greyed out while it is in a class).

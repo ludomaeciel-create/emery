@@ -4454,6 +4454,7 @@ function toggleMoreMenu() {
       lang("fr", "Français"),
       lang("sw", "Kiswahili"),
       line(),
+      item("lab.role.menu", () => roleDialog(false)),
       item("lab.fm.settings", settingsDialog),
     ];
   }, "right");
@@ -4964,6 +4965,8 @@ function renderCourse(list: HTMLElement) {
         h("span", { class: "lab-c-name" }, h("b", { text: tr(l.title) }), sub ? h("span", { class: "lab-muted small", text: sub }) : null)));
     }
   });
+  // A student's device never shows the teacher's switch (⋯ → Student or teacher changes it).
+  if (getRole() === "student") return;
   // Teacher mode: every lesson open (to prepare a class, or to test), for this person only.
   const box = h("input", { type: "checkbox" }) as HTMLInputElement;
   box.checked = !!p.teacher;
@@ -5350,6 +5353,54 @@ function startClass() {
   const m = classMember();
   if (m && (!code || code === m.code)) beginClassSync();
   else if (code) void joinDialog(code);
+}
+
+// ─── Student or teacher: asked once on each device ──────────────────────────
+
+const ROLE_KEY = "emery.lab.role";
+type Role = "student" | "teacher";
+function getRole(): Role | null {
+  const r = localStorage.getItem(ROLE_KEY);
+  return r === "student" || r === "teacher" ? r : null;
+}
+function setRole(r: Role) {
+  localStorage.setItem(ROLE_KEY, r);
+}
+
+/** "Are you a student or a teacher?" The first time on a device, or from ⋯ → Student or teacher. */
+function roleDialog(first: boolean) {
+  const now = getRole();
+  const inClass = !!classMember();
+  const card = (r: Role, icon: string, title: LabKey, note: LabKey, go: () => void, off = false) =>
+    h("button", { class: `lab-role${now === r ? " on" : ""}`, disabled: off, onclick: go },
+      h("span", { class: "lab-role-ico", text: icon }), h("b", { text: lt(title) }), h("span", { class: "lab-muted small", text: lt(note) }));
+  const asStudent = () => {
+    setRole("student");
+    if (prog().teacher) setTeacher(false);
+    closeModal();
+    renderLeft();
+    if (!first) toast(lt("lab.role.isStudent"));
+  };
+  const asTeacher = () => {
+    closeModal();
+    // Becoming a teacher needs the PIN (made now, the first time).
+    teacherPinDialog(teacherPin() ? "ask" : "create", () => {
+      setRole("teacher");
+      setTeacher(true);
+      if (IS_TAURI) void classDialog();
+      else {
+        toast(lt("lab.role.teacherPhone"));
+        showCourse();
+      }
+    });
+  };
+  modal(h("b", { class: "lab-modal-title", text: lt(first ? "lab.role.welcome" : "lab.role.title") }),
+    h("p", { class: "lab-muted", text: lt("lab.role.ask") }),
+    h("div", { class: "lab-roles" },
+      card("student", "🎒", "lab.role.student", "lab.role.studentNote", asStudent),
+      card("teacher", "👩‍🏫", "lab.role.teacher", inClass ? "lab.role.inClass" : "lab.role.teacherNote", asTeacher, inClass)),
+    h("p", { class: "lab-muted small", text: lt("lab.role.later") }),
+    ...(first ? [] : [h("div", { class: "lab-row end" }, h("button", { class: "lab-chip", text: lt("lab.cancel"), onclick: closeModal }))]));
 }
 
 function setTeacher(on: boolean) {
@@ -6413,8 +6464,11 @@ async function start() {
     if (!restoreLast()) openReady(READY[0]);
     void refreshSaved();
     checkImport();
-    // Opened from a teacher's QR code, or a phone already in a class.
+    // Opened from a teacher's QR code (a student), or a phone already in a class.
+    if (!IS_TAURI && joinCode()) setRole("student");
     startClass();
+    // The first time on this device: student or teacher?
+    if (!getRole()) setTimeout(() => !document.querySelector(".lab-modal") && roleDialog(true), 600);
   };
   if (profiles().length > 1) {
     picking = true;
