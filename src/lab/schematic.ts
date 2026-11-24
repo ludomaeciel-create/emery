@@ -43,7 +43,7 @@ const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const ARDUINO_ORDER = (p: string) => (p === "5V" ? 0 : p === "3V3" ? 1 : p.startsWith("D") ? 10 + Number(p.slice(1)) : p.startsWith("A") ? 40 + Number(p.slice(1)) : 90);
 
 export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
-  const parts = c.parts.filter((p) => p.type !== "breadboard" && p.type !== "block");
+  const parts = c.parts.filter((p) => p.type !== "breadboard" && p.type !== "block" && p.type !== "kit");
   const resistors = c.links.filter((l) => l.type === "resistor");
   if (!parts.length && !resistors.length) return null;
   const s = solve(c, null, new Set());

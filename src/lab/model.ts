@@ -12,13 +12,14 @@
 import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 import { moduleDef, moduleLegs } from "./modules";
+import { kitPart, kitSize } from "./kits";
 
-export type PlacedType = "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx" | "mod";
+export type PlacedType = "kit" | "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx" | "mod";
 /** Parts that plug into breadboard holes with their legs. */
 export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp" | "mod";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
-  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "driver" && t !== "gear" && t !== "esc" && t !== "bldc" && t !== "f450" && t !== "fc" && t !== "rx";
+  return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "kit" && t !== "driver" && t !== "gear" && t !== "esc" && t !== "bldc" && t !== "f450" && t !== "fc" && t !== "rx";
 }
 
 /** A battery's terminals: the ends of its red (+) and black (−) leads, in front of it. */
@@ -205,6 +206,10 @@ export function sizeOf(p: { type: PlacedType; kind?: string }): [number, number]
     const d = moduleDef(p.kind);
     return d ? [d.w, d.d] : [15, 20];
   }
+  if (p.type === "kit") {
+    const k = kitPart(p.kind);
+    return k ? kitSize(k) : [40, 40];
+  }
   return SIZE[p.type];
 }
 
@@ -235,6 +240,7 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   gear: [40, 70],
   bmp: [12, 12],
   block: [40, 40],
+  kit: [40, 40],
   lcd: [92, 38],
   motor: [26, 34],
   pot: [10, 12],

@@ -602,6 +602,17 @@ export function makeBattery(volts: number): THREE.Group {
     tag.position.set(0, 7.5, 26.05);
     g.add(tag);
     box(g, 8, 4, 4, std("#151618"), 0, 4, 26);
+  } else if (volts > 7 && volts < 8) {
+    // Two 18650 Li-ion cells (7.4 V) in a black holder.
+    box(g, 42, 12, 78, std("#141517", { roughness: 0.7 }), 0, 6, -3, 1.5);
+    const cell = std("#2F6FB5", { roughness: 0.35, metalness: 0.25 });
+    for (let i = 0; i < 2; i++) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 66, 24), cell);
+      c.rotation.x = Math.PI / 2;
+      c.position.set(-10 + i * 20, 13, -3);
+      g.add(c);
+    }
+    for (let i = 0; i < 2; i++) box(g, 6, 2, 3, std("#C8CDD2", { metalness: 0.9, roughness: 0.3 }), -10 + i * 20, 13, 31, 0.5);
   } else if (volts > 9 && volts < 12) {
     // A 3S LiPo (11.1 V, 1300 mAh): a yellow soft pack with its leads in front.
     const wrap = canvasTex(512, 256, (c) => {
@@ -651,7 +662,8 @@ export function makeBattery(volts: number): THREE.Group {
   }
   // Red (+) and black (−) leads, ending in tinned tips you can wire to.
   for (const [x, col] of [[-4, "#D62F3A"], [4, "#1B1C1F"]] as const) {
-    const from = new THREE.Vector3(x * 0.6, volts <= 9 && volts > 6 ? 12 : 4, volts <= 9 && volts > 6 ? 25 : volts > 9 && volts < 12 ? 30 : 27);
+    const nine = volts <= 9 && volts >= 8;
+    const from = new THREE.Vector3(x * 0.6, nine ? 12 : 4, nine ? 25 : volts > 9 && volts < 12 ? 30 : volts > 7 && volts < 8 ? 36 : 27);
     const to = leadEnd(x);
     const curve = new THREE.CatmullRomCurve3([from, from.clone().add(new THREE.Vector3(0, 1, 2)), to.clone().add(new THREE.Vector3(0, 2, -1.5)), to]);
     g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.65, 8), std(col, { roughness: 0.4 })));

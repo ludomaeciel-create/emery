@@ -613,3 +613,12 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 4. Pick an accent (pink, olive, dark green, blue, orange, purple) → buttons, highlights and Emery's card change colour.
 5. Room and mat colours change the 3D bench. Close and reopen the lab → everything is remembered on this device.
 6. **Back to default** → dark, pink, navy mat.
+
+## 31. Robot kits on the shelf
+
+1. Parts → **Robots** chip → the menu shows: Every robot kit, Robot car parts, FTC (REV, goBILDA), FRC, VEX V5, VEX IQ, LEGO SPIKE.
+2. Robot car parts mixes **SIMULATED** parts (TT motor, L298N, sonar, servo, line sensor, batteries…) with **3D MODEL** parts (chassis plates, caster, standoffs, metal block…).
+3. Place a few kit parts → they sit on the mat, turn with R, and show in the Browser under Robots.
+4. Click one → "This part" says what it does, which kit, and that it is a 3D model (not simulated).
+5. Build it for real → kit parts are on the shopping list with a typical price.
+6. Search works across kits: try "mecanum", "swerve", "SPIKE", "goBILDA".

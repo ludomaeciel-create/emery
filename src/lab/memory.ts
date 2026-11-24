@@ -14,6 +14,7 @@
 
 import type { Circuit, LinkedType, Linked, Placed, PlacedType } from "./model";
 import { MODULES } from "./modules";
+import { kitPart } from "./kits";
 
 export interface Profile {
   id: string;
@@ -193,7 +194,7 @@ export function projectFile(name: string, circuit: Circuit): string {
 }
 
 // Every kind of part (PlacedType in model.ts): the compiler checks this list is complete.
-const PART_LIST = ["uno", "breadboard", "led", "button", "ldr", "pir", "mic", "buzzer", "pot", "rgb", "battery", "tmp", "servo", "npn", "motor", "sonar", "lcd", "turret", "block", "dht", "bmp", "driver", "gear", "esc", "bldc", "f450", "fc", "rx", "mod"] as const satisfies readonly PlacedType[];
+const PART_LIST = ["kit", "uno", "breadboard", "led", "button", "ldr", "pir", "mic", "buzzer", "pot", "rgb", "battery", "tmp", "servo", "npn", "motor", "sonar", "lcd", "turret", "block", "dht", "bmp", "driver", "gear", "esc", "bldc", "f450", "fc", "rx", "mod"] as const satisfies readonly PlacedType[];
 type Missing = Exclude<PlacedType, (typeof PART_LIST)[number]>;
 const allListed: Missing extends never ? true : Missing = true;
 void allListed;
@@ -211,6 +212,7 @@ function cleanPart(p: Record<string, unknown>): Placed | null {
   if (typeof p.id !== "string" || !p.id || p.id.length > 40 || typeof p.type !== "string" || !PART_TYPES.has(p.type) || !finite(p.x) || !finite(p.z)) return null;
   const kind = typeof p.kind === "string" && p.kind.length < 30 ? p.kind : undefined;
   if (p.type === "mod" && (!kind || !MOD_KINDS.has(kind))) return null;
+  if (p.type === "kit" && !kitPart(kind)) return null;
   const out: Placed = { id: p.id, type: p.type as PlacedType, x: p.x, z: p.z, rot: finite(p.rot, 0, 3) ? Math.round(p.rot) : 0 };
   if (typeof p.color === "string" && HEX.test(p.color)) out.color = p.color;
   const extra = { value: num(p.value, -1e4, 1e4), value2: num(p.value2, 0, 1), volts: num(p.volts, 0, 60), humid: num(p.humid, 0, 100), y: num(p.y, -500, 500), kind };

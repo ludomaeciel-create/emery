@@ -30,6 +30,7 @@ import { Keypads, Max7219s, ShiftRegisters, Steppers, Tm1637s } from "./devices"
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
+import { KITS, KIT_PARTS, kitPart } from "./kits";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
@@ -75,6 +76,8 @@ const ui = {
   leftTab: "parts" as "parts" | "projects" | "course",
   partsQuery: "",
   partsCat: "all" as "all" | "recent" | Category,
+  /** The Robots shelf shows one kit, or all ("" ). */
+  partsKit: "",
   missionFolded: false,
   /** The step picture and its "take this, put it there" list. */
   guideOpen: false,
@@ -1246,13 +1249,14 @@ function renderShelf(left: HTMLElement) {
   const chips = h("div", { class: "lab-shelf-cats" });
   const grid = h("div", { class: "lab-cards" });
   const count = h("div", { class: "lab-shelf-count" });
+  const kitPick = h("div", { class: "lab-shelf-kitpick" });
   const recent = recentIds();
   const fill = () => {
     clear(chips);
     clear(grid);
     thumbQueue = [];
     const q = ui.partsQuery.trim();
-    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : CATALOG.filter((i) => i.cat === cat);
+    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && (!ui.partsKit || i.kit === ui.partsKit)) : CATALOG.filter((i) => i.cat === cat);
     const chip = (cat: typeof ui.partsCat, text: string) => {
       const n = pool(cat).filter((i) => matches(i, q)).length;
       if (cat === "recent" && !recent.length) return;
@@ -1261,6 +1265,16 @@ function renderShelf(left: HTMLElement) {
     chip("all", lt("lab.cat.all"));
     chip("recent", lt("lab.cat.recent"));
     for (const c of CATEGORIES) chip(c, lt(`lab.cat.${c}` as LabKey));
+    // The Robots shelf: one kit at a time, or all of them.
+    kitPick.replaceChildren();
+    if (ui.partsCat === "robots") {
+      const sel = h("select", { class: "lab-select lab-shelf-kit", "aria-label": lt("lab.kit.all") }) as HTMLSelectElement;
+      const n = (k: string) => CATALOG.filter((i) => i.kit === k && matches(i, q)).length;
+      sel.append(h("option", { value: "", text: lt("lab.kit.all") }), ...KITS.map((k) => h("option", { value: k.id, text: `${k.id === "car" ? lt("lab.kit.car") : k.name} (${n(k.id)})` })));
+      sel.value = ui.partsKit;
+      sel.addEventListener("change", () => { ui.partsKit = sel.value; fill(); });
+      kitPick.append(sel);
+    }
     const items = pool(ui.partsCat).filter((i) => matches(i, q));
     count.textContent = lt("lab.shelf.count", { n: items.length });
     if (!items.length) grid.append(h("p", { class: "lab-muted small lab-shelf-none", text: lt("lab.shelf.none") }));
@@ -1272,7 +1286,7 @@ function renderShelf(left: HTMLElement) {
         h("div", { class: "lab-card-art" }, img),
         h("b", { text: itemName(it) }),
         h("span", { class: "lab-card-cat", text: lt(`lab.cat.${it.cat}` as LabKey) }),
-        h("div", { class: "lab-card-foot" }, h("span", { class: "lab-sim", text: lt("lab.shelf.sim") }), h("span", { class: "lab-price", text: money(it.price) })));
+        h("div", { class: "lab-card-foot" }, it.type === "kit" ? h("span", { class: "lab-sim model", text: lt("lab.shelf.model") }) : h("span", { class: "lab-sim", text: lt("lab.shelf.sim") }), h("span", { class: "lab-price", text: money(it.price) })));
       if (!disabled) el.addEventListener("pointerdown", (e) => startFromCard(it, e));
       thumbQueue.push(() => { img.src = thumbnail(it); });
       grid.append(el);
@@ -1293,7 +1307,7 @@ function renderShelf(left: HTMLElement) {
     fill();
   });
   search.addEventListener("keydown", (e) => e.stopPropagation());
-  left.append(h("div", { class: "lab-shelf-top" }, search, chips, count), grid);
+  left.append(h("div", { class: "lab-shelf-top" }, search, chips, kitPick, count), grid);
   fill();
 }
 
@@ -1922,6 +1936,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.cat.sound", types: ["buzzer"] },
   { key: "lab.br.wires", types: ["wire"] },
   { key: "lab.cat.objects", types: ["block"] },
+  { key: "lab.cat.robots", types: ["kit"] },
 ];
 
 /** Where an item is plugged, in a few characters: "e13 → e14", "D13 → c13". */
@@ -3377,6 +3392,10 @@ function partBox(): HTMLElement {
       h("b", { text: label(p.id) }),
       led ? h("span", { class: `lab-state${led.level ? " on" : ""}`, text: led.level > 1.6 ? lt("lab.tooBright") : led.level > 0 ? lt("lab.on") : lt("lab.off") }) : null));
     box.append(h("p", { class: "lab-about", text: lt(`lab.about.${p.kind ?? p.type}` as LabKey) }));
+    const kp = p.type === "kit" ? kitPart(p.kind) : undefined;
+    if (kp) box.append(
+      h("p", { class: "lab-muted small", text: lt("lab.kit.from", { kit: kp.kit === "car" ? lt("lab.kit.car") : KITS.find((k) => k.id === kp.kit)?.name ?? "" }) }),
+      h("p", { class: "lab-tipline", text: lt(kp.kit === "car" ? "lab.kit.onlyCar" : "lab.kit.only") }));
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type) && !moduleDef(p.kind)?.wired) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));
@@ -6283,6 +6302,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
   "battery3.7": { search: "18650 Li-ion battery with holder", each: 3, note: "lab.real.note.battery" },
 };
 for (const m of MODULES) SHOP[m.kind] ??= { search: m.search, each: m.price };
+for (const k of KIT_PARTS) SHOP[k.kind] ??= { search: k.search, each: k.price };
 
 function openLink(url: string) {
   if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) void Bridge.openUrl(url);

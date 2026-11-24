@@ -935,3 +935,6 @@ body.focus .lab-rail { display: none !important; }
 .lab-look-dot { width: 34px; height: 34px; border-radius: 50%; border: 3px solid transparent; background: var(--c); padding: 0; box-shadow: 0 0 0 1px rgb(var(--tint) / 0.2); }
 .lab-look-dot.on { border-color: var(--strong); }
 .lab-look-dot.room { border-radius: 9px; width: 46px; }
+.lab-shelf-kitpick:empty { display: none; }
+.lab-shelf-kit { width: 100%; padding: 8px 10px; border: 1px solid var(--line); }
+.lab-sim.model { color: var(--muted); border-color: var(--line); }

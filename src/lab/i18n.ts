@@ -4,6 +4,7 @@
 // report anything that reads wrong.
 
 import { moduleTexts } from "./modules";
+import { kitTexts } from "./kits";
 
 const EN = {
   "lab.title": "Emery Lab",
@@ -692,6 +693,13 @@ const EN = {
   "lab.look.purple": "Purple",
   "lab.look.note": "Saved on this device only. Automatic follows your phone or computer.",
   "lab.look.reset": "Back to default",
+  "lab.cat.robots": "Robots",
+  "lab.kit.all": "Every robot kit",
+  "lab.shelf.model": "3D MODEL",
+  "lab.kit.only": "A 3D model to plan your robot: it is not simulated, because this kit runs on its own controller, not on an Arduino.",
+  "lab.kit.onlyCar": "A 3D model to plan your car: it is not simulated (it has no wires to connect).",
+  "lab.kit.from": "Kit: {kit}",
+  "lab.kit.car": "Robot car parts",
   "lab.cl.mine": "My class",
   "lab.cl.now": "just now",
   "lab.cl.min": "{n} min ago",
@@ -2067,6 +2075,13 @@ const FR: Dict = {
   "lab.look.purple": "Violet",
   "lab.look.note": "Enregistré sur cet appareil seulement. Automatique suit ton téléphone ou ton ordinateur.",
   "lab.look.reset": "Par défaut",
+  "lab.cat.robots": "Robots",
+  "lab.kit.all": "Tous les kits de robots",
+  "lab.shelf.model": "MODÈLE 3D",
+  "lab.kit.only": "Un modèle 3D pour préparer ton robot : il n'est pas simulé, car ce kit fonctionne avec son propre contrôleur, pas avec un Arduino.",
+  "lab.kit.onlyCar": "Un modèle 3D pour préparer ta voiture : il n'est pas simulé (il n'a pas de fils à brancher).",
+  "lab.kit.from": "Kit : {kit}",
+  "lab.kit.car": "Pièces de voiture robot",
   "lab.cl.mine": "Ma classe",
   "lab.cl.now": "à l'instant",
   "lab.cl.min": "il y a {n} min",
@@ -3439,6 +3454,13 @@ const SW: Dict = {
   "lab.look.purple": "Zambarau",
   "lab.look.note": "Imehifadhiwa kwenye kifaa hiki tu. Kiotomatiki inafuata simu au kompyuta yako.",
   "lab.look.reset": "Rudisha kawaida",
+  "lab.cat.robots": "Roboti",
+  "lab.kit.all": "Seti zote za roboti",
+  "lab.shelf.model": "MFANO WA 3D",
+  "lab.kit.only": "Mfano wa 3D wa kupanga roboti yako: hauigwi, kwa sababu seti hii inatumia kidhibiti chake, si Arduino.",
+  "lab.kit.onlyCar": "Mfano wa 3D wa kupanga gari lako: hauigwi (hauna waya za kuunganisha).",
+  "lab.kit.from": "Seti: {kit}",
+  "lab.kit.car": "Vipande vya gari la roboti",
   "lab.cl.mine": "Darasa langu",
   "lab.cl.now": "sasa hivi",
   "lab.cl.min": "dakika {n} zilizopita",
@@ -4130,6 +4152,10 @@ const DICTS: Record<LabLang, Dict> = { en: EN, fr: FR, sw: SW };
 Object.assign(EN, moduleTexts(0));
 Object.assign(FR, moduleTexts(1));
 Object.assign(SW, moduleTexts(2));
+// Robot kit parts carry theirs too (kits.ts).
+Object.assign(EN, kitTexts(0));
+Object.assign(FR, kitTexts(1));
+Object.assign(SW, kitTexts(2));
 let current: LabLang = "en";
 
 export function setLabLang(l: string) {

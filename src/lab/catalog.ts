@@ -4,9 +4,10 @@
 
 import type { LinkedType, PlacedType } from "./model";
 import { MODULES } from "./modules";
+import { KIT_PARTS, type Kit } from "./kits";
 
-export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects"];
+export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "robots"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -22,6 +23,8 @@ export interface CatalogItem {
   price: number;
   /** Extra words to search by (any language). */
   tags: string;
+  /** A robot kit this part belongs to (the Robots shelf filters by it). */
+  kit?: Kit;
 }
 
 const led = (id: string, color: string, tags: string): CatalogItem => ({ id, cat: "lights", type: "led", color, price: 0.05, tags: `led diode lumière taa light ${tags}` });
@@ -30,11 +33,12 @@ const res = (ohms: number, tags = ""): CatalogItem => ({ id: `r${ohms}`, cat: "p
 export const CATALOG: CatalogItem[] = [
   { id: "uno", cat: "boards", type: "uno", price: 8, tags: "arduino uno r3 atmega328p board carte bodi microcontroller" },
   { id: "breadboard", cat: "boards", type: "breadboard", price: 2.5, tags: "breadboard plaque d'essai ubao 400 points" },
-  { id: "battery6", cat: "power", type: "battery", volts: 6, price: 1.5, tags: "battery pile betri 6v 4 aa pack holder robot car voiture gari power alimentation" },
+  { id: "battery6", cat: "power", type: "battery", volts: 6, price: 1.5, tags: "battery pile betri 6v 4 aa pack holder robot car voiture gari power alimentation", kit: "car" },
   { id: "lipo3s", cat: "power", type: "battery", volts: 11.1, price: 12, tags: "lipo 3s 11.1v 1300mah drone battery batterie betri xt60" },
+  { id: "li18650x2", cat: "power", type: "battery", volts: 7.4, price: 7, kit: "car", tags: "2s 18650 7.4v li-ion lithium battery holder robot car voiture gari batterie betri" },
   { id: "battery9", cat: "power", type: "battery", volts: 9, price: 2, tags: "battery pile betri 9v pp3 power alimentation" },
   { id: "battery3", cat: "power", type: "battery", volts: 3, price: 1, tags: "battery pile betri 3v 2 aa pack holder power alimentation" },
-  { id: "li18650", cat: "power", type: "battery", volts: 3.7, price: 3, tags: "18650 li-ion lithium 3.7v battery batterie betri rechargeable" },
+  { id: "li18650", cat: "power", type: "battery", volts: 3.7, price: 3, tags: "18650 li-ion lithium 3.7v battery batterie betri rechargeable", kit: "car" },
   { id: "battery12", cat: "power", type: "battery", volts: 12, price: 4, tags: "battery pile betri 12v 8 aa pack holder power alimentation" },
   led("led-red", "#FF3B4E", "red rouge nyekundu"),
   led("led-yellow", "#FFC21A", "yellow jaune njano"),
@@ -47,22 +51,22 @@ export const CATALOG: CatalogItem[] = [
   { id: "pot", cat: "inputs", type: "pot", price: 0.6, tags: "potentiometer potentiomètre knob bouton rotatif 10k variable resistor" },
   { id: "ldr", cat: "sensors", type: "ldr", price: 1, tags: "light sensor ldr photoresistor capteur lumière kihisi mwanga" },
   { id: "pir", cat: "sensors", type: "pir", price: 2, tags: "motion sensor pir hc-sr501 mouvement mwendo infrared" },
-  { id: "sonar", cat: "sensors", type: "sonar", price: 1.5, tags: "ultrasonic distance sensor hc-sr04 sonar distance umbali echo" },
+  { id: "sonar", cat: "sensors", type: "sonar", price: 1.5, tags: "ultrasonic distance sensor hc-sr04 sonar distance umbali echo", kit: "car" },
   { id: "tmp", cat: "sensors", type: "tmp", price: 1.5, tags: "temperature sensor tmp36 thermometer température joto analog" },
   { id: "dht", cat: "sensors", type: "dht", price: 3, tags: "dht22 am2302 temperature humidity humidité unyevu joto weather météo hali ya hewa sensor" },
   { id: "dht11", cat: "sensors", type: "dht", kind: "dht11", price: 1.5, tags: "dht11 blue bleu temperature humidity humidité unyevu joto weather météo sensor kit" },
   { id: "bmp", cat: "sensors", type: "bmp", price: 1.5, tags: "bmp280 pressure pression shinikizo barometer altitude weather météo i2c sensor" },
   { id: "mic", cat: "sensors", type: "mic", price: 1.5, tags: "sound sensor microphone ky-038 son sauti clap" },
-  { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini" },
-  { id: "turret", cat: "motors", type: "turret", price: 4.5, tags: "sonar radar turret servo sg90 hc-sr04 ultrasonic bracket pan tourelle rada" },
-  { id: "gear", cat: "motors", type: "gear", price: 1.8, tags: "tt gear motor wheel roue gurudumu robot car voiture gari dc yellow jaune 65mm" },
-  { id: "driver", cat: "motors", type: "driver", price: 2.5, tags: "l298n motor driver h-bridge pont en h pilote moteur dereva robot car voiture" },
+  { id: "servo", cat: "motors", type: "servo", price: 2, tags: "servo sg90 motor moteur arm bras angle injini", kit: "car" },
+  { id: "turret", cat: "motors", type: "turret", price: 4.5, tags: "sonar radar turret servo sg90 hc-sr04 ultrasonic bracket pan tourelle rada", kit: "car" },
+  { id: "gear", cat: "motors", type: "gear", price: 1.8, tags: "tt gear motor wheel roue gurudumu robot car voiture gari dc yellow jaune 65mm", kit: "car" },
+  { id: "driver", cat: "motors", type: "driver", price: 2.5, tags: "l298n motor driver h-bridge pont en h pilote moteur dereva robot car voiture", kit: "car" },
   { id: "f450", cat: "motors", type: "f450", price: 70, tags: "drone quadcopter quadricoptère f450 frame châssis kit motors esc pdb ndege nyuki" },
   { id: "fc", cat: "boards", type: "fc", price: 35, tags: "flight controller contrôleur de vol pixhawk betaflight ardupilot drone fc" },
   { id: "rx", cat: "inputs", type: "rx", price: 12, tags: "radio receiver récepteur rx 2.4ghz sbus ppm drone remote télécommande" },
   { id: "esc", cat: "motors", type: "esc", price: 9, tags: "esc 30a blheli drone brushless speed controller variateur contrôleur" },
   { id: "bldc", cat: "motors", type: "bldc", price: 25, tags: "brushless motor 2207 drone thrust stand banc de poussée propeller hélice propela moteur sans balais" },
-  { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni" },
+  { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni", kit: "car" },
   { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur" },
   res(10),
   res(47),
@@ -85,7 +89,10 @@ export const CATALOG: CatalogItem[] = [
 
 // Kit modules (modules.ts) go on the shelf by what they do.
 const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", keypad: "inputs", stepper: "motors", irrecv: "inputs", oled: "lights", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
-for (const m of MODULES) CATALOG.push({ id: m.kind, cat: MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags });
+const CAR_MODS = new Set(["line", "irobst"]);
+for (const m of MODULES) CATALOG.push({ id: m.kind, cat: MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined });
+// Robot kit parts (kits.ts): 3D models for planning a robot.
+for (const k of KIT_PARTS) CATALOG.push({ id: k.kind, cat: "robots", type: "kit", kind: k.kind, price: k.price, tags: `robot kit ${k.kit} ${k.search} ${k.tags ?? ""}`.toLowerCase(), kit: k.kit });
 
 export function findItem(id: string): CatalogItem | undefined {
   return CATALOG.find((i) => i.id === id);
