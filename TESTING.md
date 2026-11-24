@@ -604,3 +604,12 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 3. Reload → it does not ask again.
 4. ⋯ → **Student or teacher…** → pick **Teacher** → asks for the PIN (or makes one) → teacher mode on. On the PC the class window opens; on a phone a note says classes run from the PC app.
 5. A phone that joined from a teacher's QR code is a student's phone automatically (Teacher is greyed out while it is in a class).
+
+## 30. Appearance (dark / light / colours)
+
+1. ⋯ → **Appearance…** (also in Settings).
+2. **Light** → the whole lab turns light; the code stays on a dark panel so the colours stay readable.
+3. **Automatic** → follows the phone or PC setting, and changes when that setting changes.
+4. Pick an accent (pink, olive, dark green, blue, orange, purple) → buttons, highlights and Emery's card change colour.
+5. Room and mat colours change the 3D bench. Close and reopen the lab → everything is remembered on this device.
+6. **Back to default** → dark, pink, navy mat.

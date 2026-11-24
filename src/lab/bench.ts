@@ -145,6 +145,13 @@ export class Bench {
     this.scene.add(this.desk);
   }
 
+  /** The colour of the room around the desk (the 3D background). */
+  setRoom(color: string) {
+    this.wake();
+    (this.scene.background as THREE.Color).set(color);
+    this.scene.fog?.color.set(color);
+  }
+
   setShadows(on: boolean) {
     this.wake();
     this.sun.castShadow = on;

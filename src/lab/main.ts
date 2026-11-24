@@ -1850,7 +1850,7 @@ function renderRibbon() {
   } else if (ui.tab === "view") {
     const mats = h("div", { class: "lab-swatches" });
     for (const m of MATS)
-      mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), "aria-label": lt(m.key), onclick: () => { ui.mat = m.color; bench.setMat(m.color); renderRibbon(); } }));
+      mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), "aria-label": lt(m.key), onclick: () => { saveLook({ mat: m.color }); renderRibbon(); } }));
     row.append(
       group("lab.g.display",
         tool("lab.tool.wireframe", ICONS.wireframe, toggleWireframe, ui.wireframe, "I"),
@@ -4449,6 +4449,7 @@ function toggleMoreMenu() {
       toggle("lab.tool.wireframe", ui.wireframe, toggleWireframe),
       toggle("lab.tool.xray", ui.xray, () => { ui.xray = !ui.xray; bench.setXray(ui.xray); renderRibbon(); }),
       item("lab.more.fullscreen", fullScreen),
+      item("lab.look.menu", appearanceDialog),
       head("lab.lang"),
       lang("en", "English"),
       lang("fr", "Français"),
@@ -4513,6 +4514,96 @@ function importProject() {
   input.click();
 }
 
+
+// ─── Appearance: dark or light, an accent colour, the room and the mat ─────────
+
+const LOOK_KEY = "emery.lab.look";
+type Theme = "dark" | "light" | "auto";
+interface Look { theme: Theme; accent: string; room: string; mat?: string | null }
+/** Accent colours, each tuned twice: bright on dark, deeper on light. */
+const ACCENTS: { id: string; key: LabKey; dark: string; light: string; onDark: string }[] = [
+  { id: "pink", key: "lab.look.pink", dark: "#ff6f86", light: "#d63a58", onDark: "#2a0a12" },
+  { id: "olive", key: "lab.look.olive", dark: "#b3bf4a", light: "#66751a", onDark: "#1c2005" },
+  { id: "forest", key: "lab.look.forest", dark: "#4cbd82", light: "#1d6b45", onDark: "#06180e" },
+  { id: "blue", key: "lab.look.blue", dark: "#5aa9f0", light: "#1d68b8", onDark: "#061526" },
+  { id: "orange", key: "lab.look.orange", dark: "#ff9d4d", light: "#bd5a08", onDark: "#2a1300" },
+  { id: "purple", key: "lab.look.purple", dark: "#b59cff", light: "#6646cc", onDark: "#160a33" },
+];
+/** The room around the desk. "auto" follows dark or light. */
+const ROOMS: { id: string; key: LabKey; color: string }[] = [
+  { id: "auto", key: "lab.look.roomAuto", color: "" },
+  { id: "wood", key: "lab.look.wood", color: "#3A2A1E" },
+  { id: "night", key: "lab.look.night", color: "#151C27" },
+  { id: "class", key: "lab.look.class", color: "#3E4A38" },
+  { id: "studio", key: "lab.look.studio", color: "#D6D0C6" },
+];
+function getLook(): Look {
+  try {
+    const l = JSON.parse(localStorage.getItem(LOOK_KEY) ?? "{}") as Partial<Look>;
+    return { theme: l.theme === "light" || l.theme === "auto" ? l.theme : "dark", accent: ACCENTS.some((a) => a.id === l.accent) ? l.accent! : "pink", room: ROOMS.some((r) => r.id === l.room) ? l.room! : "auto", mat: l.mat };
+  } catch {
+    return { theme: "dark", accent: "pink", room: "auto" };
+  }
+}
+function saveLook(change: Partial<Look>) {
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ ...getLook(), ...change })); } catch { /* private mode: this visit only */ }
+  applyLook();
+}
+const DARK_OS = matchMedia("(prefers-color-scheme: dark)");
+function isLight(look = getLook()) {
+  return look.theme === "light" || (look.theme === "auto" && !DARK_OS.matches);
+}
+/** Puts the saved look on the page and the bench. Safe before the bench exists. */
+function applyLook() {
+  const look = getLook();
+  const light = isLight(look);
+  const root = document.documentElement;
+  root.dataset.theme = light ? "light" : "dark";
+  const a = ACCENTS.find((x) => x.id === look.accent) ?? ACCENTS[0];
+  root.style.setProperty("--pink", light ? a.light : a.dark);
+  root.style.setProperty("--on-pink", light ? "#fff" : a.onDark);
+  const room = ROOMS.find((r) => r.id === look.room)?.color || (light ? "#D6D0C6" : "#3A2A1E");
+  root.style.setProperty("--room", room);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#ffffff" : "#121a25");
+  if (bench) {
+    bench.setRoom(room);
+    if (look.mat !== undefined && look.mat !== ui.mat) {
+      ui.mat = look.mat;
+      bench.setMat(look.mat);
+    }
+  }
+}
+DARK_OS.addEventListener("change", () => { if (getLook().theme === "auto") applyLook(); });
+
+function appearanceDialog() {
+  const look = getLook();
+  const redo = (change: Partial<Look>) => { saveLook(change); renderRibbon(); appearanceDialog(); };
+  const theme = (t: Theme, key: LabKey, pic: string) =>
+    h("button", { class: `lab-look-theme${look.theme === t ? " on" : ""}`, onclick: () => redo({ theme: t }) }, h("i", { style: `background:${pic}` }), h("span", { text: lt(key) }));
+  const light = isLight(look);
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.look.title") }),
+    h("div", { class: "lab-look-row" }, h("b", { text: lt("lab.look.mode") }),
+      h("div", { class: "lab-look-opts" },
+        theme("dark", "lab.look.dark", "linear-gradient(90deg,#18212e 0 30%,#3a2a1e 30%)"),
+        theme("light", "lab.look.light", "linear-gradient(90deg,#ffffff 0 30%,#d6d0c6 30%)"),
+        theme("auto", "lab.look.auto", "linear-gradient(135deg,#18212e 0 50%,#ffffff 50%)"))),
+    h("div", { class: "lab-look-row" }, h("b", { text: lt("lab.look.accent") }),
+      h("div", { class: "lab-look-opts" }, ...ACCENTS.map((a) =>
+        h("button", { class: `lab-look-dot${look.accent === a.id ? " on" : ""}`, style: `--c:${light ? a.light : a.dark}`, title: lt(a.key), "aria-label": lt(a.key), onclick: () => redo({ accent: a.id }) })))),
+    h("div", { class: "lab-look-row" }, h("b", { text: lt("lab.look.room") }),
+      h("div", { class: "lab-look-opts" }, ...ROOMS.map((r) =>
+        h("button", { class: `lab-look-dot room${look.room === r.id ? " on" : ""}`, style: `--c:${r.color || "linear-gradient(135deg,#3A2A1E 0 50%,#D6D0C6 50%)"}`, title: lt(r.key), "aria-label": lt(r.key), onclick: () => redo({ room: r.id }) })))),
+    h("div", { class: "lab-look-row" }, h("b", { text: lt("lab.g.mat") }),
+      h("div", { class: "lab-look-opts" }, ...MATS.map((m) =>
+        h("button", { class: `lab-look-dot room${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), "aria-label": lt(m.key), onclick: () => redo({ mat: m.color }) })))),
+    h("p", { class: "lab-muted small", text: lt("lab.look.note") }),
+    h("div", { class: "lab-row end" },
+      h("button", { class: "lab-chip", text: lt("lab.look.reset"), onclick: () => { try { localStorage.removeItem(LOOK_KEY); } catch { /* fine */ } ui.mat = null; redo({ mat: "#1F2B3D" }); } }),
+      h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })),
+  );
+}
+
 function settingsDialog() {
   const langSel = h("select", { class: "lab-select" },
     h("option", { value: "en", text: "English" }), h("option", { value: "fr", text: "Français" }), h("option", { value: "sw", text: "Kiswahili" }));
@@ -4523,7 +4614,7 @@ function settingsDialog() {
   });
   const mats = h("div", { class: "lab-swatches" });
   for (const m of MATS)
-    mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), onclick: () => { ui.mat = m.color; bench.setMat(m.color); renderRibbon(); settingsDialog(); } }));
+    mats.append(h("button", { class: `lab-swatch mat${ui.mat === m.color ? " on" : ""}`, style: `--c:${m.color ?? "#A9744A"}`, title: lt(m.key), onclick: () => { saveLook({ mat: m.color }); renderRibbon(); settingsDialog(); } }));
   const shadows = h("input", { type: "checkbox" }) as HTMLInputElement;
   shadows.checked = ui.shadows;
   shadows.addEventListener("change", () => { ui.shadows = shadows.checked; bench.setShadows(ui.shadows); renderRibbon(); });
@@ -4533,6 +4624,7 @@ function settingsDialog() {
     row("lab.lang", langSel),
     row("lab.g.mat", mats),
     row("lab.tool.shadows", shadows),
+    h("button", { class: "lab-chip wide", text: `🎨 ${lt("lab.look.title")}…`, onclick: appearanceDialog }),
     h("p", { class: "lab-muted", text: lt("lab.fm.settingsNote") }),
     h("div", { class: "lab-row end" }, h("button", { class: "lab-chip pink", text: lt("lab.shop.close"), onclick: closeModal })),
   );
@@ -6372,7 +6464,9 @@ async function start() {
   document.documentElement.lang = labLang();
 
   skeleton();
+  applyLook();
   bench = new Bench($("#bench"));
+  applyLook();
   bench.onView = () => { renderCompass(); renderStatus(); };
   chip = new Uno(parseHex(PROGRAMS.blink.hex));
   chip.onPin = (c) => {
