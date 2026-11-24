@@ -529,6 +529,91 @@ function rocker(g: THREE.Group) {
   for (const x of [-1, 1]) rbox(g, 0.6, 4, 3, metal("#C9CED4"), x * 4, 1, 0);
 }
 
+function poly(g: THREE.Group, s: Extract<Shape, { s: "poly" }>) {
+  const sh = new THREE.Shape(), R = s.dia / 2;
+  for (let i = 0; i <= s.sides; i++) {
+    const a = (i / s.sides) * Math.PI * 2 + Math.PI / s.sides;
+    if (i) sh.lineTo(R * Math.cos(a), R * Math.sin(a)); else sh.moveTo(R * Math.cos(a), R * Math.sin(a));
+  }
+  const holes = s.pitch ? grid(s.dia * 0.6, s.dia * 0.6, s.pitch, s.pitch * 0.5, 200) : [];
+  add(g, slab(sh, s.t, holes, 1.6), s.color === "#26282C" ? m(s.color, { rough: 0.35, metal: 0.3 }) : plastic(s.color));
+}
+
+function foot(g: THREE.Group, s: Extract<Shape, { s: "foot" }>) {
+  const r = s.dia / 2;
+  const ball = add(g, new THREE.SphereGeometry(r, 24, 16), m(s.color, { rough: 0.9 }), 0, r * 0.8, 0);
+  ball.scale.y = 0.8;
+  cylY(g, r * 0.45, 18, metal("#BFC5CC"), 0, r * 1.4 + 7, 0, 16);
+}
+
+function bearing(g: THREE.Group, s: Extract<Shape, { s: "bearing" }>) {
+  const ring = add(g, new THREE.TorusGeometry(s.dia / 2, Math.max(1.2, s.t / 2), 10, 48), s.dia > 50 ? plastic("#1E2024") : metal("#C9CED4"), 0, s.t / 2, 0);
+  ring.rotation.x = Math.PI / 2;
+  if (s.dia <= 50) cylY(g, s.dia * 0.6, s.t * 0.4, metal("#9EA5AD"), 0, s.t * 0.8, 0, 24);
+}
+
+function xframe(g: THREE.Group, s: Extract<Shape, { s: "xframe" }>) {
+  const carbon = m(s.color, { rough: 0.35, metal: 0.3 });
+  const L = s.span / 2;
+  for (const a of [Math.PI / 4, -Math.PI / 4]) {
+    const arm = rbox(g, s.span, 4, s.arm, carbon, 0, 2, 0, 1.5);
+    arm.rotation.y = a;
+  }
+  rbox(g, s.span * 0.35, 2, s.span * 0.25, carbon, 0, 4.5, 0, 3);
+  rbox(g, s.span * 0.3, 2, s.span * 0.22, carbon, 0, 26, 0, 3);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) cylY(g, 2.5, 22, metal("#C9A227"), x * s.span * 0.11, 15, z * s.span * 0.08, 6);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) cylY(g, s.arm * 0.7, 1, plastic("#3A3D42"), x * L * 0.7071, 4.6, z * L * 0.7071, 20);
+}
+
+function prop(g: THREE.Group, s: Extract<Shape, { s: "prop" }>) {
+  const mat = m(s.color, { rough: 0.3, clear: s.color === "#2E8CFF" || s.color === "#F26B21" });
+  cylY(g, 6, 6, plastic(s.color), 0, 5, 0, 20);
+  for (let i = 0; i < s.blades; i++) {
+    const a = (i / s.blades) * Math.PI * 2;
+    const bl = rbox(g, s.dia / 2 - 5, 1.4, s.dia * 0.09, mat, Math.cos(a) * (s.dia / 4 + 2), 5, -Math.sin(a) * (s.dia / 4 + 2), 0.6);
+    bl.rotation.set(0.25, a, 0, "YXZ");
+  }
+}
+
+function bell(g: THREE.Group, s: Extract<Shape, { s: "bell" }>) {
+  const r = s.dia / 2;
+  cylY(g, r, s.h * 0.35, metal(s.color), 0, s.h * 0.175, 0, 32);
+  cylY(g, r, s.h * 0.62, metal(s.bell ?? s.color), 0, s.h * 0.35 + s.h * 0.31, 0, 32);
+  cylY(g, 2.5, 8, metal("#C9CED4"), 0, s.h + 4, 0, 12);
+  for (const [dx, c] of [[-3, "#D62F3A"], [0, "#1B1C1F"], [3, "#F2C300"]] as const) {
+    const w = cylY(g, 0.7, 14, plastic(c), dx, 2, r + 6, 8);
+    w.rotation.x = Math.PI / 2;
+  }
+}
+
+function puck(g: THREE.Group, s: Extract<Shape, { s: "puck" }>) {
+  const r = s.dia / 2;
+  cylY(g, r, 12, plastic(s.color), 0, 6, 0, 36);
+  add(g, new THREE.SphereGeometry(r, 32, 10, 0, Math.PI * 2, 0, 0.5), plastic(s.color), 0, 12 - r * 0.88, 0);
+  const arrow = new THREE.Shape();
+  arrow.moveTo(0, 10); arrow.lineTo(6, -4); arrow.lineTo(0, 0); arrow.lineTo(-6, -4); arrow.lineTo(0, 10);
+  const geo = new THREE.ShapeGeometry(arrow);
+  geo.rotateX(-Math.PI / 2);
+  add(g, geo, plastic("#F4F4F2"), 0, 12 + r * 0.13, 0);
+}
+
+function stick(g: THREE.Group, s: Extract<Shape, { s: "stick" }>) {
+  rbox(g, s.w, s.h, s.d, plastic(s.color), 0, s.h / 2, 0, 1.5);
+  if (s.lens) {
+    const c = cylY(g, s.w * 0.36, 8, m("#0B0D10", { rough: 0.1, metal: 0.4 }), 0, s.h / 2, s.d / 2 + 4, 24);
+    c.rotation.x = Math.PI / 2;
+  }
+  if (s.antenna) {
+    const ant = cylY(g, 0.9, 50, plastic("#1E2024"), 0, s.h / 2, -s.d / 2 - 25, 8);
+    ant.rotation.x = Math.PI / 2;
+    cylY(g, 2.4, 10, plastic("#2E6FD8"), 0, s.h / 2, -s.d / 2 - 46, 12).rotation.x = Math.PI / 2;
+  }
+  if (s.label) {
+    const pl = add(g, new THREE.PlaneGeometry(s.w * 0.8, s.w * 0.15), new THREE.MeshBasicMaterial({ map: label(s.label, s.color, "#F4F4F4") }), 0, s.h + 0.1, 0);
+    pl.rotation.x = -Math.PI / 2;
+  }
+}
+
 /** The 3D model of one kit part. */
 export function makeKitPart(part: KitPart | undefined): THREE.Group {
   const g = new THREE.Group();
@@ -566,6 +651,14 @@ export function makeKitPart(part: KitPart | undefined): THREE.Group {
     case "disc": disc(g, s); break;
     case "pantilt": pantilt(g, s.color); break;
     case "holder": holder(g, s.color); break;
+    case "poly": poly(g, s); break;
+    case "foot": foot(g, s); break;
+    case "bearing": bearing(g, s); break;
+    case "xframe": xframe(g, s); break;
+    case "prop": prop(g, s); break;
+    case "bell": bell(g, s); break;
+    case "puck": puck(g, s); break;
+    case "stick": stick(g, s); break;
   }
   return g;
 }

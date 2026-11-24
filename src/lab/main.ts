@@ -30,7 +30,7 @@ import { Keypads, Max7219s, ShiftRegisters, Steppers, Tm1637s } from "./devices"
 import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
-import { KITS, KIT_PARTS, kitPart } from "./kits";
+import { GROUPS as KIT_GROUPS, KITS, KIT_PARTS, kitPart, type Kit } from "./kits";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
@@ -78,6 +78,8 @@ const ui = {
   partsCat: "all" as "all" | "recent" | Category,
   /** The Robots shelf shows one kit, or all ("" ). */
   partsKit: "",
+  /** The Legged robots and Drones shelves show one group of parts, or all. */
+  partsGroup: {} as Record<string, string>,
   missionFolded: false,
   /** The step picture and its "take this, put it there" list. */
   guideOpen: false,
@@ -1243,6 +1245,16 @@ function matches(it: CatalogItem, q: string): boolean {
 
 let thumbQueue: (() => void)[] = [];
 
+function langIndex(): 0 | 1 | 2 {
+  const l = labLang();
+  return l === "fr" ? 1 : l === "sw" ? 2 : 0;
+}
+
+/** Every part on a legged-robot or drone shelf: its own parts and the simulated ones it uses. */
+function shelfOf(kit: Kit) {
+  return CATALOG.filter((i) => i.kit === kit || i.also?.includes(kit));
+}
+
 function renderShelf(left: HTMLElement) {
   const hasUno = circuit.parts.some((p) => p.type === "uno");
   const search = h("input", { class: "lab-input lab-shelf-search", type: "search", placeholder: lt("lab.shelf.search"), value: ui.partsQuery, "aria-label": lt("lab.shelf.search") }) as HTMLInputElement;
@@ -1256,7 +1268,7 @@ function renderShelf(left: HTMLElement) {
     clear(grid);
     thumbQueue = [];
     const q = ui.partsQuery.trim();
-    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && (!ui.partsKit || i.kit === ui.partsKit)) : CATALOG.filter((i) => i.cat === cat);
+    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && i.kit !== "legs" && i.kit !== "drone" && (!ui.partsKit || i.kit === ui.partsKit)) : cat === "legged" || cat === "drones" ? shelfOf(cat === "legged" ? "legs" : "drone").filter((i) => !ui.partsGroup[cat] || i.group === ui.partsGroup[cat]) : CATALOG.filter((i) => i.cat === cat);
     const chip = (cat: typeof ui.partsCat, text: string) => {
       const n = pool(cat).filter((i) => matches(i, q)).length;
       if (cat === "recent" && !recent.length) return;
@@ -1273,6 +1285,14 @@ function renderShelf(left: HTMLElement) {
       sel.append(h("option", { value: "", text: lt("lab.kit.all") }), ...KITS.map((k) => h("option", { value: k.id, text: `${k.id === "car" ? lt("lab.kit.car") : k.name} (${n(k.id)})` })));
       sel.value = ui.partsKit;
       sel.addEventListener("change", () => { ui.partsKit = sel.value; fill(); });
+      kitPick.append(sel);
+    } else if (ui.partsCat === "legged" || ui.partsCat === "drones") {
+      const cat = ui.partsCat, kit = cat === "legged" ? "legs" : "drone";
+      const sel = h("select", { class: "lab-select lab-shelf-kit", "aria-label": lt(`lab.kit.every.${kit}` as LabKey) }) as HTMLSelectElement;
+      const n = (g: string) => shelfOf(kit).filter((i) => i.group === g && matches(i, q)).length;
+      sel.append(h("option", { value: "", text: lt(`lab.kit.every.${kit}` as LabKey) }), ...KIT_GROUPS[kit].map((g) => h("option", { value: g.id, text: `${g.name[langIndex()]} (${n(g.id)})` })));
+      sel.value = ui.partsGroup[cat] ?? "";
+      sel.addEventListener("change", () => { ui.partsGroup[cat] = sel.value; fill(); });
       kitPick.append(sel);
     }
     const items = pool(ui.partsCat).filter((i) => matches(i, q));
@@ -3394,8 +3414,8 @@ function partBox(): HTMLElement {
     box.append(h("p", { class: "lab-about", text: lt(`lab.about.${p.kind ?? p.type}` as LabKey) }));
     const kp = p.type === "kit" ? kitPart(p.kind) : undefined;
     if (kp) box.append(
-      h("p", { class: "lab-muted small", text: lt("lab.kit.from", { kit: kp.kit === "car" ? lt("lab.kit.car") : KITS.find((k) => k.id === kp.kit)?.name ?? "" }) }),
-      h("p", { class: "lab-tipline", text: lt(kp.kit === "car" ? "lab.kit.onlyCar" : "lab.kit.only") }));
+      h("p", { class: "lab-muted small", text: lt("lab.kit.from", { kit: kp.kit === "car" ? lt("lab.kit.car") : kp.kit === "legs" ? lt("lab.cat.legged") : kp.kit === "drone" ? lt("lab.cat.drones") : KITS.find((k) => k.id === kp.kit)?.name ?? "" }) }),
+      h("p", { class: "lab-tipline", text: lt(kp.kit === "car" || kp.kit === "legs" || kp.kit === "drone" ? "lab.kit.onlyCar" : "lab.kit.only") }));
     const ins = insertion(circuit, p);
     if (led) stat(lt("lab.current"), `${led.mA} mA`);
     if (pluggable(p.type) && !moduleDef(p.kind)?.wired) stat(lt("lab.holes"), ins ? Object.values(ins).map((x) => x.pin).join("–") : lt("lab.notPlugged"));

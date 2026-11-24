@@ -4,10 +4,10 @@
 
 import type { LinkedType, PlacedType } from "./model";
 import { MODULES } from "./modules";
-import { KIT_PARTS, type Kit } from "./kits";
+import { KIT_PARTS, type Group, type Kit } from "./kits";
 
-export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "robots"];
+export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "robots", "legged", "drones"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -25,6 +25,10 @@ export interface CatalogItem {
   tags: string;
   /** A robot kit this part belongs to (the Robots shelf filters by it). */
   kit?: Kit;
+  /** Other kits that use this part too (a servo is in robot cars and legged robots). */
+  also?: Kit[];
+  /** Shelf group for legged robots and drones. */
+  group?: Group;
 }
 
 const led = (id: string, color: string, tags: string): CatalogItem => ({ id, cat: "lights", type: "led", color, price: 0.05, tags: `led diode lumière taa light ${tags}` });
@@ -92,7 +96,12 @@ const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1
 const CAR_MODS = new Set(["line", "irobst"]);
 for (const m of MODULES) CATALOG.push({ id: m.kind, cat: MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined });
 // Robot kit parts (kits.ts): 3D models for planning a robot.
-for (const k of KIT_PARTS) CATALOG.push({ id: k.kind, cat: "robots", type: "kit", kind: k.kind, price: k.price, tags: `robot kit ${k.kit} ${k.search} ${k.tags ?? ""}`.toLowerCase(), kit: k.kit });
+for (const k of KIT_PARTS) CATALOG.push({ id: k.kind, cat: k.kit === "legs" ? "legged" : k.kit === "drone" ? "drones" : "robots", type: "kit", kind: k.kind, price: k.price, tags: `robot kit ${k.kit} ${k.search} ${k.tags ?? ""}`.toLowerCase(), kit: k.kit, group: k.group });
+// The simulated parts these robots use, on their shelves too.
+const ALSO: Record<string, [Kit, Group][]> = {
+  servo: [["legs", "leg"]], uno: [["legs", "ctl"]], lipo3s: [["drone", "power"]], f450: [["drone", "frame"]], fc: [["drone", "elec"]], rx: [["drone", "radio"]], esc: [["drone", "elec"]], bldc: [["drone", "motor"]], li18650x2: [["legs", "power"]],
+};
+for (const it of CATALOG) for (const [kit, group] of ALSO[it.id] ?? []) { (it.also ??= []).push(kit); it.group ??= group; }
 
 export function findItem(id: string): CatalogItem | undefined {
   return CATALOG.find((i) => i.id === id);

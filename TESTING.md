@@ -622,3 +622,9 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 4. Click one → "This part" says what it does, which kit, and that it is a 3D model (not simulated).
 5. Build it for real → kit parts are on the shopping list with a typical price.
 6. Search works across kits: try "mecanum", "swerve", "SPIKE", "goBILDA".
+
+## 32. Legged robots and Drones shelves
+
+1. Parts → **Legged robots** → menu: Bodies, Brackets and hardware, Controllers and drivers, Leg parts (servos and brackets), Power. The servo, Uno and 7.4 V battery appear there too (simulated).
+2. Parts → **Drones** → menu: Frames, Motors and propellers, Flight electronics, Radio/video/GPS, Power. The simulated F450, flight controller, ESC, receiver, brushless motor and 3S LiPo appear there too.
+3. Place a few new parts → they sit on the mat; "This part" says they are 3D models.
