@@ -8,11 +8,13 @@
 
 export type SemiGroup =
   | "bridge" | "darlington" | "fast" | "igbt" | "jfet" | "nmos" | "npn" | "opto" | "pmos" | "pnp"
-  | "rectifier" | "schottky" | "scr" | "signal" | "tvs" | "zener";
+  | "rectifier" | "schottky" | "scr" | "signal" | "tvs" | "zener" | "cap" | "reg";
 
 type T3 = [en: string, fr: string, sw: string];
 
 export const SEMI_GROUPS: { id: SemiGroup; name: T3 }[] = [
+  { id: "cap", name: ["Capacitors", "Condensateurs", "Kapasita"] },
+  { id: "reg", name: ["Voltage regulators", "Régulateurs de tension", "Vidhibiti vya volti"] },
   { id: "bridge", name: ["Bridge rectifiers", "Ponts redresseurs", "Virekebishaji vya daraja"] },
   { id: "darlington", name: ["Darlington transistors", "Transistors Darlington", "Transista za Darlington"] },
   { id: "fast", name: ["Fast recovery diodes", "Diodes à récupération rapide", "Diodi za kurudi haraka"] },
@@ -44,14 +46,19 @@ export type Model =
   | { t: "opto"; vf: number; ctr: number; out: "bjt" | "darl" | "triac" | "logic" }
   | { t: "scr"; igt: number; ih: number; vt: number }
   | { t: "triac"; igt: number; ih: number; vt: number }
-  | { t: "diac"; vbo: number };
+  | { t: "diac"; vbo: number }
+  /** A capacitor: in a steady (DC) circuit it blocks current; charging over time is not simulated. */
+  | { t: "cap"; uf: number; polar: boolean }
+  /** A linear regulator: OUT holds vout while IN stays `drop` volts above it. */
+  | { t: "reg"; vout: number; drop: number };
 
 /** Packages (drawn by semimodels.ts). */
 export type Pkg =
   | "DO35" | "DO41" | "DO15" | "DO201" | "R6"
   | "TO92" | "TO126" | "TO220" | "TO247" | "TO3" | "TO39"
   | "DIP4" | "DIP6" | "DIP8"
-  | "KBP" | "GBU" | "KBPC" | "WROUND" | "DB";
+  | "KBP" | "GBU" | "KBPC" | "WROUND" | "DB"
+  | "RADIAL" | "RADIAL5" | "DISC" | "FILM" | "SCAP";
 
 export interface SemiDef {
   kind: string;
@@ -310,6 +317,31 @@ triac("Z0607MA", "TO92", ["T1", "G", "T2"], 1, 600, 5, 0.15);
 add("DB3", "scr", "DO35", ["T1", "T2"], { t: "diac", vbo: 32 }, 2000, 32, 0.05, "diac, fires at ≈ 32 V both ways (triggers triacs)");
 add("DB4", "scr", "DO35", ["T1", "T2"], { t: "diac", vbo: 40 }, 2000, 40, 0.06, "diac, fires at ≈ 40 V both ways");
 
+
+// ─── Capacitors ────────────────────────────────────────────────────────────
+const capName = (uf: number) => uf >= 1 ? `${uf} µF` : uf >= 0.001 ? `${+(uf * 1000).toPrecision(3)} nF` : `${+(uf * 1e6).toPrecision(3)} pF`;
+const capCode = (uf: number) => { const pf = Math.round(uf * 1e6); const e = Math.max(0, String(pf).length - 2); return pf < 100 ? String(pf) : `${String(pf).slice(0, 2)}${e}`; };
+for (const uf of [10e-6, 22e-6, 33e-6, 47e-6, 100e-6, 220e-6, 470e-6, 0.001, 0.0022, 0.0047, 0.01, 0.022, 0.047, 0.1, 0.22, 0.47, 1])
+  add(`Ceramic ${capName(uf)} (${capCode(uf)})`, "cap", "DISC", ["1", "2"], { t: "cap", uf, polar: false }, 0, 50, 0.03, `${capName(uf)}, 50 V, no polarity, code ${capCode(uf)}`);
+for (const [uf, v] of [[0.47, 50], [1, 50], [2.2, 50], [4.7, 50], [10, 25], [10, 50], [22, 25], [47, 25], [47, 50], [100, 16], [100, 25], [100, 50], [220, 16], [220, 25], [330, 25], [470, 16], [470, 25], [470, 50], [1000, 16], [1000, 25], [1000, 35], [2200, 16], [2200, 25], [3300, 16], [4700, 16], [4700, 25]] as const)
+  add(`Electrolytic ${uf} µF ${v} V`, "cap", uf >= 470 ? "RADIAL5" : "RADIAL", ["+", "-"], { t: "cap", uf, polar: true }, 0, v, uf >= 1000 ? 0.3 : 0.08, `${uf} µF, ${v} V, polarised: long leg +, stripe −`);
+for (const uf of [0.001, 0.01, 0.047, 0.1, 0.22, 0.47, 1, 2.2])
+  add(`Film ${capName(uf)}`, "cap", "FILM", ["1", "2"], { t: "cap", uf, polar: false }, 0, 100, 0.15, `${capName(uf)}, 100 V polyester box, for audio and timing`);
+for (const [f, v] of [[0.47, 5.5], [1, 5.5], [10, 2.7], [100, 2.7]] as const)
+  add(`Supercapacitor ${f} F ${v} V`, "cap", "SCAP", ["+", "-"], { t: "cap", uf: f * 1e6, polar: true }, 0, v, f >= 10 ? 3 : 1.5, `${f} F, ${v} V: keeps a small circuit running for seconds to minutes`);
+
+// ─── Voltage regulators ────────────────────────────────────────────────────
+for (const v of [5, 6, 8, 9, 12, 15, 24])
+  add(`L78${String(v).padStart(2, "0")}CV`, "reg", "TO220", ["IN", "GND", "OUT"], { t: "reg", vout: v, drop: 2 }, 1500, 35, 0.4, `${v} V, 1.5 A, needs about ${v + 2} V on IN`);
+add("L78L05", "reg", "TO92", ["OUT", "GND", "IN"], { t: "reg", vout: 5, drop: 1.7 }, 100, 30, 0.2, "5 V, 100 mA, small");
+add("L78L33", "reg", "TO92", ["OUT", "GND", "IN"], { t: "reg", vout: 3.3, drop: 1.7 }, 100, 30, 0.2, "3.3 V, 100 mA, small");
+add("LM2940CT-5.0", "reg", "TO220", ["IN", "GND", "OUT"], { t: "reg", vout: 5, drop: 0.5 }, 1000, 26, 1.5, "5 V low-dropout (LDO), 1 A: works from 6 V");
+add("LD1117V33", "reg", "TO220", ["GND", "OUT", "IN"], { t: "reg", vout: 3.3, drop: 1.1 }, 800, 15, 0.5, "3.3 V LDO, 800 mA: for ESP8266 and 3.3 V sensors");
+add("LD1117V50", "reg", "TO220", ["GND", "OUT", "IN"], { t: "reg", vout: 5, drop: 1.1 }, 800, 15, 0.5, "5 V LDO, 800 mA");
+add("MCP1700-3302E", "reg", "TO92", ["GND", "IN", "OUT"], { t: "reg", vout: 3.3, drop: 0.18 }, 250, 6, 0.4, "3.3 V, 250 mA, tiny dropout and 2 µA idle: for batteries");
+add("LP2950CZ-5.0", "reg", "TO92", ["OUT", "GND", "IN"], { t: "reg", vout: 5, drop: 0.4 }, 100, 30, 0.6, "5 V, 100 mA, low dropout");
+add("L4940V5", "reg", "TO220", ["IN", "GND", "OUT"], { t: "reg", vout: 5, drop: 0.5 }, 1500, 17, 1.2, "5 V LDO, 1.5 A");
+
 export const SEMIS: SemiDef[] = list;
 const BY_KIND = new Map(list.map((s) => [s.kind, s]));
 export function semiDef(kind: string | undefined): SemiDef | undefined {
@@ -324,6 +356,8 @@ export function semiLegs(def: SemiDef): Record<string, [number, number]> {
     case "DO35": return { [def.pins[0]]: [-3.81, 0], [def.pins[1]]: [3.81, 0] };
     case "DO41": case "DO15": return { [def.pins[0]]: [-5.08, 0], [def.pins[1]]: [5.08, 0] };
     case "DO201": case "R6": return { [def.pins[0]]: [-7.62, 0], [def.pins[1]]: [7.62, 0] };
+    case "RADIAL": case "DISC": case "SCAP": return { [def.pins[0]]: [-1.27, 0], [def.pins[1]]: [1.27, 0] };
+    case "RADIAL5": case "FILM": return { [def.pins[0]]: [-2.54, 0], [def.pins[1]]: [2.54, 0] };
     case "TO247": return row(5.08);
     case "TO3": return { [def.pins[0]]: [-5.08, 0], [def.pins[1]]: [5.08, 0], [def.pins[2]]: [0, 5.08] };
     case "KBP": case "GBU": return row(2.54);
@@ -338,8 +372,19 @@ export function semiLegs(def: SemiDef): Record<string, [number, number]> {
 }
 
 /** Footprint on the mat. */
+/** A capacitor's body: diameter and height, mm (from its value). */
+export function capBody(def: SemiDef): [number, number] {
+  const uf = def.m.t === "cap" ? def.m.uf : 1;
+  if (def.pkg === "DISC") return [uf >= 0.1 ? 5 : 4, 4];
+  if (def.pkg === "FILM") return [uf >= 1 ? 10 : 7, uf >= 1 ? 11 : 8];
+  if (def.pkg === "SCAP") return uf >= 1e7 ? [22, 45] : uf >= 5e6 ? [10, 30] : [12, 8];
+  const d = uf <= 10 ? 5 : uf <= 47 ? 6.3 : uf <= 100 ? 8 : uf <= 470 ? 10 : uf <= 1000 ? 13 : 16;
+  return [d, d * 1.7 + (def.vmax >= 50 ? 2 : 0)];
+}
+
 export function semiSize(def: SemiDef): [number, number] {
   switch (def.pkg) {
+    case "RADIAL": case "RADIAL5": case "DISC": case "FILM": case "SCAP": { const [d] = capBody(def); return [Math.max(6, d), Math.max(4, def.pkg === "DISC" || def.pkg === "FILM" ? 4 : d)]; }
     case "DO35": return [11, 3];
     case "DO41": case "DO15": return [14, 4];
     case "DO201": case "R6": return [20, 7];
@@ -360,6 +405,8 @@ export function semiSize(def: SemiDef): [number, number] {
 }
 
 const ROLE: Record<SemiGroup, T3> = {
+  cap: ["A capacitor stores a little charge. Electrolytic ones have a + and a − leg (the stripe is −). In the lab it blocks steady current, as in real life; how it charges over time is not simulated.", "Un condensateur stocke un peu de charge. Les électrolytiques ont une patte + et une patte − (la bande est le −). Dans le labo, il bloque le courant continu, comme en vrai ; sa charge dans le temps n'est pas simulée.", "Kapasita huhifadhi chaji kidogo. Za electrolytic zina mguu + na − (mstari ni −). Kwenye maabara inazuia mkondo wa kudumu, kama kweli; jinsi inavyochaji kwa muda haijaigwa."],
+  reg: ["A voltage regulator: give IN a higher voltage and OUT gives a steady lower one (78xx: about 2 V more on IN; LDOs need less). Put a 10 µF capacitor on IN and OUT in real circuits.", "Un régulateur de tension : donne une tension plus haute sur IN, OUT donne une tension basse et stable (78xx : environ 2 V de plus sur IN ; les LDO en demandent moins). En vrai, mets un condensateur de 10 µF sur IN et OUT.", "Kidhibiti volti: ipe IN volti kubwa zaidi, na OUT inatoa volti ndogo thabiti (78xx: takriban 2 V zaidi kwenye IN; LDO zinahitaji kidogo). Kwenye saketi halisi weka kapasita ya 10 µF kwenye IN na OUT."],
   zener: ["A Zener diode: backwards, it holds the voltage at its rating. Put a resistor in series to make a simple voltage reference.", "Une diode Zener : à l'envers, elle maintient la tension à sa valeur. Avec une résistance en série, on obtient une tension de référence.", "Diodi ya Zener: ikiwa nyuma, inashikilia volti kwenye thamani yake. Weka kipinga mfululizo kupata volti ya marejeo."],
   tvs: ["A TVS diode: it does nothing until a voltage spike comes, then it swallows the spike to protect the circuit.", "Une diode TVS : elle ne fait rien jusqu'à un pic de tension, puis elle l'absorbe pour protéger le circuit.", "Diodi ya TVS: haifanyi kitu hadi mwiba wa volti uje, kisha inaumeza kulinda saketi."],
   rectifier: ["A rectifier diode: current flows one way only (from A to the K side with the band). It turns AC into DC and protects against a battery put in backwards.", "Une diode de redressement : le courant ne passe que dans un sens (de A vers K, le côté à bande). Elle transforme l'alternatif en continu et protège contre une pile à l'envers.", "Diodi ya kurekebisha: mkondo unapita upande mmoja tu (kutoka A hadi K, upande wenye mstari). Inageuza AC kuwa DC na kulinda dhidi ya betri iliyowekwa vibaya."],

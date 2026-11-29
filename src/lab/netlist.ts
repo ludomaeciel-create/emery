@@ -14,6 +14,7 @@ import type { Circuit, Linked, PinRef } from "./model";
 import { insertion, servoLeads } from "./model";
 import { moduleDef } from "./modules";
 import { SUPPLY_PINS } from "./sensors";
+import { LED_EXTRA, batteryDef, gateOut, potOhms, soundDef } from "./everyday";
 import { dcDef, runOhms, servoDef } from "./motors";
 import { semiDef } from "./semis";
 
@@ -445,6 +446,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const quietPins = new Set<number>();
   const modOuts: { id: string; pins: string[]; ohms: number; g: string }[] = [];
   const i2cMods: Solved["i2cMods"] = [];
+  /** Outputs that follow other voltages (regulators, logic gates): solved again until they settle. */
+  const follow: { driver: number; f: (v: (n: string) => number) => number }[] = [];
   const meters: { id: string; a: string; b: string; ohms: number; fn?: (amps: number, volts: number) => number; driver: number; ref: string | null; supply: number }[] = [];
   for (const p of c.parts) {
     if (p.type !== "mod") continue;
@@ -494,6 +497,17 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       if (!ok) problems.push({ kind: "i2cWires", part: p.id });
       i2cMods.push({ id: p.id, addr: def.i2c.addr, model: def.i2c.model, ok });
       modules.set(p.id, { active: ok, levels: [] });
+      continue;
+    }
+    // Logic chips: each output follows its gate's inputs (HIGH above half the supply).
+    if (def.logic) {
+      const lg = def.logic, gnd0 = at("GND"), sup = at(def.pins.find((x) => SUPPLY_PINS.includes(x))!);
+      for (const gate of lg.gates) {
+        const ins = gate.slice(0, -1).map((pin) => at(pin)), out = at(gate[gate.length - 1]);
+        follow.push({ driver: drivers.length, f: (v) => { const lo = v(gnd0), hi = v(sup); return gateOut(lg.fn, ins.map((n) => v(n) - lo > (hi - lo) / 2)) ? hi : lo; } });
+        drivers.push({ n: out, v: 0, r: 50 });
+      }
+      modules.set(p.id, { active: true, levels: [] });
       continue;
     }
     if (def.wiringOnly || (def.meter && !def.sense)) {
@@ -595,15 +609,17 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         continue;
       }
       const v = Math.min(1, Math.max(0, p.value ?? 0.5));
-      res.push({ a: net(e1), b: net(w), ohms: Math.max(1, 10_000 * v), id: `${p.id}:1` }, { a: net(w), b: net(e2), ohms: Math.max(1, 10_000 * (1 - v)), id: `${p.id}:2` });
+      const total = potOhms(p.kind);
+      res.push({ a: net(e1), b: net(w), ohms: Math.max(1, total * v), id: `${p.id}:1` }, { a: net(w), b: net(e2), ohms: Math.max(1, total * (1 - v)), id: `${p.id}:2` });
     } else if (p.type === "buzzer") {
       const bp = legNode(p.id, "P"), bn = legNode(p.id, "N");
       if (!bp || !bn) {
         problems.push({ kind: "unplugged", part: p.id });
         continue;
       }
-      res.push({ a: net(bp), b: net(bn), ohms: 160, id: p.id });
-      (p.kind === "piezo" ? piezoParts : buzzerParts).push({ id: p.id, p: net(bp), n: net(bn) });
+      const sd = soundDef(p.kind);
+      res.push({ a: net(bp), b: net(bn), ohms: sd?.ohms ?? 160, id: p.id });
+      (p.kind === "piezo" || sd?.passive ? piezoParts : buzzerParts).push({ id: p.id, p: net(bp), n: net(bn) });
     }
   }
   const bjts: Bjt[] = [];
@@ -637,6 +653,14 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     const dio = (sub: string, a: string, k: string, vf: number, r: number) => semiDiodes.push({ id: sub ? `${p.id}:${sub}` : p.id, a: leg(a), k: leg(k), vf, r });
     switch (m.t) {
       case "d": dio("", "A", "K", m.vf, m.r); break;
+      case "cap": break; // steady state: no current through it
+      case "reg": {
+        // OUT is a stiff source that follows IN: vout while IN is high enough, IN − drop below that.
+        const vin = leg("IN"), g0 = leg("GND"), vo = leg("OUT"), m2 = m;
+        follow.push({ driver: drivers.length, f: (v) => v(g0) + Math.max(0, Math.min(m2.vout, v(vin) - v(g0) - m2.drop)) });
+        drivers.push({ n: vo, v: m.vout, r: 0.3 });
+        break;
+      }
       case "z":
         if (m.bi) dio("", "T1", "T2", m.vz, m.r), dio("z", "T2", "T1", m.vz, m.r);
         else dio("", "A", "K", 0.7, m.r), dio("z", "K", "A", m.vz, m.r);
@@ -700,7 +724,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
         }
       }
   }
-  const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: 1 }));
+  const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: batteryDef(c.parts.find((q) => q.id === b.id)?.kind)?.r ?? 1 }));
   const run = (ds: Driver[]) => analyse(gnd!, ds, res, [...ledParts, ...semiDiodes], undefined, 1e-9, sources, bjts, fets, sws);
   let base = gnd && (uno || sources.length) ? run(drivers) : null;
   // Sensors that measure the circuit: their output follows what flows through them.
@@ -716,6 +740,15 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       }
     }
     if (again) base = run(drivers);
+    for (let round = 0; round < 8 && follow.length && base; round++) {
+      let moved = false;
+      for (const fl of follow) {
+        const nv = fl.f((n) => base!.v(n));
+        if (Math.abs(nv - drivers[fl.driver].v) > 0.01) (drivers[fl.driver] = { ...drivers[fl.driver], v: nv }), (moved = true);
+      }
+      if (!moved) break;
+      base = run(drivers);
+    }
   }
   // With PWM pins, what you see and measure is the average over time: the
   // all-LOW solution plus, for each PWM pin, its share of the time HIGH.
@@ -983,6 +1016,8 @@ interface Diode {
 /** Typical forward voltage of a 5 mm LED by colour. */
 function forwardVolts(color: string | undefined): number {
   const c = (color ?? "").toUpperCase();
+  const extra = LED_EXTRA.find((l) => l.color.toUpperCase() === c);
+  if (extra) return extra.vf;
   if (c === "#3A8DDE" || c === "#F4F4F4") return 3.0; // blue, white
   if (c === "#22D36F") return 2.1; // green
   if (c === "#FFC21A") return 2.0; // yellow

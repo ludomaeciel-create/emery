@@ -666,3 +666,15 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 4. Current/voltage sensors measure the real circuit: ACS712 5A in series with 100 Ω on 5 V → OUT 2.509 V → analogRead 513.
 5. Analog sensors follow their datasheet curve: LM35 at 25 °C → analogRead 51; Sharp GP2Y0A21 at 10 cm ≈ 2.4 V.
 6. An I2C scanner finds WIRING-badge I2C parts at their real address (CCS811 0x5A, DS3231 0x68).
+
+## Everyday parts (≈430 new)
+
+Type menus now on Power, Resistors and capacitors, Chips, Lights and Inputs.
+
+1. Resistors: E12 values from 1 Ω to 10 MΩ. Capacitors: ceramic, electrolytic, film, supercaps (badge WIRING: they block steady current, charging is not simulated).
+2. Voltage regulators: L7805CV from a 9 V battery holds 5 V (LED + 220 Ω ≈ 13.6 mA); from 6 V it drops out to ≈ 4 V (≈ 9.2 mA). Also 78xx 6–24 V, 78L05/78L33, LM2940, LD1117, MCP1700, LP2950, L4940.
+3. Batteries and supplies with their real internal resistance: AA/AAA/C/D, NiMH, packs, coin cells (CR2032 ≈ 15 Ω: a 130 motor gets 127 mA instead of 312 mA from 2×AA), 18650/21700/26650, LiPo 1S–6S, LiFePO4, lead-acid, wall adapters, USB, power bank, small solar panel.
+4. Logic chips compute: 74HC08 with A = B = 5 V lights an LED on 1Y; with B on GND the LED goes off. 74HC/74LS/74HCT 00, 02, 04, 08, 14, 32, 86 and CD4001/4011/4069/4070/4071/4077/4081/4093/40106. Other DIP chips (555, op-amps, L293D, ULN2003, 74HC165/138/161, CD4017/4511/4051, ATmega328P, ATtiny85…) have their real pinouts and a wiring check.
+5. LEDs in 13 colours × 3, 5 and 10 mm (each colour with its forward voltage); coloured 12 mm buttons; potentiometers and trimmers from 100 Ω to 1 MΩ (the solver uses the real total resistance).
+6. Sound: active/passive buzzers, piezo discs, 4 Ω and 8 Ω speakers (an 8 Ω speaker straight on a pin is flagged).
+7. Motors: cooling fans, pumps, solenoids (pull in above 60 % of their volts) and linear actuators. Displays and LED strips (20×4 LCD, OLED variants, TFTs, e-paper, 7-segment, HUB75, NeoPixel rings and strips) as wiring checks.

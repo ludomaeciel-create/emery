@@ -1,6 +1,8 @@
 // The 3D bench: renderer, lights, desk, camera views, and drawing whatever
 // circuit is in the model (rebuilding only the parts that changed).
 
+import { batteryDef, buttonCap, ledScale, soundDef } from "./everyday";
+import { makePowerSource, makeSounder, paintCap, resizeLed } from "./everydaymodels";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -404,6 +406,7 @@ export class Bench {
     }
     if (p.type === "led") {
       const led = makeLed(p.color ?? "#FF3B4E");
+      resizeLed(led.group, ledScale(p.kind));
       return { sig: "", group: led.group, led };
     }
     if (p.type === "ldr" || p.type === "pir" || p.type === "mic") {
@@ -459,13 +462,14 @@ export class Bench {
       return { sig: "", group: motor.group, motor };
     }
     if (p.type === "tmp") return { sig: "", group: makeTmp() };
-    if (p.type === "battery") return { sig: "", group: makeBattery(p.volts ?? 9) };
+    if (p.type === "battery") { const bd = batteryDef(p.kind); return { sig: "", group: bd ? makePowerSource(bd) : makeBattery(p.volts ?? 9) }; }
     if (p.type === "rgb") {
       const rgb = makeRgb();
       return { sig: "", group: rgb.group, rgb };
     }
     if (p.type === "buzzer") {
-      const buzzer = makeBuzzer(p.kind === "piezo");
+      const sd = soundDef(p.kind);
+      const buzzer = sd && sd.look !== "buzzer" ? makeSounder(sd.look, sd.dia) : makeBuzzer(p.kind === "piezo" || !!sd?.passive);
       return { sig: "", group: buzzer.group, buzzer };
     }
     if (p.type === "pot") {
@@ -474,6 +478,7 @@ export class Bench {
       return { sig: "", group: pot.group, pot };
     }
     const button = makeButton();
+    if (buttonCap(p.kind)) paintCap(button.group, buttonCap(p.kind)!);
     void c;
     return { sig: "", group: button.group, button };
   }

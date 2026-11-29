@@ -86,9 +86,12 @@ export interface ModuleDef {
   sense2?: { label: T3; scale?: number; unit?: string; min?: number; start?: number };
   /** Its wiring is checked, but what it reads or does is not simulated yet. */
   wiringOnly?: boolean;
+  /** Logic gates inside a chip: each gate's input pins, then its output pin. */
+  logic?: { fn: GateFn; gates: string[][] };
 }
 
 import { SENSOR_MODULES, type BoardInfo, type I2cModel } from "./sensors";
+import { CHIP_MODULES, type GateFn } from "./everyday";
 
 /** A KY-style 3-pin board: signal, VCC, GND. */
 const KY = ["S", "VCC", "GND"];
@@ -376,7 +379,7 @@ const BASE_MODULES: ModuleDef[] = [
   },
 ];
 
-export const MODULES: ModuleDef[] = [...BASE_MODULES, ...SENSOR_MODULES];
+export const MODULES: ModuleDef[] = [...BASE_MODULES, ...SENSOR_MODULES, ...CHIP_MODULES];
 const BY_KIND = new Map(MODULES.map((m) => [m.kind, m]));
 export function moduleDef(kind: string | undefined): ModuleDef | undefined {
   return kind ? BY_KIND.get(kind) : undefined;

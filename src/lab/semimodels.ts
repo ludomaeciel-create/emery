@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { canvasTex } from "./parts";
-import { semiLegs, type SemiDef } from "./semis";
+import { capBody, semiLegs, type SemiDef } from "./semis";
 
 const cache = new Map<string, THREE.Material>();
 function mat(color: string, metal = 0.1, rough = 0.5, clear = false): THREE.Material {
@@ -198,10 +198,46 @@ export function makeSemi(def: SemiDef | undefined): THREE.Group {
   switch (def.pkg) {
     case "DO35": case "DO41": case "DO15": case "DO201": case "R6": axial(g, def, legs); break;
     case "DIP4": case "DIP6": case "DIP8": case "DB": dip(g, def, legs); break;
+    case "RADIAL": case "RADIAL5": case "DISC": case "FILM": case "SCAP": capacitor(g, def, legs); break;
     case "WROUND": round(g, def, legs); break;
     case "KBPC": kbpc(g, def, legs); break;
     case "TO3": to3(g, def, legs); break;
     default: standing(g, def, legs);
   }
   return g;
+}
+
+/** Capacitors: an electrolytic can with its − stripe, a ceramic disc, a film box or a supercap. */
+function capacitor(g: THREE.Group, def: SemiDef, legs: Record<string, [number, number]>) {
+  const [dia, h] = capBody(def);
+  const lift = 3; // legs show a little above the breadboard
+  const xs = Object.values(legs).map(([x]) => x);
+  for (const x of xs) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, lift + 6, 6), LEG());
+    leg.position.set(x, lift / 2 - 3, 0);
+    g.add(leg);
+  }
+  if (def.pkg === "DISC") {
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(dia / 2, dia / 2, 2, 24).rotateX(Math.PI / 2), mat("#D9822B", 0.1, 0.6));
+    d.position.set(0, lift + dia / 2, 0);
+    g.add(d);
+    print(g, [def.pn.match(/\((\d+)\)/)?.[1] ?? ""], dia * 0.8, dia * 0.4, 0, lift + dia / 2, 1.05, "#D9822B", "#2B2F35");
+    return;
+  }
+  if (def.pkg === "FILM") {
+    rbox(g, dia, h, 4.5, mat("#C93A3A", 0.1, 0.5), 0, lift + h / 2, 0);
+    return;
+  }
+  const isScap = def.pkg === "SCAP";
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(dia / 2, dia / 2, h, 28), mat(isScap ? "#1B1C1F" : "#1E3F8F", 0.1, 0.4));
+  can.position.set(0, lift + h / 2, 0);
+  g.add(can);
+  // The − stripe on the side of the − leg.
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(dia / 2 + 0.05, dia / 2 + 0.05, h * 0.96, 28, 1, true, Math.PI / 2 - 0.5, 1), new THREE.MeshStandardMaterial({ color: isScap ? "#E9C46A" : "#C9D3E6", roughness: 0.5, side: THREE.DoubleSide }));
+  stripe.position.copy(can.position);
+  g.add(stripe);
+  // Top: silver with the vent cross.
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(dia / 2 - 0.3, dia / 2 - 0.3, 0.2, 28), mat("#B8BEC4", 0.8, 0.35));
+  top.position.set(0, lift + h + 0.05, 0);
+  g.add(top);
 }

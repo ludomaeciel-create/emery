@@ -47,6 +47,7 @@ function spinner(g: THREE.Group, rotor: THREE.Object3D, axis: "x" | "y" | "z", s
 export function makeDcMotor(d: DcDef): Motor {
   const g = new THREE.Group();
   if (d.vib === "coin") return coin(g, d);
+  if (d.group === "fan" || d.group === "pump" || d.group === "sol" || d.group === "linear") return load(g, d);
   const r = d.dia / 2;
   const y = r + 2.5; // axis height: the can sits in a small cradle
   const back = 14; // back of the can; the tabs and leads are behind it
@@ -166,4 +167,78 @@ function coin(g: THREE.Group, d: DcDef): Motor {
 /** The servo builder's look for a servo kind. */
 export function servoLook(s: ServoDef): ServoLook {
   return { scale: SERVO_SCALE[s.size], color: s.color, label: s.pn.replace(" 360°", ""), speed: s.speed, continuous: s.group === "servo360" };
+}
+
+/** Fans, pumps, solenoids and linear actuators: two leads like every DC motor. */
+function load(g: THREE.Group, d: DcDef): Motor {
+  const wires = (y: number, z: number) => {
+    lead(g, [[-1.5, y, z], [-3, Math.max(2, y - 2), 18], [-3, 2, 22], [-3, 1.2, 26]], "#D62F3A");
+    lead(g, [[1.5, y, z], [3, Math.max(2, y - 2), 18], [3, 2, 22], [3, 1.2, 26]], "#1B1C1F");
+  };
+  if (d.group === "fan") {
+    const s = d.dia, blower = d.kind.includes("blower");
+    const frame = std("#1B1C1F", { roughness: 0.55 });
+    const y = s / 2 + 1;
+    // Standing up, facing you; four corner posts and a round duct.
+    const duct = new THREE.Mesh(new THREE.TorusGeometry(s * 0.45, s * 0.05, 8, 32), frame);
+    duct.position.set(0, y, 0);
+    g.add(duct);
+    if (!blower) for (const [x, yy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(g, s * 0.12, s * 0.12, d.len, frame, x * s * 0.44, y + yy * s * 0.44, 0);
+    const rotor = new THREE.Group();
+    rotor.position.set(0, y, 1);
+    rotor.add(new THREE.Mesh(new THREE.CylinderGeometry(s * 0.16, s * 0.16, d.len * 0.6, 20).rotateX(Math.PI / 2), frame));
+    for (let i = 0; i < 7; i++) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(s * 0.14, s * 0.27, 0.8), frame);
+      blade.position.y = s * 0.28;
+      blade.rotation.y = 0.5;
+      const arm = new THREE.Group();
+      arm.rotation.z = (i * Math.PI * 2) / 7;
+      arm.add(blade);
+      rotor.add(arm);
+    }
+    g.add(rotor);
+    wires(3, d.len / 2);
+    shadowed(g);
+    return spinner(g, rotor, "z");
+  }
+  if (d.group === "pump") {
+    const r = d.dia / 2;
+    const body = std(d.kind.includes("sub") ? "#1B1C1F" : "#2B2F35", { roughness: 0.5 });
+    cyl(g, r, d.len, body, 0, r, -d.len / 2 + 6, 28).rotation.x = Math.PI / 2;
+    // Outlet nozzle (and inlet on diaphragm pumps).
+    cyl(g, r * 0.22, r * 1.2, std("#E9E6DF"), 0, r * 2 + r * 0.5, -d.len + 12, 16);
+    if (!d.kind.includes("sub")) cyl(g, r * 0.22, r * 1.2, std("#E9E6DF"), r * 0.6, r * 2 + r * 0.5, -d.len + 12, 16);
+    const marker = new THREE.Mesh(new THREE.BoxGeometry(r * 0.4, 0.5, r * 0.4), std("#3B82F6"));
+    marker.position.set(0, r * 2 + r * 1.15, -d.len + 12);
+    g.add(marker);
+    wires(r * 0.6, 6);
+    shadowed(g);
+    return spinner(g, marker, "y");
+  }
+  // Solenoid or linear actuator: a body and a rod that moves when powered.
+  const lin = d.group === "linear";
+  const w = lin ? 30 : d.dia, len = lin ? 60 : d.len;
+  box(g, w, w * 0.8, len, std(lin ? "#B8BEC4" : "#8A9097", { metalness: lin ? 0.6 : 0.5, roughness: 0.4 }), 0, w * 0.4, -len / 2 + 6, 1);
+  const travel = lin ? Math.min(60, d.len - 100) : 8;
+  const rod = cyl(g, lin ? 4 : 2.5, lin ? travel + 10 : 14, std("#C8CDD2", { metalness: 0.9, roughness: 0.25 }), 0, w * 0.4, -len + 6 - (lin ? 5 : 4), 16);
+  rod.rotation.x = Math.PI / 2;
+  const home = rod.position.z;
+  wires(w * 0.3, 6);
+  shadowed(g);
+  let on = 0, raf = 0;
+  const step = () => {
+    const target = on > 0 ? 1 : 0;
+    const k = (rod.userData.k ?? 0) + Math.sign(target - (rod.userData.k ?? 0)) * (lin ? 0.01 : 0.25);
+    rod.userData.k = Math.max(0, Math.min(1, k));
+    // A solenoid pulls its rod in; an actuator pushes it out.
+    rod.position.z = home + (lin ? -1 : 1) * rod.userData.k * travel;
+    raf = Math.abs(target - rod.userData.k) > 0.001 ? requestAnimationFrame(step) : 0;
+  };
+  return {
+    group: g,
+    setSpeed(rps) {
+      on = rps > 0 ? 1 : 0;
+      if (!raf) raf = requestAnimationFrame(step);
+    },
+  };
 }

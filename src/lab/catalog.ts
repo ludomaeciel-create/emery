@@ -7,6 +7,7 @@ import { MODULES } from "./modules";
 import { KIT_PARTS, type Group, type Kit } from "./kits";
 import { SEMIS, type SemiGroup } from "./semis";
 import { ALL_DC, SERVOS, type MotorGroup } from "./motors";
+import { BATTERIES, BUTTON_CAPS, CHIP_MODULES, E12_OHMS, LED_EXTRA, LED_SIZES, POTS, SOUNDS } from "./everyday";
 
 export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "modules" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones" | "semis";
 export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "modules", "motors", "chips", "passive", "sound", "wires", "objects", "semis", "robots", "legged", "drones"];
@@ -100,7 +101,7 @@ export const CATALOG: CatalogItem[] = [
 // Kit modules (modules.ts) go on the shelf by what they do.
 const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", keypad: "inputs", stepper: "motors", irrecv: "inputs", oled: "lights", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
 const CAR_MODS = new Set(["line", "irobst"]);
-for (const m of MODULES) CATALOG.push({ id: m.kind, cat: m.board?.shelf ?? MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined, sgroup: m.board?.group });
+for (const m of MODULES) CATALOG.push({ id: m.kind, cat: (m as { chipGroup?: string }).chipGroup ? "chips" : m.board?.shelf ?? MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined, sgroup: m.board?.group });
 // The sensors that were on the shelf before the type menu, sorted into it.
 const SGROUP: Record<string, string> = { ldr: "light", pir: "distance", sonar: "distance", tmp: "temp", dht: "temp", dht11: "temp", bmp: "pressure", mic: "sound", tilt: "motion", reed: "magnetic", hall: "magnetic", touch: "touch", knock: "motion", shake: "motion", irobst: "distance", line: "distance", flame: "light", thermistor: "temp", water: "soil", soil: "soil", rain: "soil", mq2: "gas", mq135: "gas", lightmod: "light", fsr: "touch" };
 // Robot kit parts (kits.ts): 3D models for planning a robot.
@@ -116,7 +117,7 @@ export function findItem(id: string): CatalogItem | undefined {
 }
 
 // Semiconductors (semis.ts): every part number, simulated, sorted by family.
-for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: "semis", type: "semi", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} ${d.spec} semiconductor semi-conducteur`.toLowerCase(), group: d.group });
+for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: d.group === "cap" ? "passive" : d.group === "reg" ? "power" : "semis", sgroup: d.group === "cap" ? "cap" : d.group === "reg" ? "reg" : undefined, type: "semi", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} ${d.spec} semiconductor semi-conducteur`.toLowerCase(), group: d.group });
 
 // Motors: every DC, gear, vibration and coreless motor, and every servo.
 for (const d of ALL_DC) CATALOG.push({ id: d.kind, cat: "motors", type: "motor", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} motor moteur injini ${d.box ?? ""} ${d.vib ?? ""}`.toLowerCase(), mgroup: d.group });
@@ -124,3 +125,21 @@ for (const d of SERVOS) CATALOG.push({ id: d.kind, cat: "motors", type: "servo",
 const MGROUP: Record<string, MotorGroup> = { servo: "servo", turret: "servo", gear: "gear", driver: "drive", relay: "drive", f450: "bldc", esc: "bldc", bldc: "bldc", motor: "dc", stepper: "stepper", vmotor: "vib" };
 for (const it of CATALOG) if (it.cat === "motors" && !it.mgroup) it.mgroup = MGROUP[it.id] ?? "drive";
 for (const it of CATALOG) if (it.cat === "sensors" && !it.sgroup) it.sgroup = SGROUP[it.id] ?? "touch";
+
+// ─── Everyday parts (everyday.ts) ──────────────────────────────────────────
+for (const o of E12_OHMS) if (!CATALOG.some((i) => i.id === `r${o}`)) CATALOG.push({ ...res(o), sgroup: "res" });
+for (const i of CATALOG) if (i.type === "resistor") i.sgroup = "res";
+for (const l of LED_EXTRA) CATALOG.push({ ...led(`led-${l.id}`, l.color, `${l.id} ${l.name.join(" ")}`), sgroup: "led5" });
+const ALL_LED = CATALOG.filter((i) => i.type === "led" && !i.kind).map((i) => ({ id: i.id, color: i.color!, tags: i.tags }));
+for (const sz of LED_SIZES) for (const l of ALL_LED) CATALOG.push({ id: `${l.id}-${sz.mm}mm`, cat: "lights", type: "led", color: l.color, kind: sz.id, price: sz.mm === 10 ? 0.15 : 0.04, tags: `${l.tags} ${sz.mm}mm ${sz.mm} mm`, sgroup: sz.id });
+for (const i of CATALOG) if (i.cat === "lights" && i.type === "mod" && /^(ring_|strip_|stick|matrix(8|16)|bar10)/.test(i.id)) i.sgroup = "strip";
+for (const i of CATALOG) if (i.cat === "lights" && !i.sgroup) i.sgroup = i.type === "led" ? "led5" : "other";
+for (const b of BATTERIES) CATALOG.push({ id: b.kind, cat: "power", type: "battery", volts: b.v, kind: b.kind, price: b.price, tags: `${b.pn} battery batterie betri pile ${b.v}v ${b.look}`.toLowerCase(), sgroup: b.group });
+const OLD_BAT: Record<string, string> = { battery6: "cells", battery3: "cells", battery12: "cells", battery9: "cells", lipo3s: "lithium", li18650x2: "lithium", li18650: "lithium" };
+for (const i of CATALOG) if (i.cat === "power" && !i.sgroup) i.sgroup = OLD_BAT[i.id] ?? "cells";
+for (const p of POTS) CATALOG.push({ id: p.kind, cat: "inputs", type: "pot", kind: p.kind, price: p.price, tags: `potentiometer potentiomètre ${p.trim ? "trimmer trimpot ajustable" : "knob"} ${p.kind.split("_")[1]}`, sgroup: "pot" });
+for (const b of BUTTON_CAPS) CATALOG.push({ id: b.id, cat: "inputs", type: "button", kind: b.id, price: 0.15, tags: `push button bouton kitufe 12mm tactile ${b.name.join(" ")}`, sgroup: "button" });
+for (const i of CATALOG) if (i.cat === "inputs" && !i.sgroup) i.sgroup = i.type === "pot" ? "pot" : i.type === "button" ? "button" : "other";
+for (const s of SOUNDS) CATALOG.push({ id: s.kind, cat: "sound", type: "buzzer", kind: s.kind, price: s.price, tags: `${s.pn} buzzer speaker haut-parleur spika sound son sauti`.toLowerCase() });
+for (const i of CATALOG) if (i.cat === "chips" && !i.sgroup) i.sgroup = (CHIP_MODULES.find((c) => c.kind === i.kind)?.chipGroup) ?? "counter";
+for (const i of CATALOG) if (i.cat === "passive" && !i.sgroup) i.sgroup = "other";

@@ -7,6 +7,7 @@ import { moduleTexts } from "./modules";
 import { kitTexts } from "./kits";
 import { semiTexts } from "./semis";
 import { motorTexts } from "./motors";
+import { everydayTexts } from "./everyday";
 
 const EN = {
   "lab.title": "Emery Lab",
@@ -734,6 +735,11 @@ const EN = {
   "lab.mod.wiringOnly": "Wiring check only: the lab checks how it is connected, but does not simulate its readings yet.",
   "lab.i2c.ok": "on A4/A5, answering",
   "lab.i2c.notOk": "SDA must go to A4 and SCL to A5",
+  "lab.kit.every.power": "Every type of power",
+  "lab.kit.every.chips": "Every type of chip",
+  "lab.kit.every.passive": "Every passive part",
+  "lab.kit.every.lights": "Every type of light",
+  "lab.kit.every.inputs": "Every type of input",
   "lab.cl.mine": "My class",
   "lab.cl.now": "just now",
   "lab.cl.min": "{n} min ago",
@@ -1079,7 +1085,7 @@ const EN = {
   "lab.cat.lights": "Lights",
   "lab.cat.inputs": "Inputs",
   "lab.cat.sensors": "Sensors",
-  "lab.cat.passive": "Resistors",
+  "lab.cat.passive": "Resistors and capacitors",
   "lab.cat.sound": "Sound",
   "lab.cat.wires": "Wires",
   "lab.part.buzzer": "Buzzer",
@@ -2148,6 +2154,11 @@ const FR: Dict = {
   "lab.mod.wiringOnly": "Vérification du câblage seulement : le labo vérifie comment il est branché, mais ne simule pas encore ses mesures.",
   "lab.i2c.ok": "sur A4/A5, il répond",
   "lab.i2c.notOk": "SDA doit aller sur A4 et SCL sur A5",
+  "lab.kit.every.power": "Toutes les alimentations",
+  "lab.kit.every.chips": "Toutes les puces",
+  "lab.kit.every.passive": "Tous les composants passifs",
+  "lab.kit.every.lights": "Toutes les lumières",
+  "lab.kit.every.inputs": "Toutes les entrées",
   "lab.cl.mine": "Ma classe",
   "lab.cl.now": "à l'instant",
   "lab.cl.min": "il y a {n} min",
@@ -2493,7 +2504,7 @@ const FR: Dict = {
   "lab.cat.lights": "Lumières",
   "lab.cat.inputs": "Entrées",
   "lab.cat.sensors": "Capteurs",
-  "lab.cat.passive": "Résistances",
+  "lab.cat.passive": "Résistances et condensateurs",
   "lab.cat.sound": "Son",
   "lab.cat.wires": "Fils",
   "lab.part.buzzer": "Buzzer",
@@ -3559,6 +3570,11 @@ const SW: Dict = {
   "lab.mod.wiringOnly": "Ukaguzi wa nyaya tu: maabara hukagua jinsi kilivyounganishwa, lakini bado haiigi vipimo vyake.",
   "lab.i2c.ok": "kwenye A4/A5, inajibu",
   "lab.i2c.notOk": "SDA lazima iende A4 na SCL iende A5",
+  "lab.kit.every.power": "Aina zote za umeme",
+  "lab.kit.every.chips": "Aina zote za chipu",
+  "lab.kit.every.passive": "Vipande vyote tulivu",
+  "lab.kit.every.lights": "Aina zote za taa",
+  "lab.kit.every.inputs": "Aina zote za pembejeo",
   "lab.cl.mine": "Darasa langu",
   "lab.cl.now": "sasa hivi",
   "lab.cl.min": "dakika {n} zilizopita",
@@ -3904,7 +3920,7 @@ const SW: Dict = {
   "lab.cat.lights": "Taa",
   "lab.cat.inputs": "Viingizo",
   "lab.cat.sensors": "Vihisi",
-  "lab.cat.passive": "Vipinga",
+  "lab.cat.passive": "Vipinga na kapasita",
   "lab.cat.sound": "Sauti",
   "lab.cat.wires": "Waya",
   "lab.part.buzzer": "Buza",
@@ -4261,6 +4277,9 @@ Object.assign(SW, semiTexts(2));
 Object.assign(EN, motorTexts(0));
 Object.assign(FR, motorTexts(1));
 Object.assign(SW, motorTexts(2));
+Object.assign(EN, everydayTexts(0));
+Object.assign(FR, everydayTexts(1));
+Object.assign(SW, everydayTexts(2));
 let current: LabLang = "en";
 
 export function setLabLang(l: string) {

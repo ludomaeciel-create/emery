@@ -3,7 +3,7 @@
 // "motor" part (two leads); servos are kinds of the "servo" part (3 wires).
 // Numbers are typical datasheet values at the rated voltage, rounded.
 
-export type MotorGroup = "dc" | "gear" | "vib" | "coreless" | "servo" | "servo360" | "stepper" | "bldc" | "drive";
+export type MotorGroup = "dc" | "gear" | "vib" | "coreless" | "servo" | "servo360" | "stepper" | "bldc" | "drive" | "fan" | "pump" | "sol" | "linear";
 type T3 = [string, string, string];
 
 export const MOTOR_GROUPS: { id: MotorGroup; name: T3 }[] = [
@@ -16,13 +16,17 @@ export const MOTOR_GROUPS: { id: MotorGroup; name: T3 }[] = [
   { id: "stepper", name: ["Stepper motors", "Moteurs pas à pas", "Mota za hatua"] },
   { id: "bldc", name: ["Brushless and drones", "Brushless et drones", "Brushless na droni"] },
   { id: "drive", name: ["Drivers and relays", "Drivers et relais", "Viendeshaji na releji"] },
+  { id: "fan", name: ["Cooling fans", "Ventilateurs", "Feni za kupoza"] },
+  { id: "pump", name: ["Water pumps", "Pompes à eau", "Pampu za maji"] },
+  { id: "sol", name: ["Solenoids and valves", "Solénoïdes et électrovannes", "Solenoidi na vali"] },
+  { id: "linear", name: ["Linear actuators", "Vérins électriques", "Viendeshaji vya mstari"] },
 ];
 
 /** A DC-type motor: two leads, spins with the volts across it. */
 export interface DcDef {
   kind: string;
   pn: string;
-  group: "dc" | "gear" | "vib" | "coreless";
+  group: "dc" | "gear" | "vib" | "coreless" | "fan" | "pump" | "sol" | "linear";
   /** Rated volts. */
   v: number;
   /** No-load speed at the rated volts (output shaft for gear motors), rpm. */
@@ -179,7 +183,27 @@ export const SERVOS: ServoDef[] = [
   sv("sv_hs805bb", "HS-805BB", "large", 24.7, 0.14, 3.5, false, "#1B1C1F", 6, 152, 40),
 ];
 
-export const ALL_DC = [...DC_MOTORS, ...GEAR_MOTORS, ...VIB_MOTORS, ...CORELESS];
+const ld = (group: "fan" | "pump" | "sol" | "linear", kind: string, pn: string, v: number, rpm: number, amps: number, dia: number, len: number, price: number): DcDef => ({ kind, pn, group, v, rpm, i0: amps * 0.9, stall: amps * 1.8, dia, len, price });
+export const LOADS: DcDef[] = [
+  ...([[5, 30, 0.1], [5, 40, 0.12], [12, 40, 0.08], [5, 50, 0.15], [12, 60, 0.1], [12, 80, 0.15], [12, 92, 0.18], [12, 120, 0.25], [24, 120, 0.15], [12, 140, 0.3]] as const).map(([v, mm, a]) => ld("fan", `fan_${mm}_${v}v`, `Fan ${mm} mm ${v} V`, v, mm < 60 ? 6000 : 2500, a, mm, 10, mm / 20 + 1)),
+  ld("fan", "fan_blower_5015", "Blower fan 5015 (12 V)", 12, 5000, 0.15, 50, 15, 3),
+  ld("fan", "fan_blower_9733", "Blower fan 9733 (12 V)", 12, 3500, 0.4, 97, 33, 6),
+  ld("pump", "pump_sub_3v", "Submersible pump 3–5 V", 4.5, 3000, 0.2, 24, 38, 2),
+  ld("pump", "pump_sub_12v", "Submersible pump 12 V (DC30A)", 12, 3000, 0.35, 35, 50, 8),
+  ld("pump", "pump_385", "Diaphragm pump 385 (12 V)", 12, 2500, 0.5, 28, 90, 6),
+  ld("pump", "pump_370_air", "Air pump 370 (6 V, aquarium)", 6, 3000, 0.25, 24, 60, 3),
+  ld("pump", "pump_peristaltic", "Peristaltic pump 12 V", 12, 80, 0.2, 32, 70, 9),
+  ld("pump", "pump_brushless_12v", "Brushless water pump 12 V", 12, 4000, 0.6, 50, 70, 14),
+  ld("sol", "sol_jf0530", "Push-pull solenoid JF-0530B (6 V)", 6, 0, 1.1, 15, 30, 3),
+  ld("sol", "sol_jf0530_12", "Push-pull solenoid JF-0530B (12 V)", 12, 0, 0.55, 15, 30, 3),
+  ld("sol", "sol_lock", "Solenoid door lock 12 V", 12, 0, 0.6, 30, 55, 6),
+  ld("sol", "sol_valve_12", "Water solenoid valve 1/2\" 12 V", 12, 0, 0.4, 40, 60, 6),
+  ld("sol", "sol_valve_mini", "Mini air valve 6 V", 6, 0, 0.2, 15, 30, 3),
+  ld("sol", "sol_tubular", "Tubular solenoid 24 V", 24, 0, 0.5, 20, 40, 7),
+  ...([[50, 12], [100, 12], [150, 12], [200, 12], [300, 12], [100, 24]] as const).map(([mm, v]) => ld("linear", `linear_${mm}_${v}v`, `Linear actuator ${mm} mm ${v} V`, v, 10, 1.2, 30, 100 + mm, 25 + mm / 10)),
+];
+
+export const ALL_DC = [...DC_MOTORS, ...GEAR_MOTORS, ...VIB_MOTORS, ...CORELESS, ...LOADS];
 const DC_BY = new Map(ALL_DC.map((d) => [d.kind, d]));
 const SV_BY = new Map(SERVOS.map((d) => [d.kind, d]));
 export const dcDef = (kind: string | undefined) => (kind ? DC_BY.get(kind) : undefined);
@@ -205,6 +229,10 @@ export function motorTexts(lang: 0 | 1 | 2): Record<string, string> {
     gear: ["Gear motor: slow and strong", "Motoréducteur : lent et fort", "Mota yenye gia: polepole na nguvu"],
     vib: ["Vibration motor (it buzzes, it does not turn anything)", "Moteur vibreur (il vibre, il ne fait rien tourner)", "Mota ya mtetemo (inatetemeka, haizungushi kitu)"],
     coreless: ["Coreless motor: very fast and light, for tiny drones", "Moteur sans fer : très rapide et léger, pour mini drones", "Mota bila kiini: kasi sana na nyepesi, kwa droni ndogo"],
+    fan: ["Cooling fan (2 wires: + and −). Drive it through a transistor or MOSFET", "Ventilateur (2 fils : + et −). Pilote-le avec un transistor ou un MOSFET", "Feni ya kupoza (waya 2: + na −). Iendeshe kupitia transista au MOSFET"],
+    pump: ["Water or air pump: a DC motor in a pump. Never on an Arduino pin: use a MOSFET or relay", "Pompe à eau ou à air : un moteur DC dans une pompe. Jamais sur une broche Arduino : utilise un MOSFET ou un relais", "Pampu ya maji au hewa: mota ya DC ndani ya pampu. Kamwe kwenye pini ya Arduino: tumia MOSFET au releji"],
+    sol: ["Solenoid: a coil that pulls a metal rod (or opens a valve) when powered. Add a diode across it", "Solénoïde : une bobine qui tire une tige (ou ouvre une vanne) quand on l'alimente. Mets une diode en parallèle", "Solenoidi: koili inayovuta fimbo ya chuma (au kufungua vali) ikipata umeme. Weka diodi sambamba nayo"],
+    linear: ["Linear actuator: a motor that pushes a rod out and pulls it back (swap + and − to reverse)", "Vérin électrique : un moteur qui pousse une tige et la rentre (inverse + et − pour changer de sens)", "Kiendeshaji cha mstari: mota inayosukuma fimbo nje na kuirudisha (badilisha + na − kugeuza)"],
     servo: ["Servo: turns to an angle from 0 to 180°", "Servo : tourne vers un angle de 0 à 180°", "Servo: inageuka kwa pembe 0 hadi 180°"],
     servo360: ["360° servo: the signal sets speed and direction, not an angle", "Servo 360° : le signal règle la vitesse et le sens, pas un angle", "Servo 360°: ishara inaweka kasi na mwelekeo, si pembe"],
     stall: ["stall", "bloqué", "ikikwama"],
@@ -215,7 +243,7 @@ export function motorTexts(lang: 0 | 1 | 2): Record<string, string> {
   for (const d of ALL_DC) {
     out[`lab.part.${d.kind}`] = d.pn;
     const gear = d.ratio ? ` · 1:${d.ratio}` : "";
-    out[`lab.about.${d.kind}`] = `${W[d.group][lang]} · ${d.v} V · ${rpmText(d)}${gear} · ${Math.round(runAmps(d) * 1000)} mA (${W.stall[lang]} ${d.stall} A) · Ø${d.dia} mm`;
+    out[`lab.about.${d.kind}`] = d.group === "sol" || d.group === "fan" || d.group === "pump" || d.group === "linear" ? `${W[d.group][lang]} · ${d.v} V · ${Math.round(runAmps(d) * 1000)} mA` : `${W[d.group][lang]} · ${d.v} V · ${rpmText(d)}${gear} · ${Math.round(runAmps(d) * 1000)} mA (${W.stall[lang]} ${d.stall} A) · Ø${d.dia} mm`;
   }
   for (const s of SERVOS) {
     out[`lab.part.${s.kind}`] = s.pn;

@@ -183,7 +183,7 @@ const LIB: Record<I2cModel, string> = {
 };
 
 /** How a part's top looks (sensormodels.ts). */
-export type BoardEl = "chip" | "dome" | "eyes" | "can" | "irpair" | "window" | "mic" | "terminal" | "fork" | "pad" | "led" | "coil" | "probe" | "lens" | "disc" | "antenna" | "sd" | "plate" | "box" | "button" | "knob" | "keys" | "ring" | "pipe" | "clamp" | "sensor" | "blank";
+export type BoardEl = "screen" | "strip" | "chip" | "dome" | "eyes" | "can" | "irpair" | "window" | "mic" | "terminal" | "fork" | "pad" | "led" | "coil" | "probe" | "lens" | "disc" | "antenna" | "sd" | "plate" | "box" | "button" | "knob" | "keys" | "ring" | "pipe" | "clamp" | "sensor" | "blank";
 
 /** The extra fields a sensor module carries (see modules.ts). */
 export interface BoardInfo {
@@ -192,11 +192,11 @@ export interface BoardInfo {
   label: string;
   /** Part of the shelf's sensor or module menu. */
   group: SensorGroup | ModGroup;
-  shelf: "sensors" | "modules";
+  shelf: "sensors" | "modules" | "screens" | "lights";
 }
 
 /** The pin a board takes its power on, by the names boards use. */
-export const SUPPLY_PINS = ["VCC", "VIN", "VDD", "5V", "+5V", "3V3", "3.3V"];
+export const SUPPLY_PINS = ["VCC", "VIN", "VDD", "VS", "V+", "5V", "+5V", "3V3", "3.3V"];
 
 const C = { blue: "#1D5FA8", black: "#202326", red: "#C9302C", purple: "#5B2F86", green: "#1E7A3C", yellow: "#C9A21E", teal: "#0F7C80", white: "#E9E6DF" };
 const LM393 = ["AO", "GND", "VCC", "DO"];
@@ -204,7 +204,7 @@ const I2C4 = ["VCC", "GND", "SCL", "SDA"];
 const KY = ["S", "VCC", "GND"];
 
 let out: ModuleDef[] = [];
-type Base = { kind: string; pn: string; g: SensorGroup | ModGroup; el: BoardEl; pcb?: string; w?: number; d?: number; pins?: string[]; price: number; what: string; spec?: string; search?: string; tags?: string; shelf?: "sensors" | "modules"; terms?: Record<string, [number, number]> };
+type Base = { kind: string; pn: string; g: SensorGroup | ModGroup; el: BoardEl; pcb?: string; w?: number; d?: number; pins?: string[]; price: number; what: string; spec?: string; search?: string; tags?: string; shelf?: "sensors" | "modules" | "screens" | "lights"; terms?: Record<string, [number, number]> };
 
 function about(b: Base, how: T3): T3 {
   const w = WHAT[b.what];
@@ -623,6 +623,60 @@ mod("ps2joy", "PS2 thumb joystick", "controls", "joy", "knob", ["GND", "+5V", "V
 mod("funduino", "Joystick shield (Funduino)", "controls", "joy", "knob", ["A", "B", "C", "D", "E", "F", "X", "Y"], 5, "joystick + 6 buttons", C.red, 54, 68);
 mod("slidepot", "Slide potentiometer 10 kΩ", "controls", "keys", "knob", ["VCC", "OTA", "GND"], 1.5, "60 mm", C.black, 75, 14);
 mod("pot_module", "Rotary pot module", "controls", "keys", "knob", ["VCC", "OUT", "GND"], 0.5, "10 kΩ", C.blue, 18, 24);
+
+// ─── Displays and LED strips (wiring checks: they do not draw pixels yet) ──
+const DW: Record<string, T3> = {
+  lcd: ["Character LCD: letters and numbers on rows", "Écran LCD à caractères : lettres et chiffres sur des lignes", "Skrini ya LCD ya herufi: herufi na nambari kwenye mistari"],
+  oled: ["OLED screen: sharp pixels that light themselves, no backlight", "Écran OLED : pixels nets qui s'éclairent eux-mêmes, sans rétroéclairage", "Skrini ya OLED: pikseli kali zinazojiwasha, bila mwanga wa nyuma"],
+  tft: ["Colour TFT screen (SPI): pictures and graphs, some with touch", "Écran TFT couleur (SPI) : images et graphiques, certains tactiles", "Skrini ya TFT ya rangi (SPI): picha na grafu, zingine za kugusa"],
+  epaper: ["E-paper: keeps its picture with no power, like a book page", "Papier électronique : garde l'image sans courant, comme une page", "Karatasi ya kielektroniki: huhifadhi picha bila umeme, kama ukurasa"],
+  seg: ["7-segment display: shows digits (one pin per segment)", "Afficheur 7 segments : affiche des chiffres (une broche par segment)", "Onyesho la sehemu 7: huonyesha tarakimu (pini moja kwa sehemu)"],
+  matrix: ["LED matrix: a grid of LEDs for letters and pictures", "Matrice de LED : une grille de LED pour lettres et dessins", "Matriki ya LED: gridi ya LED kwa herufi na picha"],
+  strip: ["Addressable RGB LEDs (WS2812): every LED any colour, one data pin (FastLED or Adafruit NeoPixel). Needs 60 mA per LED at full white", "LED RGB adressables (WS2812) : chaque LED de n'importe quelle couleur, une broche de données (FastLED ou NeoPixel). 60 mA par LED en blanc", "LED za RGB zinazoweza kuelekezwa (WS2812): kila LED rangi yoyote, pini moja ya data. 60 mA kwa LED ikiwa nyeupe"],
+  bar: ["LED bar graph: 10 LEDs in a row (use a resistor for each)", "Bargraphe à LED : 10 LED en ligne (une résistance chacune)", "Grafu ya LED: LED 10 mfululizo (kipinga kwa kila moja)"],
+};
+function disp(kind: string, pn: string, what: string, el: BoardEl, pins: string[], price: number, spec: string, pcb: string, w: number, d: number, shelf: "screens" | "lights", addr?: number) {
+  WHAT[`d_${what}`] ??= DW[what];
+  if (addr !== undefined) i2c({ kind, pn, g: "light", el, pins, price, what: `d_${what}`, spec, pcb, w, d, addr, shelf });
+  else wiring({ kind, pn, g: "light", el, pins, price, what: `d_${what}`, spec, pcb, w, d, shelf });
+}
+const LCDP = ["GND", "VCC", "SDA", "SCL"];
+disp("lcd2004_i2c", "LCD 20×4 I2C (blue)", "lcd", "screen", LCDP, 7, "20 characters × 4 rows, address 0x27", C.green, 98, 60, "screens", 0x27);
+disp("lcd2004_i2c_y", "LCD 20×4 I2C (yellow-green)", "lcd", "screen", LCDP, 7, "20 × 4, address 0x27", C.green, 98, 60, "screens", 0x27);
+disp("lcd1602_green", "LCD 16×2 I2C (yellow-green)", "lcd", "screen", LCDP, 4, "16 × 2, address 0x27", C.green, 80, 36, "screens", 0x27);
+disp("lcd1602_par", "LCD 16×2 (no I2C, 16 pins)", "lcd", "screen", ["VSS", "VDD", "V0", "RS", "RW", "E", "D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "A", "K"], 3, "LiquidCrystal, 6 Arduino pins", C.green, 80, 36, "screens");
+disp("lcd1602_rgb", "LCD 16×2 RGB backlight", "lcd", "screen", LCDP, 9, "any backlight colour", C.black, 80, 36, "screens", 0x3e);
+disp("oled091", "OLED 0.91\" 128×32", "oled", "screen", LCDP, 3, "SSD1306, address 0x3C", C.blue, 38, 12, "screens", 0x3c);
+disp("oled13", "OLED 1.3\" 128×64 (SH1106)", "oled", "screen", ["VCC", "GND", "SCL", "SDA"], 5, "SH1106, address 0x3C", C.blue, 36, 34, "screens", 0x3c);
+disp("oled096_spi", "OLED 0.96\" SPI (7 pins)", "oled", "screen", ["GND", "VCC", "D0", "D1", "RES", "DC", "CS"], 4, "SSD1306 over SPI", C.blue, 27, 27, "screens");
+disp("oled096_yb", "OLED 0.96\" yellow-blue", "oled", "screen", LCDP, 3, "top 16 rows yellow, address 0x3C", C.blue, 27, 27, "screens", 0x3c);
+disp("oled15_rgb", "OLED 1.5\" colour (SSD1351)", "oled", "screen", ["GND", "VCC", "DIN", "CLK", "CS", "DC", "RST"], 15, "128×128, 65k colours", C.black, 35, 40, "screens");
+disp("nokia5110", "Nokia 5110 LCD", "lcd", "screen", ["RST", "CE", "DC", "DIN", "CLK", "VCC", "BL", "GND"], 3, "84×48 pixels, PCD8544", C.red, 45, 45, "screens");
+disp("st7735_18", "TFT 1.8\" ST7735", "tft", "screen", ["VCC", "GND", "CS", "RESET", "A0", "SDA", "SCK", "LED"], 5, "160×128", C.red, 34, 56, "screens");
+disp("ili9341_24", "TFT 2.4\" ILI9341", "tft", "screen", ["VCC", "GND", "CS", "RESET", "DC", "MOSI", "SCK", "LED", "MISO"], 9, "320×240", C.red, 44, 72, "screens");
+disp("ili9341_28t", "TFT 2.8\" ILI9341 touch", "tft", "screen", ["VCC", "GND", "CS", "RESET", "DC", "MOSI", "SCK", "LED", "MISO", "T_CLK", "T_CS", "T_DIN", "T_DO", "T_IRQ"], 11, "320×240, touch", C.red, 50, 86, "screens");
+disp("tft_shield24", "TFT 2.4\" Uno shield", "tft", "screen", ["LCD_RST", "LCD_CS", "LCD_RS", "LCD_WR", "LCD_RD", "GND", "5V"], 9, "plugs on an Uno, touch", C.black, 54, 68, "screens");
+disp("st7789_13", "TFT 1.3\" ST7789", "tft", "screen", ["GND", "VCC", "SCL", "SDA", "RES", "DC", "BLK"], 4, "240×240 IPS", C.blue, 28, 40, "screens");
+disp("gc9a01", "Round TFT 1.28\" GC9A01", "tft", "screen", ["VCC", "GND", "SCL", "SDA", "DC", "CS", "RST"], 6, "240×240 round", C.blue, 36, 36, "screens");
+disp("ili9488_35", "TFT 3.5\" ILI9488", "tft", "screen", ["VCC", "GND", "CS", "RESET", "DC", "MOSI", "SCK", "LED", "MISO"], 15, "480×320", C.red, 56, 98, "screens");
+disp("epaper154", "E-paper 1.54\"", "epaper", "screen", ["VCC", "GND", "DIN", "CLK", "CS", "DC", "RST", "BUSY"], 12, "200×200, black and white", C.black, 33, 48, "screens");
+disp("epaper29", "E-paper 2.9\"", "epaper", "screen", ["VCC", "GND", "DIN", "CLK", "CS", "DC", "RST", "BUSY"], 18, "296×128", C.black, 89, 38, "screens");
+disp("epaper42", "E-paper 4.2\"", "epaper", "screen", ["VCC", "GND", "DIN", "CLK", "CS", "DC", "RST", "BUSY"], 30, "400×300", C.black, 103, 78, "screens");
+for (const [k, pn, ca] of [["seg1_cc", "7-segment 1 digit (common cathode)", true], ["seg1_ca", "7-segment 1 digit (common anode)", false], ["seg4_cc", "7-segment 4 digits (common cathode)", true], ["seg4_ca", "7-segment 4 digits (common anode)", false]] as const)
+  disp(k, pn, "seg", "screen", k.startsWith("seg4") ? ["E", "D", "DP", "C", "G", "D4", "B", "D3", "D2", "F", "A", "D1"] : ["G", "F", ca ? "COM" : "COM+", "A", "B", "E", "D", "COM2", "C", "DP"], k.startsWith("seg4") ? 1 : 0.4, ca ? "one resistor per segment" : "common pin to 5V", C.black, k.startsWith("seg4") ? 50 : 19, 19, "screens");
+disp("tm1637_red", "TM1637 4-digit (red, clock)", "seg", "screen", ["CLK", "DIO", "VCC", "GND"], 1.5, "2 wires", C.blue, 42, 24, "screens");
+disp("max7219_8dig", "MAX7219 8-digit 7-segment", "seg", "screen", ["VCC", "GND", "DIN", "CS", "CLK"], 3, "8 digits, 3 wires", C.blue, 82, 15, "screens");
+disp("hub75_p4", "HUB75 LED panel 64×32 (P4)", "matrix", "screen", ["R1", "G1", "B1", "GND", "R2", "G2", "B2", "E", "A", "B", "C", "D", "CLK", "LAT", "OE"], 25, "needs 5 V 4 A and an ESP32", C.black, 256, 128, "screens");
+disp("matrix16x16", "WS2812 matrix 16×16", "strip", "strip", ["5V", "DIN", "GND"], 22, "256 LEDs: up to 15 A!", C.black, 160, 160, "lights");
+disp("matrix8x8_ws", "WS2812 matrix 8×8", "strip", "strip", ["5V", "DIN", "GND"], 8, "64 LEDs", C.black, 65, 65, "lights");
+for (const [n, d] of [[8, 32], [12, 37], [16, 44], [24, 66], [60, 158]] as const)
+  disp(`ring_${n}`, `NeoPixel ring ${n} LEDs`, "strip", "ring", ["5V", "DIN", "GND", "DOUT"], n * 0.15 + 1, `${n} × WS2812B, Ø${d} mm`, C.black, d, d, "lights");
+disp("stick8", "NeoPixel stick 8 LEDs", "strip", "strip", ["5V", "DIN", "GND"], 2, "8 × WS2812B", C.black, 51, 10, "lights");
+for (const [k, pn, n] of [["strip_ws2812_30", "WS2812B strip 1 m (30 LEDs)", 30], ["strip_ws2812_60", "WS2812B strip 1 m (60 LEDs)", 60], ["strip_ws2812_144", "WS2812B strip 1 m (144 LEDs)", 144], ["strip_sk6812_rgbw", "SK6812 RGBW strip 1 m (60 LEDs)", 60]] as const)
+  disp(k, pn, "strip", "strip", ["5V", "DIN", "GND"], n * 0.1, `${n} LEDs, ${(n * 0.06).toFixed(1)} A at full white`, C.white, 120, 10, "lights");
+disp("strip_12v_white", "12 V LED strip (white, 1 m)", "strip", "strip", ["12V", "GND"], 3, "not addressable: dim it with a MOSFET and PWM", C.white, 120, 8, "lights");
+disp("bar10_red", "LED bar graph 10 (red)", "bar", "strip", ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "K10", "K9", "K8", "K7", "K6", "K5", "K4", "K3", "K2", "K1"], 1, "20-pin DIP", C.black, 26, 10, "lights");
+disp("bar10_rgb", "LED bar graph 10 (4 colours)", "bar", "strip", ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "K10", "K9", "K8", "K7", "K6", "K5", "K4", "K3", "K2", "K1"], 1.2, "green, yellow, red, blue", C.black, 26, 10, "lights");
 
 export const SENSOR_MODULES: ModuleDef[] = out;
 out = [];

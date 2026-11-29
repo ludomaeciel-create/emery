@@ -2,6 +2,8 @@
 // uses, so the card looks exactly like the part you get. One small renderer,
 // drawn once per part and kept as a PNG.
 
+import { batteryDef, buttonCap, ledScale, soundDef } from "./everyday";
+import { makePowerSource, makeSounder, paintCap, resizeLed } from "./everydaymodels";
 import { dcDef, servoDef } from "./motors";
 import { makeDcMotor, servoLook } from "./motormodels";
 import * as THREE from "three";
@@ -48,15 +50,16 @@ function model(it: CatalogItem): THREE.Object3D {
     case "breadboard": return makeBreadboard().group;
     case "led": {
       const l = makeLed(it.color ?? "#FF3B4E");
+      resizeLed(l.group, ledScale(it.kind));
       return l.group;
     }
-    case "button": return makeButton().group;
+    case "button": { const b = makeButton().group; if (buttonCap(it.kind)) paintCap(b, buttonCap(it.kind)!); return b; }
     case "pot": {
       const p = makePot();
       p.setValue(0.3);
       return p.group;
     }
-    case "buzzer": return makeBuzzer(it.kind === "piezo").group;
+    case "buzzer": { const sd = soundDef(it.kind); return (sd && sd.look !== "buzzer" ? makeSounder(sd.look, sd.dia) : makeBuzzer(it.kind === "piezo" || !!sd?.passive)).group; }
     case "rgb": return makeRgb().group;
     case "tmp": return makeTmp();
     case "servo": { const sd = servoDef(it.kind); return makeServo(undefined, sd ? servoLook(sd) : undefined).group; }
@@ -109,7 +112,7 @@ function model(it: CatalogItem): THREE.Object3D {
       return sc.group;
     }
     case "motor": { const md = dcDef(it.kind); return (md ? makeDcMotor(md) : makeMotor()).group; }
-    case "battery": return makeBattery(it.volts ?? 9);
+    case "battery": { const bd = batteryDef(it.kind); return bd ? makePowerSource(bd) : makeBattery(it.volts ?? 9); }
     case "ldr": case "pir": case "mic": return makeSensor(it.type).group;
     case "resistor": return makeResistor(new THREE.Vector3(-6, 0, 0), new THREE.Vector3(6, 0, 0), it.ohms ?? 220);
     default: {

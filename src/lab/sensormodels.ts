@@ -117,6 +117,17 @@ export function boardTop(g: THREE.Group, el: BoardEl, label: string, w: number, 
     case "pipe": { const p = cyl(g, 2.5, Math.min(w - 2, 14), metal(), 0, top + 2.5, zt, 18); p.rotation.z = Math.PI / 2; return null; }
     case "clamp": { const t = new THREE.Mesh(new THREE.TorusGeometry(8, 3, 12, 28), std("#2B2F35")); t.position.set(0, top + 11, zt); g.add(t); return null; }
     case "blank": return null;
+    case "screen": {
+      // The glass and its dark display area, over most of the board.
+      box(g, w * 0.86, 1.6, d * 0.62, std("#2B2F35", { metalness: 0.4, roughness: 0.5 }), 0, top + 0.8, d * 0.52);
+      box(g, w * 0.78, 0.1, d * 0.5, std("#0E1A2E", { roughness: 0.08, metalness: 0.3 }), 0, top + 1.65, d * 0.52);
+      return null;
+    }
+    case "strip": {
+      const n = Math.max(3, Math.min(30, Math.round(w / 7)));
+      for (let i = 0; i < n; i++) box(g, 4, 1.4, 4, std("#F4F2EC", { emissive: "#FFFFFF", emissiveIntensity: 0.1 }), -w / 2 + (i + 0.5) * (w / n), top + 0.7, d * 0.5);
+      return null;
+    }
   }
   return null;
 }

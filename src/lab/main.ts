@@ -33,6 +33,11 @@ import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "
 import { GROUPS as KIT_GROUPS, KITS, KIT_PARTS, kitPart, type Kit } from "./kits";
 import { SEMIS, SEMI_GROUPS, semiDef } from "./semis";
 import { MOD_GROUPS, SENSOR_GROUPS } from "./sensors";
+import { CHIP_GROUPS, LED_EXTRA, LED_SIZES, POWER_GROUPS } from "./everyday";
+type T3g = { id: string; name: [string, string, string] }[];
+const PASSIVE_GROUPS: T3g = [{ id: "res", name: ["Resistors", "Résistances", "Vipinga"] }, { id: "cap", name: ["Capacitors", "Condensateurs", "Kapasita"] }, { id: "other", name: ["Other", "Autres", "Vingine"] }];
+const LIGHT_GROUPS: T3g = [{ id: "led5", name: ["LEDs 5 mm", "LED 5 mm", "LED 5 mm"] }, { id: "led3", name: ["LEDs 3 mm", "LED 3 mm", "LED 3 mm"] }, { id: "led10", name: ["LEDs 10 mm", "LED 10 mm", "LED 10 mm"] }, { id: "strip", name: ["LED strips, rings and bars", "Rubans, anneaux et barres LED", "Vipande, pete na baa za LED"] }, { id: "other", name: ["Lights and modules", "Lumières et modules", "Taa na moduli"] }];
+const INPUT_GROUPS: T3g = [{ id: "button", name: ["Buttons", "Boutons", "Vitufe"] }, { id: "pot", name: ["Potentiometers and trimmers", "Potentiomètres et ajustables", "Potentiometa"] }, { id: "other", name: ["Keypads, joysticks and more", "Claviers, joysticks et plus", "Vibodi, joystick na zaidi"] }];
 import { ALL_DC, MOTOR_GROUPS, SERVOS, dcDef, servoDef, type DcDef } from "./motors";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
@@ -971,13 +976,15 @@ function linkOf(id: string): Linked | undefined {
   return circuit.links.find((l) => l.id === id);
 }
 
-const LED_NAMES: Record<string, LabKey> = { "#FF3B4E": "lab.c.red", "#FFC21A": "lab.c.yellow", "#22D36F": "lab.c.green", "#3A8DDE": "lab.c.blue", "#F4F4F4": "lab.c.white" };
+const LED_NAMES: Record<string, LabKey> = { "#FF3B4E": "lab.c.red", "#FFC21A": "lab.c.yellow", "#22D36F": "lab.c.green", "#3A8DDE": "lab.c.blue", "#F4F4F4": "lab.c.white", ...Object.fromEntries(LED_EXTRA.map((l) => [l.color, `lab.c.${l.id}` as LabKey])) };
+/** " (3 mm)" for a 3 or 10 mm LED. */
+const ledSize = (kind: string | undefined) => { const z = LED_SIZES.find((x) => x.id === kind); return z ? ` (${z.mm} mm)` : ""; };
 
 /** A part's name, for one that may not be on the bench (the target of a guided step). */
 function nameIn(c: Circuit) {
   const base = (p: Placed) => {
-    if (p.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
-    if (p.type === "battery") return lt("lab.part.battery", { v: p.volts ?? 9 });
+    if (p.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) }) + ledSize(p.kind);
+    if (p.type === "battery") return p.kind ? lt(`lab.part.${p.kind}` as LabKey) : lt("lab.part.battery", { v: p.volts ?? 9 });
     return lt(`lab.part.${p.kind ?? p.type}` as LabKey);
   };
   return (id: string) => {
@@ -1251,9 +1258,9 @@ function renderLeft() {
 // ─── The parts shelf: search, categories, real pictures ────────────────────────
 
 function itemName(it: CatalogItem): string {
-  if (it.type === "led" && it.color && LED_NAMES[it.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[it.color]) });
+  if (it.type === "led" && it.color && LED_NAMES[it.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[it.color]) }) + ledSize(it.kind);
   if (it.type === "resistor") return `${lt("lab.part.resistor")} ${ohms(it.ohms ?? 220)}`;
-  if (it.type === "battery") return lt("lab.part.battery", { v: it.volts ?? 9 });
+  if (it.type === "battery") return it.kind ? lt(`lab.part.${it.kind}` as LabKey) : lt("lab.part.battery", { v: it.volts ?? 9 });
   return lt(`lab.part.${it.kind ?? it.type}` as LabKey);
 }
 
@@ -1311,7 +1318,10 @@ function motorSpin(md: DcDef, v: number) {
 function motorRps(p: Placed) {
   const md = dcDef(p.kind);
   if (!md) return Math.max(0, ((solved?.motors.get(p.id) ?? 0) - 40) / 12);
-  return Math.min(14, motorSpin(md, Math.abs(solved?.motorVolts.get(p.id) ?? 0)) / 60);
+  const v = Math.abs(solved?.motorVolts.get(p.id) ?? 0);
+  // Solenoids and actuators move once they get about 60 % of their volts.
+  if (md.group === "sol" || md.group === "linear") return v >= md.v * 0.6 ? 1 : 0;
+  return Math.min(14, motorSpin(md, v) / 60);
 }
 
 function groupedShelf(cat: string) {
@@ -1323,6 +1333,11 @@ function groupedShelf(cat: string) {
       : cat === "motors" ? { every: "lab.kit.every.motors", groups: MOTOR_GROUPS, items: CATALOG.filter((i) => i.cat === "motors"), of: (i: CatalogItem) => i.mgroup }
       : cat === "sensors" ? { every: "lab.kit.every.sensors", groups: SENSOR_GROUPS, items: CATALOG.filter((i) => i.cat === "sensors"), of: (i: CatalogItem) => i.sgroup }
       : cat === "modules" ? { every: "lab.kit.every.modules", groups: MOD_GROUPS, items: CATALOG.filter((i) => i.cat === "modules"), of: (i: CatalogItem) => i.sgroup }
+      : cat === "power" ? { every: "lab.kit.every.power", groups: POWER_GROUPS, items: CATALOG.filter((i) => i.cat === "power"), of: (i: CatalogItem) => i.sgroup }
+      : cat === "chips" ? { every: "lab.kit.every.chips", groups: CHIP_GROUPS, items: CATALOG.filter((i) => i.cat === "chips"), of: (i: CatalogItem) => i.sgroup }
+      : cat === "passive" ? { every: "lab.kit.every.passive", groups: PASSIVE_GROUPS, items: CATALOG.filter((i) => i.cat === "passive"), of: (i: CatalogItem) => i.sgroup }
+      : cat === "lights" ? { every: "lab.kit.every.lights", groups: LIGHT_GROUPS, items: CATALOG.filter((i) => i.cat === "lights"), of: (i: CatalogItem) => i.sgroup }
+      : cat === "inputs" ? { every: "lab.kit.every.inputs", groups: INPUT_GROUPS, items: CATALOG.filter((i) => i.cat === "inputs"), of: (i: CatalogItem) => i.sgroup }
       : null);
   }
   return shelfCache.get(cat) ?? null;
