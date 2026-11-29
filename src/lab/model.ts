@@ -14,6 +14,7 @@ import { makeBreadboard, makeUno } from "./parts";
 import { moduleDef, moduleLegs } from "./modules";
 import { kitPart, kitSize } from "./kits";
 import { semiDef, semiLegs, semiSize } from "./semis";
+import { dcDef, dcSize, servoDef, SERVO_SCALE } from "./motors";
 
 export type PlacedType = "semi" | "kit" | "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx" | "mod";
 /** Parts that plug into breadboard holes with their legs. */
@@ -218,6 +219,11 @@ export function sizeOf(p: { type: PlacedType; kind?: string }): [number, number]
   if (p.type === "semi") {
     const d = semiDef(p.kind);
     return d ? semiSize(d) : [6, 6];
+  }
+  if (p.type === "motor" && dcDef(p.kind)) return dcSize(dcDef(p.kind)!);
+  if (p.type === "servo" && servoDef(p.kind)) {
+    const k = SERVO_SCALE[servoDef(p.kind)!.size];
+    return [24 * k, Math.max(34, 34 * k)];
   }
   return SIZE[p.type];
 }

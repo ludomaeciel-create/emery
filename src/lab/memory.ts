@@ -16,6 +16,7 @@ import type { Circuit, LinkedType, Linked, Placed, PlacedType } from "./model";
 import { MODULES } from "./modules";
 import { kitPart } from "./kits";
 import { semiDef } from "./semis";
+import { dcDef, servoDef } from "./motors";
 
 export interface Profile {
   id: string;
@@ -215,6 +216,7 @@ function cleanPart(p: Record<string, unknown>): Placed | null {
   if (p.type === "mod" && (!kind || !MOD_KINDS.has(kind))) return null;
   if (p.type === "kit" && !kitPart(kind)) return null;
   if (p.type === "semi" && !semiDef(kind)) return null;
+  if ((p.type === "motor" && kind && !dcDef(kind)) || (p.type === "servo" && kind && !servoDef(kind))) return null;
   const out: Placed = { id: p.id, type: p.type as PlacedType, x: p.x, z: p.z, rot: finite(p.rot, 0, 3) ? Math.round(p.rot) : 0 };
   if (typeof p.color === "string" && HEX.test(p.color)) out.color = p.color;
   const extra = { value: num(p.value, -1e4, 1e4), value2: num(p.value2, 0, 1), volts: num(p.volts, 0, 60), humid: num(p.humid, 0, 100), y: num(p.y, -500, 500), kind };

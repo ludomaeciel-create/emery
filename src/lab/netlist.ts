@@ -13,6 +13,7 @@
 import type { Circuit, Linked, PinRef } from "./model";
 import { insertion, servoLeads } from "./model";
 import { moduleDef } from "./modules";
+import { dcDef, runOhms, servoDef } from "./motors";
 import { semiDef } from "./semis";
 
 export interface PinSide {
@@ -47,7 +48,7 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "tooMuch" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating" | "overload" | "gateLow";
+  kind: "short" | "noResistor" | "tooMuch" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating" | "overload" | "gateLow" | "motorOver" | "servoPower";
   part: string;
   /** Numbers for the message ("120 mA / 100 mA"). */
   note?: string;
@@ -645,13 +646,16 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  // A small DC motor: about 25 Ω while it turns; it spins when current flows.
-  const motorParts: { id: string; p: string; n: string }[] = [];
+  // A DC motor: a resistance while it turns (25 Ω for the small fan motor,
+  // its own value for every other kind); it spins when current flows.
+  const motorParts: { id: string; p: string; n: string; ohms: number; rated?: number }[] = [];
   for (const p of c.parts) {
     if (p.type !== "motor" && p.type !== "gear") continue;
     const mp = net(`${p.id}:+`), mn = net(`${p.id}:-`);
-    res.push({ a: mp, b: mn, ohms: 25, id: p.id });
-    motorParts.push({ id: p.id, p: mp, n: mn });
+    const md = p.type === "motor" ? dcDef(p.kind) : undefined;
+    const ohms = md ? runOhms(md) : 25;
+    res.push({ a: mp, b: mn, ohms, id: p.id });
+    motorParts.push({ id: p.id, p: mp, n: mn, ohms, rated: md?.v });
     // A pin gives 20–40 mA at most: a motor straight on a pin is a mistake.
     if (uno)
       for (let i = 0; i < 20; i++) {
@@ -715,7 +719,9 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     for (const m of motorParts) {
       const v = live.v(m.p) - live.v(m.n);
       motorVolts.set(m.id, v);
-      motors.set(m.id, (Math.abs(v) / 25) * 1000);
+      motors.set(m.id, (Math.abs(v) / m.ohms) * 1000);
+      // Far more volts than it is made for: it overheats and its brushes wear out.
+      if (m.rated && Math.abs(v) > m.rated * 1.5) problems.push({ kind: "motorOver", part: m.id, note: `${Math.abs(v).toFixed(1)} V / ${m.rated} V` });
     }
   if (live)
     for (const d of ledParts) {
@@ -798,6 +804,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     if (p.type !== "servo" && p.type !== "turret") continue;
     const lead = servoLeads(p.type);
     if (!uno || net(`${p.id}:${lead.vp}`) !== net(`${uno.id}:5V`) || net(`${p.id}:${lead.gnd}`) !== gnd) problems.push({ kind: "unpowered", part: p.id });
+    // A big servo pulls amps when it starts or holds: the Arduino's 5 V pin gives about 0.5 A.
+    else if (p.type === "servo" && (servoDef(p.kind)?.stall ?? 0) > 1) problems.push({ kind: "servoPower", part: p.id, note: `${servoDef(p.kind)!.stall} A` });
   }
 
   // Screens: 5 V, GND, and the I2C lines SDA → A4, SCL → A5.

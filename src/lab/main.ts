@@ -32,6 +32,7 @@ import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
 import { GROUPS as KIT_GROUPS, KITS, KIT_PARTS, kitPart, type Kit } from "./kits";
 import { SEMIS, SEMI_GROUPS, semiDef } from "./semis";
+import { ALL_DC, MOTOR_GROUPS, SERVOS, dcDef, servoDef, type DcDef } from "./motors";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
@@ -591,7 +592,7 @@ function resolve() {
   findServoPins();
   screenShown = -1;
   updateScreens();
-  for (const p of circuit.parts) if (p.type === "motor") bench.setMotor(p.id, Math.max(0, ((solved.motors.get(p.id) ?? 0) - 40) / 12));
+  for (const p of circuit.parts) if (p.type === "motor") bench.setMotor(p.id, motorRps(p));
   // A TT gear motor: about 3.3 turns a second at 6 V, either way round.
   for (const p of circuit.parts) if (p.type === "gear") { const v = solved.motorVolts.get(p.id) ?? 0; bench.setMotor(p.id, Math.abs(v) < 1 ? 0 : (v / 6) * 3.3); }
   updateRoomWheels();
@@ -872,7 +873,7 @@ function findServoPins() {
   for (const p of circuit.parts) {
     if (p.type !== "servo" && p.type !== "turret" && p.type !== "esc") continue;
     let pin: number | null = null;
-    if (uno && solved && !solved.problems.some((q) => q.part === p.id)) {
+    if (uno && solved && !solved.problems.some((q) => q.part === p.id && q.kind !== "servoPower")) {
       const sig = solved.netOf({ part: p.id, pin: servoLeads(p.type).sig });
       for (let i = 0; i < 20 && pin === null; i++) if (solved.netOf({ part: uno.id, pin: i < 14 ? `D${i}` : `A${i - 14}` }) === sig) pin = i;
     }
@@ -1257,13 +1258,31 @@ function shelfOf(kit: Kit) {
 }
 
 /** Shelves with a "type" menu: what's on them and how they are sorted. */
-const shelfCache = new Map<string, { every: LabKey; groups: { id: string; name: [string, string, string] }[]; items: CatalogItem[] } | null>();
+const shelfCache = new Map<string, { every: LabKey; groups: { id: string; name: [string, string, string] }[]; items: CatalogItem[]; of?: (i: CatalogItem) => string | undefined } | null>();
+function shelfGroup(cat: string, i: CatalogItem) {
+  const s = groupedShelf(cat);
+  return s?.of ? s.of(i) : i.group;
+}
+
+/** How fast a DC motor kind turns with these volts: nothing below ~15 % (it cannot start). */
+function motorSpin(md: DcDef, v: number) {
+  return v < md.v * 0.15 ? 0 : (md.rpm * v) / md.v;
+}
+
+/** Turns a second to draw: true for slow gear motors, capped for fast ones (they blur). */
+function motorRps(p: Placed) {
+  const md = dcDef(p.kind);
+  if (!md) return Math.max(0, ((solved?.motors.get(p.id) ?? 0) - 40) / 12);
+  return Math.min(14, motorSpin(md, Math.abs(solved?.motorVolts.get(p.id) ?? 0)) / 60);
+}
+
 function groupedShelf(cat: string) {
   if (!shelfCache.has(cat)) {
     shelfCache.set(cat,
       cat === "legged" ? { every: "lab.kit.every.legs", groups: KIT_GROUPS.legs, items: shelfOf("legs") }
       : cat === "drones" ? { every: "lab.kit.every.drone", groups: KIT_GROUPS.drone, items: shelfOf("drone") }
       : cat === "semis" ? { every: "lab.kit.every.semis", groups: SEMI_GROUPS, items: CATALOG.filter((i) => i.cat === "semis" || i.id === "npn") }
+      : cat === "motors" ? { every: "lab.kit.every.motors", groups: MOTOR_GROUPS, items: CATALOG.filter((i) => i.cat === "motors"), of: (i: CatalogItem) => i.mgroup }
       : null);
   }
   return shelfCache.get(cat) ?? null;
@@ -1282,7 +1301,7 @@ function renderShelf(left: HTMLElement) {
     clear(grid);
     thumbQueue = [];
     const q = ui.partsQuery.trim();
-    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && i.kit !== "legs" && i.kit !== "drone" && (!ui.partsKit || i.kit === ui.partsKit)) : groupedShelf(cat) ? groupedShelf(cat)!.items.filter((i) => !ui.partsGroup[cat] || i.group === ui.partsGroup[cat]) : CATALOG.filter((i) => i.cat === cat);
+    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && i.kit !== "legs" && i.kit !== "drone" && (!ui.partsKit || i.kit === ui.partsKit)) : groupedShelf(cat) ? groupedShelf(cat)!.items.filter((i) => !ui.partsGroup[cat] || shelfGroup(cat, i) === ui.partsGroup[cat]) : CATALOG.filter((i) => i.cat === cat);
     const chip = (cat: typeof ui.partsCat, text: string) => {
       const n = pool(cat).filter((i) => matches(i, q)).length;
       if (cat === "recent" && !recent.length) return;
@@ -1303,7 +1322,7 @@ function renderShelf(left: HTMLElement) {
     } else if (groupedShelf(ui.partsCat)) {
       const cat = ui.partsCat, shelf = groupedShelf(cat)!;
       const sel = h("select", { class: "lab-select lab-shelf-kit", "aria-label": lt(shelf.every) }) as HTMLSelectElement;
-      const n = (g: string) => shelf.items.filter((i) => i.group === g && matches(i, q)).length;
+      const n = (g: string) => shelf.items.filter((i) => shelfGroup(cat, i) === g && matches(i, q)).length;
       sel.append(h("option", { value: "", text: lt(shelf.every) }), ...shelf.groups.map((g) => h("option", { value: g.id, text: `${g.name[langIndex()]} (${n(g.id)})` })));
       sel.value = ui.partsGroup[cat] ?? "";
       sel.addEventListener("change", () => { ui.partsGroup[cat] = sel.value; fill(); });
@@ -3443,7 +3462,20 @@ function partBox(): HTMLElement {
       const cm = sonarCm(p.id);
       stat(lt("lab.sees"), cm >= 400 ? lt("lab.seesNothing") : `${Math.round(cm)} cm`);
     }
-    if (p.type === "motor") stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
+    if (p.type === "motor") {
+      stat(lt("lab.current"), `${Math.round(solved?.motors.get(p.id) ?? 0)} mA`);
+      const md = dcDef(p.kind);
+      if (md) {
+        const v = Math.abs(solved?.motorVolts.get(p.id) ?? 0);
+        stat(lt("lab.volts"), `${v.toFixed(1)} V / ${md.v} V`);
+        stat(lt("lab.motor.speed"), `${Math.round(motorSpin(md, v))} rpm`);
+      }
+    }
+    if (p.type === "servo" && servoDef(p.kind)) {
+      const sd = servoDef(p.kind)!;
+      stat(lt("lab.servo.torque"), `${sd.kg} kg·cm`);
+      if (sd.group === "servo360") stat(lt("lab.motor.speed"), `${Math.round((((servoAngle.get(p.id) ?? 90) - 90) / 90) * sd.speed)} rpm`);
+    }
     if (p.type === "fc") {
       const q = solved?.quad;
       for (const m of ["M1", "M2", "M3", "M4"] as const) {
@@ -6346,6 +6378,8 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
 };
 for (const m of MODULES) SHOP[m.kind] ??= { search: m.search, each: m.price };
 for (const k of KIT_PARTS) SHOP[k.kind] ??= { search: k.search, each: k.price };
+for (const d of ALL_DC) SHOP[d.kind] ??= { search: `${d.pn} ${d.group === "gear" ? "gear motor" : d.group === "vib" ? "vibration motor" : "DC motor"}`, each: d.price, note: "lab.real.note.motor" };
+for (const d of SERVOS) SHOP[d.kind] ??= { search: `${d.pn} servo`, each: d.price, note: "lab.real.note.servo" };
 for (const d of SEMIS) SHOP[d.kind] ??= { search: `${d.pn} ${d.pkg.replace(/^(\D+)(\d)/, "$1-$2")}`, each: d.price };
 
 function openLink(url: string) {

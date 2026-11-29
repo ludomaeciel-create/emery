@@ -2,6 +2,8 @@
 // uses, so the card looks exactly like the part you get. One small renderer,
 // drawn once per part and kept as a PNG.
 
+import { dcDef, servoDef } from "./motors";
+import { makeDcMotor, servoLook } from "./motormodels";
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { CatalogItem } from "./catalog";
@@ -57,7 +59,7 @@ function model(it: CatalogItem): THREE.Object3D {
     case "buzzer": return makeBuzzer(it.kind === "piezo").group;
     case "rgb": return makeRgb().group;
     case "tmp": return makeTmp();
-    case "servo": return makeServo().group;
+    case "servo": { const sd = servoDef(it.kind); return makeServo(undefined, sd ? servoLook(sd) : undefined).group; }
     case "npn": return makeNpn();
     case "sonar": return makeSonar();
     case "turret": {
@@ -106,7 +108,7 @@ function model(it: CatalogItem): THREE.Object3D {
       sc.show(["Hello, Emery!   ", "16x2 I2C screen "], true);
       return sc.group;
     }
-    case "motor": return makeMotor().group;
+    case "motor": { const md = dcDef(it.kind); return (md ? makeDcMotor(md) : makeMotor()).group; }
     case "battery": return makeBattery(it.volts ?? 9);
     case "ldr": case "pir": case "mic": return makeSensor(it.type).group;
     case "resistor": return makeResistor(new THREE.Vector3(-6, 0, 0), new THREE.Vector3(6, 0, 0), it.ohms ?? 220);

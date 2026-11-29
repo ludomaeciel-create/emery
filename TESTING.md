@@ -640,3 +640,13 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
    - IGBT (IRG4BC30UD) → stays off and warns: it needs 15 V on the gate.
 3. Click a part: the right panel shows its current, its state (off / on / half on / latched) and the gate voltage.
 4. Pass more current than the part allows → "carries too much current" warning.
+
+## Motors shelf (127 new motors and servos)
+
+1. Parts → **Motors**. The menu has: DC motors, Gear motors, Servos, 360° servos, Vibration, Coreless, Stepper, Brushless and drones, Drivers and relays.
+2. Open **Fan with a transistor**, put an IRLZ44N in place of the 2N2222 (one hole right, 3rd leg to ground), then swap the motor's kind:
+   - 130 (6 V) → ~0.4 A, spins fast.
+   - 130 (3 V) on 9 V → warning "gets too many volts (8.0 V / 3 V)".
+   - N20 100 rpm → the red hub turns slowly (true speed); the right panel shows volts / rated volts and rpm.
+   - 540 → pulls ~4 A and the 9 V battery sags to ~4.8 V (real 9 V batteries can't give that).
+3. Open **Knob servo** and change the servo to MG996R → it still moves, with the warning "needs more current than the Arduino can give (2.5 A)". FS90R (360°) → the knob sets speed and direction instead of an angle.

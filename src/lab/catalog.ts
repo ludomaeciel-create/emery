@@ -6,6 +6,7 @@ import type { LinkedType, PlacedType } from "./model";
 import { MODULES } from "./modules";
 import { KIT_PARTS, type Group, type Kit } from "./kits";
 import { SEMIS, type SemiGroup } from "./semis";
+import { ALL_DC, SERVOS, type MotorGroup } from "./motors";
 
 export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones" | "semis";
 export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "semis", "robots", "legged", "drones"];
@@ -28,6 +29,8 @@ export interface CatalogItem {
   kit?: Kit;
   /** Other kits that use this part too (a servo is in robot cars and legged robots). */
   also?: Kit[];
+  /** Group on the Motors shelf. */
+  mgroup?: MotorGroup;
   /** Shelf group (legged robots, drones, semiconductors, motors). */
   group?: Group | SemiGroup | string;
 }
@@ -110,3 +113,9 @@ export function findItem(id: string): CatalogItem | undefined {
 
 // Semiconductors (semis.ts): every part number, simulated, sorted by family.
 for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: "semis", type: "semi", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} ${d.spec} semiconductor semi-conducteur`.toLowerCase(), group: d.group });
+
+// Motors: every DC, gear, vibration and coreless motor, and every servo.
+for (const d of ALL_DC) CATALOG.push({ id: d.kind, cat: "motors", type: "motor", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} motor moteur injini ${d.box ?? ""} ${d.vib ?? ""}`.toLowerCase(), mgroup: d.group });
+for (const d of SERVOS) CATALOG.push({ id: d.kind, cat: "motors", type: "servo", kind: d.kind, price: d.price, tags: `${d.pn} servo ${d.group === "servo360" ? "360 continuous continu" : ""} ${d.metal ? "metal gear" : ""} moteur injini`.toLowerCase(), mgroup: d.group });
+const MGROUP: Record<string, MotorGroup> = { servo: "servo", turret: "servo", gear: "gear", driver: "drive", relay: "drive", f450: "bldc", esc: "bldc", bldc: "bldc", motor: "dc", stepper: "stepper", vmotor: "vib" };
+for (const it of CATALOG) if (it.cat === "motors" && !it.mgroup) it.mgroup = MGROUP[it.id] ?? "drive";

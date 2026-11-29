@@ -8,6 +8,8 @@ import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDes
 import { makeKitPart } from "./kitmodels";
 import { kitPart } from "./kits";
 import { makeSemi } from "./semimodels";
+import { dcDef, servoDef } from "./motors";
+import { makeDcMotor, servoLook } from "./motormodels";
 import { semiDef } from "./semis";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 import { moduleDef } from "./modules";
@@ -409,7 +411,8 @@ export class Bench {
       return { sig: "", group: sensor.group, sensor };
     }
     if (p.type === "servo") {
-      const servo = makeServo();
+      const sd = servoDef(p.kind);
+      const servo = makeServo(undefined, sd ? servoLook(sd) : undefined);
       return { sig: "", group: servo.group, servo };
     }
     if (p.type === "lcd") {
@@ -451,7 +454,8 @@ export class Bench {
     }
     if (p.type === "npn") return { sig: "", group: makeNpn() };
     if (p.type === "motor") {
-      const motor = makeMotor();
+      const md = dcDef(p.kind);
+      const motor = md ? makeDcMotor(md) : makeMotor();
       return { sig: "", group: motor.group, motor };
     }
     if (p.type === "tmp") return { sig: "", group: makeTmp() };

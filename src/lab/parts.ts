@@ -11,7 +11,7 @@ import { KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z } from "./modules";
 export const std = (color: THREE.ColorRepresentation, o: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, ...o });
 
-function shadowed<T extends THREE.Object3D>(m: T): T {
+export function shadowed<T extends THREE.Object3D>(m: T): T {
   m.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
       o.castShadow = true;
@@ -21,7 +21,7 @@ function shadowed<T extends THREE.Object3D>(m: T): T {
   return m;
 }
 
-function box(g: THREE.Group, w: number, h: number, d: number, mat: THREE.Material | THREE.Material[], x: number, y: number, z: number, r = 0) {
+export function box(g: THREE.Group, w: number, h: number, d: number, mat: THREE.Material | THREE.Material[], x: number, y: number, z: number, r = 0) {
   const geo = r ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
   const m = new THREE.Mesh(geo, mat);
   m.position.set(x, y, z);
@@ -29,7 +29,7 @@ function box(g: THREE.Group, w: number, h: number, d: number, mat: THREE.Materia
   return m;
 }
 
-function cyl(g: THREE.Group, r: number, h: number, mat: THREE.Material, x: number, y: number, z: number, seg = 24) {
+export function cyl(g: THREE.Group, r: number, h: number, mat: THREE.Material, x: number, y: number, z: number, seg = 24) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
   m.position.set(x, y, z);
   g.add(shadowed(m));
@@ -47,7 +47,7 @@ export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext
   return t;
 }
 
-const FONT = "Segoe UI, Arial, sans-serif";
+export const FONT = "Segoe UI, Arial, sans-serif";
 
 // ─── The desk and the Emery mat ────────────────────────────────────────────────
 
@@ -711,24 +711,40 @@ export interface Servo {
   setAngle(deg: number): void;
 }
 
-export function makeServo(head?: THREE.Object3D): Servo {
+/** How a servo looks and moves; the SG90 when left out. */
+export interface ServoLook {
+  scale: number;
+  color: string;
+  label: string;
+  /** Seconds per 60° (or rpm at full speed for a 360° servo). */
+  speed: number;
+  continuous: boolean;
+}
+
+export function makeServo(head?: THREE.Object3D, look?: ServoLook): Servo {
   const g = new THREE.Group();
-  const blue = new THREE.MeshPhysicalMaterial({ color: "#2D63C8", roughness: 0.35, transparent: true, opacity: 0.9, clearcoat: 0.4 });
-  // Body (23 × 12 × 22 mm) lying on its side? No: standing, shaft up, like on a desk.
-  box(g, 12.4, 22.5, 23, blue, 0, 11.25, 0, 1);
-  box(g, 12.4, 2.4, 32.5, blue, 0, 16.5, 0, 0.6); // mounting tabs
-  for (const z of [-14, 14]) cyl(g, 1, 2.6, std("#1A1B1E"), 0, 16.5, z, 12);
-  box(g, 12.4, 4, 12, blue, 0, 24.5, -5.5, 1); // gear housing bump
-  const label = canvasTex(128, 128, (c) => {
-    c.fillStyle = "#2D63C8"; c.fillRect(0, 0, 128, 128);
-    c.fillStyle = "#F4F4F4"; c.font = `bold 30px ${FONT}`; c.fillText("SG90", 30, 72);
+  const b = new THREE.Group(); // the servo itself; the cable stays full size
+  g.add(b);
+  const s = look?.scale ?? 1;
+  b.scale.setScalar(s);
+  const col = look?.color ?? "#2D63C8";
+  const blue = look ? std(col, { roughness: 0.4, metalness: 0.1 }) : new THREE.MeshPhysicalMaterial({ color: "#2D63C8", roughness: 0.35, transparent: true, opacity: 0.9, clearcoat: 0.4 });
+  // Body (23 × 12 × 22 mm for the SG90), standing, shaft up, like on a desk.
+  box(b, 12.4, 22.5, 23, blue, 0, 11.25, 0, 1);
+  box(b, 12.4, 2.4, 32.5, blue, 0, 16.5, 0, 0.6); // mounting tabs
+  for (const z of [-14, 14]) cyl(b, 1, 2.6, std("#1A1B1E"), 0, 16.5, z, 12);
+  box(b, 12.4, 4, 12, blue, 0, 24.5, -5.5, 1); // gear housing bump
+  const text = look?.label ?? "SG90";
+  const label = canvasTex(256, 128, (c) => {
+    c.fillStyle = col; c.fillRect(0, 0, 256, 128);
+    c.fillStyle = "#F4F4F4"; c.font = `bold ${text.length > 6 ? 34 : 46}px ${FONT}`; c.textAlign = "center"; c.fillText(text, 128, 78);
   });
-  const tag = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshBasicMaterial({ map: label }));
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), new THREE.MeshBasicMaterial({ map: label }));
   tag.rotation.y = Math.PI / 2;
-  tag.position.set(6.25, 9, 2);
-  g.add(tag);
+  tag.position.set(6.25, 9, 0);
+  b.add(tag);
   // Output shaft and the white arm.
-  cyl(g, 2.4, 3, std("#F2F2EE", { roughness: 0.5 }), 0, 28, -5.5, 20);
+  cyl(b, 2.4, 3, std(look?.continuous ? "#F2C230" : "#F2F2EE", { roughness: 0.5 }), 0, 28, -5.5, 20);
   const arm = new THREE.Group();
   arm.position.set(0, 29.6, -5.5);
   const armMat = std("#F4F4F2", { roughness: 0.45 });
@@ -741,19 +757,38 @@ export function makeServo(head?: THREE.Object3D): Servo {
     arm.add(hole);
   }
   if (head) arm.add(head);
-  g.add(arm);
+  b.add(arm);
   // Cable: brown, red, orange, out the front-bottom, to a black 3-pin connector.
-  for (const [x, col] of [[-2.54, "#5B3A21"], [0, "#D62F3A"], [2.54, "#F08A24"]] as const) {
-    const pts = [new THREE.Vector3(x * 0.4, 4, 11.4), new THREE.Vector3(x * 0.5, 2, 18), new THREE.Vector3(x, 1.4, 28), new THREE.Vector3(x, 1.4, 35)];
-    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.5, 6), std(col, { roughness: 0.5 })));
+  for (const [x, c] of [[-2.54, "#5B3A21"], [0, "#D62F3A"], [2.54, "#F08A24"]] as const) {
+    const pts = [new THREE.Vector3(x * 0.4 * s, 4 * s, 11.4 * s), new THREE.Vector3(x * 0.5, 2, Math.max(18, 11.4 * s + 4)), new THREE.Vector3(x, 1.4, Math.max(28, 11.4 * s + 10)), new THREE.Vector3(x, 1.4, 35)];
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.5, 6), std(c, { roughness: 0.5 })));
   }
   box(g, 8, 2.6, 5, std("#151618", { roughness: 0.6 }), 0, 1.3, 37.5, 0.4);
   shadowed(g);
+  // A 360° servo spins: 90° means stop, 0° full speed one way, 180° the other.
+  if (look?.continuous) {
+    let rps = 0, raf = 0, last = 0;
+    const spin = (t: number) => {
+      const dt = last ? (t - last) / 1000 : 0;
+      last = t;
+      arm.rotation.y += rps * Math.PI * 2 * dt;
+      raf = rps ? requestAnimationFrame(spin) : ((last = 0), 0);
+    };
+    return {
+      group: g,
+      setAngle(deg) {
+        const k = (Math.max(0, Math.min(180, deg)) - 90) / 90;
+        rps = Math.abs(k) < 0.04 ? 0 : (k * look.speed) / 60;
+        if (rps && !raf) raf = requestAnimationFrame(spin);
+      },
+    };
+  }
+  // A real SG90 turns about 60° in 0.1 s: 10° a frame.
+  const perFrame = 1 / (look?.speed ?? 0.1);
   let now = 90, target = 90, raf = 0;
   const step = () => {
-    // A real SG90 turns about 60° in 0.1 s.
     const d = target - now;
-    now += Math.sign(d) * Math.min(Math.abs(d), 10);
+    now += Math.sign(d) * Math.min(Math.abs(d), perFrame);
     arm.rotation.y = ((now - 90) * Math.PI) / 180;
     raf = Math.abs(target - now) > 0.1 ? requestAnimationFrame(step) : 0;
   };

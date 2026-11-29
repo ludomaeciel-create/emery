@@ -6,6 +6,7 @@
 import { moduleTexts } from "./modules";
 import { kitTexts } from "./kits";
 import { semiTexts } from "./semis";
+import { motorTexts } from "./motors";
 
 const EN = {
   "lab.title": "Emery Lab",
@@ -719,6 +720,13 @@ const EN = {
   "lab.p.overload.text": "Above its rating it overheats and fails. Add a resistor, or use a bigger part from the same family.",
   "lab.p.gateLow": "{part} is only half on ({note} on the gate)",
   "lab.p.gateLow.text": "Its gate needs more voltage than the Arduino's 5 V to switch fully, so it heats up. Use a logic-level part (like the IRLZ44N) or a gate driver.",
+  "lab.kit.every.motors": "Every type of motor",
+  "lab.motor.speed": "Speed",
+  "lab.servo.torque": "Strength (torque)",
+  "lab.p.motorOver": "{part} gets too many volts ({note})",
+  "lab.p.motorOver.text": "It will spin too fast, get hot and wear out its brushes. Use a lower battery, or a motor made for these volts.",
+  "lab.p.servoPower": "{part} needs more current than the Arduino can give ({note})",
+  "lab.p.servoPower.text": "The Arduino's 5 V pin gives about 0.5 A. When this servo starts or pushes hard, the board can reset. Power the servo from its own 5–6 V supply and join the grounds.",
   "lab.cl.mine": "My class",
   "lab.cl.now": "just now",
   "lab.cl.min": "{n} min ago",
@@ -2119,6 +2127,13 @@ const FR: Dict = {
   "lab.p.overload.text": "Au-delà de sa valeur, il chauffe et grille. Ajoute une résistance, ou prends un modèle plus gros de la même famille.",
   "lab.p.gateLow": "{part} n'est qu'à moitié passant ({note} sur la grille)",
   "lab.p.gateLow.text": "Sa grille veut plus que les 5 V de l'Arduino pour s'ouvrir complètement, donc il chauffe. Prends un modèle « logic level » (comme l'IRLZ44N) ou un driver de grille.",
+  "lab.kit.every.motors": "Tous les moteurs",
+  "lab.motor.speed": "Vitesse",
+  "lab.servo.torque": "Force (couple)",
+  "lab.p.motorOver": "{part} reçoit trop de volts ({note})",
+  "lab.p.motorOver.text": "Il tournera trop vite, chauffera et usera ses balais. Prends une pile plus faible, ou un moteur fait pour ces volts.",
+  "lab.p.servoPower": "{part} demande plus de courant que l'Arduino ne peut donner ({note})",
+  "lab.p.servoPower.text": "La broche 5 V de l'Arduino donne environ 0,5 A. Quand ce servo démarre ou force, la carte peut redémarrer. Alimente le servo avec sa propre source 5–6 V et relie les masses.",
   "lab.cl.mine": "Ma classe",
   "lab.cl.now": "à l'instant",
   "lab.cl.min": "il y a {n} min",
@@ -3516,6 +3531,13 @@ const SW: Dict = {
   "lab.p.overload.text": "Juu ya kiwango chake inapata joto na kuungua. Ongeza kipinga, au tumia kipande kikubwa zaidi cha familia hiyo hiyo.",
   "lab.p.gateLow": "{part} imewaka nusu tu ({note} kwenye gate)",
   "lab.p.gateLow.text": "Gate yake inahitaji zaidi ya 5 V za Arduino kuwaka kikamilifu, kwa hiyo inapata joto. Tumia kipande cha logic level (kama IRLZ44N) au kiendeshaji cha gate.",
+  "lab.kit.every.motors": "Aina zote za mota",
+  "lab.motor.speed": "Kasi",
+  "lab.servo.torque": "Nguvu (torque)",
+  "lab.p.motorOver": "{part} inapata volti nyingi mno ({note})",
+  "lab.p.motorOver.text": "Itazunguka kwa kasi mno, ipate joto na kuchakaza brashi zake. Tumia betri ndogo zaidi, au mota iliyotengenezwa kwa volti hizi.",
+  "lab.p.servoPower": "{part} inahitaji mkondo zaidi ya Arduino inavyoweza kutoa ({note})",
+  "lab.p.servoPower.text": "Pini ya 5 V ya Arduino inatoa takriban 0.5 A. Servo hii ikianza au ikisukuma kwa nguvu, bodi inaweza kujizima na kuwaka upya. Ipe servo chanzo chake cha 5–6 V na unganisha GND.",
   "lab.cl.mine": "Darasa langu",
   "lab.cl.now": "sasa hivi",
   "lab.cl.min": "dakika {n} zilizopita",
@@ -4215,6 +4237,9 @@ Object.assign(SW, kitTexts(2));
 Object.assign(EN, semiTexts(0));
 Object.assign(FR, semiTexts(1));
 Object.assign(SW, semiTexts(2));
+Object.assign(EN, motorTexts(0));
+Object.assign(FR, motorTexts(1));
+Object.assign(SW, motorTexts(2));
 let current: LabLang = "en";
 
 export function setLabLang(l: string) {
