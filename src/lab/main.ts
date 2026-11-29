@@ -2200,11 +2200,11 @@ function toggleRoom() {
   if (!room) {
     clear(el);
     const view = h("div", { class: "lab-room-view" });
-    const bump = h("span", { class: "lab-room-bump", text: lt("lab.room.bump"), hidden: "" });
+    const bump = h("span", { class: "lab-room-bump", text: lt("lab.room.bump"), "data-k": "lab.room.bump", hidden: "" });
     const status = h("span", { class: "lab-room-status", id: "room-status", hidden: "" });
     // Four cameras (keys 1–4): turn around it, behind it, from its own eyes, from above.
-    const cams = h("div", { class: "lab-room-cams", role: "group", title: lt("lab.room.camKeys") },
-      ...CAMS.map((c, i) => h("button", { class: "lab-chip", "data-cam": c, title: `${lt(`lab.room.cam.${c}` as LabKey)} (${i + 1})`, text: lt(`lab.room.cam.${c}` as LabKey), onclick: () => room?.setCam(c) })));
+    const cams = h("div", { class: "lab-room-cams", role: "group", title: lt("lab.room.camKeys"), "data-kt": "lab.room.camKeys" },
+      ...CAMS.map((c, i) => h("button", { class: "lab-chip", "data-cam": c, title: `${lt(`lab.room.cam.${c}` as LabKey)} (${i + 1})`, "data-kt": `lab.room.cam.${c}`, "data-suf": ` (${i + 1})`, text: lt(`lab.room.cam.${c}` as LabKey), "data-k": `lab.room.cam.${c}`, onclick: () => room?.setCam(c) })));
     // Radar yard: send the movers (person, RC car, drones) toward the turret, or stop them.
     const mini = h("button", { class: "lab-chip", id: "room-mini", text: lt("lab.room.approach"), hidden: "", onclick: () => {
       if (!room) return;
@@ -2214,12 +2214,12 @@ function toggleRoom() {
       showApproach();
     } });
     const showApproach = () => { if (room?.mode === "street") return; mini.classList.toggle("on", !!room?.approach); mini.textContent = lt(room?.approach ? "lab.room.stopApproach" : "lab.room.approach"); };
-    const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), hidden: "", onclick: () => room?.toggleArm() });
-    const fast = h("button", { class: "lab-chip", id: "room-fast", text: `⚡ ${lt("lab.room.fast")}`, title: lt("lab.room.fastTip"), hidden: "", onclick: () => room?.toggleFast() });
+    const arm = h("button", { class: "lab-chip", id: "room-arm", text: lt("lab.room.arm"), "data-k": "lab.room.arm", hidden: "", onclick: () => room?.toggleArm() });
+    const fast = h("button", { class: "lab-chip", id: "room-fast", text: `⚡ ${lt("lab.room.fast")}`, "data-k": "lab.room.fast", "data-pre": "⚡ ", title: lt("lab.room.fastTip"), "data-kt": "lab.room.fastTip", hidden: "", onclick: () => room?.toggleFast() });
     // "Go to": the drone straight to a place of the big world, ready to take off.
-    const goTo = h("select", { class: "lab-select lab-room-go", id: "room-go", title: lt("lab.room.goTip"), hidden: "" },
-      h("option", { value: "", text: `📍 ${lt("lab.room.go")}` }),
-      ...(["park", "tower", "village", "farm", "hut", "pier", "boat", "island"] as const).map((p) => h("option", { value: p, text: lt(`lab.room.place.${p}` as LabKey) }))) as HTMLSelectElement;
+    const goTo = h("select", { class: "lab-select lab-room-go", id: "room-go", title: lt("lab.room.goTip"), "data-kt": "lab.room.goTip", hidden: "" },
+      h("option", { value: "", text: `📍 ${lt("lab.room.go")}`, "data-k": "lab.room.go", "data-pre": "📍 " }),
+      ...(["park", "tower", "village", "farm", "hut", "pier", "boat", "island"] as const).map((p) => h("option", { value: p, text: lt(`lab.room.place.${p}` as LabKey), "data-k": `lab.room.place.${p}` }))) as HTMLSelectElement;
     goTo.addEventListener("change", () => {
       if (goTo.value) room?.goTo(goTo.value);
       goTo.value = "";
@@ -2227,7 +2227,7 @@ function toggleRoom() {
     });
     el.append(
       h("div", { class: "lab-room-bar" },
-        h("b", { text: lt("lab.tool.room") }),
+        h("b", { text: lt("lab.tool.room"), "data-k": "lab.tool.room" }),
         h("span", { class: "lab-muted small", id: "room-hint", text: lt("lab.room.hint") }),
         bump,
         status,
@@ -2236,8 +2236,8 @@ function toggleRoom() {
         goTo,
         mini,
         cams,
-        h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), onclick: () => { room?.reset(); showApproach(); } }),
-        h("button", { class: "lab-chip", text: lt("lab.room.close"), onclick: toggleRoom })),
+        h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), "data-k": "lab.room.reset", onclick: () => { room?.reset(); showApproach(); } }),
+        h("button", { class: "lab-chip", text: lt("lab.room.close"), "data-k": "lab.room.close", onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
     // Phones have no keyboard: two thumb pads, like a real radio. Left: up/down and turn. Right: fly forward, back and sideways.
@@ -2256,8 +2256,8 @@ function toggleRoom() {
     const turnL = `<path d="M5 6a5 5 0 1 1-1 6" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M8 3L4 6l4 2z" fill="currentColor"/>`;
     view.append(h("div", { class: "lab-pads", id: "room-pads", hidden: "" },
       h("div", { class: "lab-pad" }, h("i"), hold("ArrowUp", up), h("i"), hold("q", turnL), h("i"), hold("e", turnR), h("i"), hold("ArrowDown", dn), h("i")),
-      h("button", { class: "lab-pad-arm", text: lt("lab.room.arm"), onclick: () => room?.toggleArm() }),
-      h("button", { class: "lab-pad-arm", text: `⚡ ${lt("lab.room.fast")}`, onclick: () => room?.toggleFast() }),
+      h("button", { class: "lab-pad-arm", text: lt("lab.room.arm"), "data-k": "lab.room.arm", onclick: () => room?.toggleArm() }),
+      h("button", { class: "lab-pad-arm", text: `⚡ ${lt("lab.room.fast")}`, "data-k": "lab.room.fast", "data-pre": "⚡ ", onclick: () => room?.toggleFast() }),
       h("div", { class: "lab-pad" }, h("i"), hold("w", up), h("i"), hold("a", lf), h("i"), hold("d", rt), h("i"), hold("s", dn), h("i"))));
     // The street's "what's happening" card: the light now, and what it means for cars and people.
     view.append(h("div", { class: "lab-room-light", id: "room-light", hidden: "" },
@@ -2293,12 +2293,20 @@ function toggleRoom() {
   renderRoomOffer();
 }
 
+/** The room's words that depend on what it shows: its hint and the movers button. */
+function roomWords() {
+  if (!room) return;
+  const kind = roomKind() ?? "car";
+  $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : kind === "street" ? "lab.room.streetHint" : "lab.room.hint");
+  $("#room-mini").textContent = lt(kind === "radar" && room.approach ? "lab.room.stopApproach" : kind === "street" ? "lab.room.sendCars" : "lab.room.approach");
+}
+
 function configureRoom() {
   if (!room) return;
   roomClock = chip.time;
   const kind = roomKind() ?? "car";
   room.setMode(kind);
-  $("#room-hint").textContent = lt(kind === "drone" ? "lab.room.droneHint" : kind === "radar" ? "lab.room.radarHint" : kind === "street" ? "lab.room.streetHint" : "lab.room.hint");
+  roomWords();
   $("#room-arm").hidden = kind !== "drone";
   $("#room-fast").hidden = kind !== "drone";
   $("#room-go").hidden = kind !== "drone";
@@ -2306,7 +2314,6 @@ function configureRoom() {
   $("#room-pads").hidden = kind !== "drone" || !COARSE.matches;
   $("#room-mini").hidden = kind !== "radar" && kind !== "street";
   $("#room-mini").classList.toggle("on", kind === "radar" && room.approach);
-  $("#room-mini").textContent = lt(kind === "radar" && room.approach ? "lab.room.stopApproach" : kind === "street" ? "lab.room.sendCars" : "lab.room.approach");
   updateRoomStreet();
   $("#room-status").hidden = kind === "car";
   $("#room-reset").textContent = lt(kind === "drone" ? "lab.room.resetDrone" : kind === "radar" || kind === "street" ? "lab.room.resetThings" : "lab.room.reset");
@@ -4511,7 +4518,22 @@ function setLangTo(code: string) {
   try { localStorage.setItem("emery-lab-lang", code); } catch { /* private mode: fine */ }
   document.documentElement.lang = labLang();
   renderAll();
+  // What stays open while the language changes switches too, straight away.
+  relangDom(document.body);
+  $("#toast").classList.remove("on");
+  $("#toast").textContent = "";
+  if (chat.open) renderChat();
+  if (document.querySelector("#modal.on .lab-mp")) renderProjectsPage();
+  buildGuide.relang();
+  if (room) roomWords();
 }
+
+/** Labels built once and kept (the test room's bar): data-k is the text's key, data-kt the title's. */
+function relangDom(root: ParentNode) {
+  for (const el of root.querySelectorAll<HTMLElement>("[data-k]")) el.textContent = (el.dataset.pre ?? "") + lt(el.dataset.k as LabKey);
+  for (const el of root.querySelectorAll<HTMLElement>("[data-kt]")) el.title = lt(el.dataset.kt as LabKey) + (el.dataset.suf ?? "");
+}
+
 
 function toggleMoreMenu() {
   popMenu("moremenu", "morebtn", ({ item, toggle, head, line }) => {

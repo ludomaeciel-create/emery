@@ -650,3 +650,10 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
    - N20 100 rpm → the red hub turns slowly (true speed); the right panel shows volts / rated volts and rpm.
    - 540 → pulls ~4 A and the 9 V battery sags to ~4.8 V (real 9 V batteries can't give that).
 3. Open **Knob servo** and change the servo to MG996R → it still moves, with the warning "needs more current than the Arduino can give (2.5 A)". FS90R (360°) → the knob sets speed and direction instead of an angle.
+
+## Language switch is live everywhere
+
+1. Open the robot car project, open the Test room and the Emery chat.
+2. ⋯ (More) → Français: the room's bar, its hint and camera buttons, the chat, the mission, the shelf and the right panel all switch at once, with nothing to close or reopen.
+3. File → Lab settings → Langue → Kiswahili: the settings window itself switches too.
+4. A pop-up message shown in the old language is cleared rather than left behind.

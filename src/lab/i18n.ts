@@ -4266,3 +4266,6 @@ export function lt(key: LabKey, vars: Record<string, string | number> = {}): str
   }
   return s;
 }
+
+/** For the automated checks: every dictionary (not used by the app). */
+export const __dicts = { EN, FR, SW };

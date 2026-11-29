@@ -100,6 +100,17 @@ export class BuildGuide {
     this.go(0);
   }
 
+  /** The language changed: redraw every word on the open screen. */
+  relang() {
+    if (!this.screen) return;
+    const q = (sel: string) => this.screen!.querySelector<HTMLElement>(sel)!;
+    q(".bg-top .lab-chip").textContent = lt("lab.bg.back");
+    q(".bg-play").title = lt("lab.bg.play");
+    q(".bg-speed").title = lt("lab.film.speed");
+    q(".bg-replay").title = lt("lab.bg.replay");
+    if (this.isOpen && this.r) this.render();
+  }
+
   close() {
     this.run++;
     this.playing = false;
