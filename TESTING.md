@@ -657,3 +657,12 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 2. ⋯ (More) → Français: the room's bar, its hint and camera buttons, the chat, the mission, the shelf and the right panel all switch at once, with nothing to close or reopen.
 3. File → Lab settings → Langue → Kiswahili: the settings window itself switches too.
 4. A pop-up message shown in the old language is cleared rather than left behind.
+
+## Sensors and Modules shelves (≈350 new boards)
+
+1. Parts → **Sensors**: a type menu with 12 families (Current and power, Distance and presence, Gas and air quality, Light and colour, Magnetic, Motion and tilt (IMU), Pressure and weather, Soil and water, Sound, Temperature and humidity, Touch/force/bend, Heart and body). Parts → **Modules**: 8 families (Wireless, Time/memory/storage, Power, Audio, Interface and I/O, Relays, Drivers, Controls).
+2. Badges: **SIMULATED** = readings simulated; **WIRING** = the lab checks the wiring (and an I2C part answers a scanner) but does not simulate its readings yet.
+3. Eight I2C sensors are emulated register by register, with an Emery library of the same name and API: MPU6050 (Adafruit_MPU6050), BME280, BH1750, VL53L0X (Pololu API), INA219, SHT30/31/35, AHT10/20/21 (Adafruit_AHTX0), MLX90614. Check: one sketch reading all eight on A4/A5 prints exactly the slider values (30° tilt → ax −4.90 m/s²; INA219 on 5 V through 100 Ω → 49.9 mA, 4.99 V).
+4. Current/voltage sensors measure the real circuit: ACS712 5A in series with 100 Ω on 5 V → OUT 2.509 V → analogRead 513.
+5. Analog sensors follow their datasheet curve: LM35 at 25 °C → analogRead 51; Sharp GP2Y0A21 at 10 cm ≈ 2.4 V.
+6. An I2C scanner finds WIRING-badge I2C parts at their real address (CCS811 0x5A, DS3231 0x68).

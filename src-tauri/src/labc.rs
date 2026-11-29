@@ -63,6 +63,16 @@ const CORE: &[(&str, &str)] = &[
     ("IRremote.h", include_str!("../../lab-core/IRremote.h")),
     ("IRremote.hpp", include_str!("../../lab-core/IRremote.hpp")),
     ("irremote.cpp", include_str!("../../lab-core/irremote.cpp")),
+    ("lab_i2c.h", include_str!("../../lab-core/lab_i2c.h")),
+    ("Adafruit_Sensor.h", include_str!("../../lab-core/Adafruit_Sensor.h")),
+    ("BH1750.h", include_str!("../../lab-core/BH1750.h")),
+    ("Adafruit_MPU6050.h", include_str!("../../lab-core/Adafruit_MPU6050.h")),
+    ("Adafruit_INA219.h", include_str!("../../lab-core/Adafruit_INA219.h")),
+    ("VL53L0X.h", include_str!("../../lab-core/VL53L0X.h")),
+    ("Adafruit_SHT31.h", include_str!("../../lab-core/Adafruit_SHT31.h")),
+    ("Adafruit_AHTX0.h", include_str!("../../lab-core/Adafruit_AHTX0.h")),
+    ("Adafruit_MLX90614.h", include_str!("../../lab-core/Adafruit_MLX90614.h")),
+    ("Adafruit_BME280.h", include_str!("../../lab-core/Adafruit_BME280.h")),
 ];
 
 fn exe(name: &str) -> String {

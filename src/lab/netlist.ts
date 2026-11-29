@@ -13,6 +13,7 @@
 import type { Circuit, Linked, PinRef } from "./model";
 import { insertion, servoLeads } from "./model";
 import { moduleDef } from "./modules";
+import { SUPPLY_PINS } from "./sensors";
 import { dcDef, runOhms, servoDef } from "./motors";
 import { semiDef } from "./semis";
 
@@ -114,6 +115,10 @@ export interface Solved {
   problems: Problem[];
   /** Semiconductors from the shelf: main current (mA) and state. */
   semis: Map<string, { mA: number; state: "off" | "on" | "half" | "latched"; vgs?: number }>;
+  /** I2C parts and whether their SDA and SCL are on A4 and A5. */
+  i2cMods: { id: string; addr: number; model?: string; ok: boolean }[];
+  /** What current and voltage sensors measure between their terminals. */
+  meterReads: Map<string, { amps: number; volts: number; at: number }>;
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
   volts: (ref: PinRef) => number | null;
@@ -439,6 +444,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   /** Input pins a device answers itself (a keypad's rows): left alone below. */
   const quietPins = new Set<number>();
   const modOuts: { id: string; pins: string[]; ohms: number; g: string }[] = [];
+  const i2cMods: Solved["i2cMods"] = [];
+  const meters: { id: string; a: string; b: string; ohms: number; fn?: (amps: number, volts: number) => number; driver: number; ref: string | null; supply: number }[] = [];
   for (const p of c.parts) {
     if (p.type !== "mod") continue;
     const def = moduleDef(p.kind);
@@ -449,6 +456,17 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       continue;
     }
     const at = (pin: string) => net(legNode(p.id, pin)!);
+    // A current or voltage sensor: a shunt between its two terminals (or pins).
+    const node = (pin: string) => (def.terms?.[pin] ? net(`${p.id}:${pin}`) : at(pin));
+    if (def.meter) res.push({ a: node(def.meter.a), b: node(def.meter.b), ohms: def.meter.ohms, id: `${p.id}:shunt` });
+    if (def.meter && !def.powered) {
+      if (def.meter.out) {
+        meters.push({ id: p.id, a: node(def.meter.a), b: node(def.meter.b), ohms: def.meter.ohms, fn: def.meter.fn, driver: drivers.length, ref: def.meter.ref ? at(def.meter.ref) : null, supply: 5 });
+        drivers.push({ n: at(def.meter.out), v: 0, r: 1000 });
+      } else meters.push({ id: p.id, a: node(def.meter.a), b: node(def.meter.b), ohms: def.meter.ohms, driver: -1, ref: null, supply: 5 });
+      modules.set(p.id, { active: true, levels: [] });
+      continue;
+    }
     if (def.variable) {
       res.push({ a: at(def.variable.a), b: at(def.variable.b), ohms: def.variable.ohms(Math.min(1, Math.max(0, p.value ?? 0))), id: p.id });
       modules.set(p.id, { active: (p.value ?? 0) > 0.01, levels: [] });
@@ -457,7 +475,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     const g = def.pins.includes("GND") ? at("GND") : null;
     let supply = 0;
     if (def.powered) {
-      const vcc = at("VCC");
+      const vcc = at(def.pins.find((x) => SUPPLY_PINS.includes(x)) ?? "VCC");
       supply = uno && vcc === net(`${uno.id}:5V`) ? 5 : uno && vcc === net(`${uno.id}:3V3`) ? 3.3 : 0;
       if (!supply || g !== gnd) {
         problems.push({ kind: "unpowered", part: p.id });
@@ -466,6 +484,22 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       }
     }
     if (def.chip === "seg7") continue; // its LEDs are solved with the others
+    if (def.meter) {
+      meters.push({ id: p.id, a: node(def.meter.a), b: node(def.meter.b), ohms: def.meter.ohms, fn: def.meter.fn, driver: def.meter.out ? drivers.length : -1, ref: null, supply });
+      if (def.meter.out) drivers.push({ n: at(def.meter.out), v: supply / 2, r: 1000 });
+    }
+    // An I2C part: it answers only on the Uno's I2C pins (SDA on A4, SCL on A5).
+    if (def.i2c) {
+      const ok = !!uno && at("SDA") === net(`${uno.id}:A4`) && at("SCL") === net(`${uno.id}:A5`);
+      if (!ok) problems.push({ kind: "i2cWires", part: p.id });
+      i2cMods.push({ id: p.id, addr: def.i2c.addr, model: def.i2c.model, ok });
+      modules.set(p.id, { active: ok, levels: [] });
+      continue;
+    }
+    if (def.wiringOnly || (def.meter && !def.sense)) {
+      modules.set(p.id, { active: true, levels: [] });
+      continue;
+    }
     if (def.bus && def.chip !== "595") {
       // A display chip: which Arduino pins reach its inputs.
       const pins: Record<string, number | "5V" | "GND" | null> = {};
@@ -668,7 +702,21 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   }
   const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: 1 }));
   const run = (ds: Driver[]) => analyse(gnd!, ds, res, [...ledParts, ...semiDiodes], undefined, 1e-9, sources, bjts, fets, sws);
-  const base = gnd && (uno || sources.length) ? run(drivers) : null;
+  let base = gnd && (uno || sources.length) ? run(drivers) : null;
+  // Sensors that measure the circuit: their output follows what flows through them.
+  const meterReads = new Map<string, { amps: number; volts: number; at: number }>();
+  if (base) {
+    let again = false;
+    for (const m of meters) {
+      const volts = base.v(m.a) - base.v(m.b);
+      meterReads.set(m.id, { amps: volts / m.ohms, volts, at: base.v(m.b) });
+      if (m.driver >= 0 && m.fn) {
+        drivers[m.driver] = { ...drivers[m.driver], v: Math.max(0, Math.min(m.supply, (m.ref ? base.v(m.ref) : 0) + m.fn(volts / m.ohms, volts))) };
+        again = true;
+      }
+    }
+    if (again) base = run(drivers);
+  }
   // With PWM pins, what you see and measure is the average over time: the
   // all-LOW solution plus, for each PWM pin, its share of the time HIGH.
   const live = base && pwm.length ? averaged(base, pwm.map((p) => ({ d: p.d, s: run(drivers.map((dr, i) => (i === p.driver ? { ...dr, v: 5 } : dr))) }))) : base;
@@ -910,7 +958,7 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, buses, busPins, screens, problems, semis, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, buses, busPins, screens, problems, semis, i2cMods, meterReads, netOf, volts, currentOf, ohmsBetween };
 }
 
 /** SCRs and triacs that were triggered and still carry their holding current. */

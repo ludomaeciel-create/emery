@@ -32,10 +32,12 @@ import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
 import { GROUPS as KIT_GROUPS, KITS, KIT_PARTS, kitPart, type Kit } from "./kits";
 import { SEMIS, SEMI_GROUPS, semiDef } from "./semis";
+import { MOD_GROUPS, SENSOR_GROUPS } from "./sensors";
 import { ALL_DC, MOTOR_GROUPS, SERVOS, dcDef, servoDef, type DcDef } from "./motors";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
+import { Aht, Bh1750, Bme280, Ina219, Mlx90614, Mpu6050, Sht31, Vl53l0x, makeI2cChip, type I2cChip } from "./i2cchips";
 import { CAMS, DRONE_CAMS, TestRoom, type CamMode, type RoomMode } from "./room";
 import { placePlan, type Placement, type Plan } from "./placer";
 import { checkStep, stepInstructions, stepPicture } from "./guide";
@@ -849,7 +851,37 @@ function updateSensorsOnBus() {
     chipB.tempC = airTemp(p);
     chip.i2cSlaves.set(0x76, chipB);
   }
+  // Sensor and module boards on I2C (sensors.ts): a chip that answers, or just its address.
+  for (const b of solved?.i2cMods ?? []) {
+    const p = partOf(b.id);
+    const def = moduleDef(p?.kind);
+    if (!b.ok || !p || !def) continue;
+    if (!b.model) {
+      chip.i2cDevices.add(b.addr);
+      continue;
+    }
+    let c = i2cChips.get(b.id);
+    if (!c) {
+      c = makeI2cChip(b.model) ?? undefined;
+      if (!c) continue;
+      i2cChips.set(b.id, c);
+    }
+    const s1 = (def.sense?.min ?? 0) + (p.value ?? def.sense?.start ?? 0) * (def.sense?.scale ?? 100);
+    const s2 = (def.sense2?.min ?? 0) + (p.value2 ?? def.sense2?.start ?? 0) * (def.sense2?.scale ?? 100);
+    if (c instanceof Bh1750) c.lux = s1;
+    else if (c instanceof Mpu6050) Object.assign(c, { pitch: s1, roll: s2, tempC: airTemp(p) });
+    else if (c instanceof Vl53l0x) c.mm = s1;
+    else if (c instanceof Sht31 || c instanceof Aht) Object.assign(c, { tempC: s1, humidity: s2 });
+    else if (c instanceof Bme280) Object.assign(c, { tempC: s1, humidity: s2 });
+    else if (c instanceof Mlx90614) Object.assign(c, { objectC: s1, ambientC: s2 });
+    else if (c instanceof Ina219) {
+      const m = solved?.meterReads.get(b.id);
+      Object.assign(c, { amps: m?.amps ?? 0, busVolts: m?.at ?? 0 });
+    }
+    if (!chip.i2cSlaves.has(b.addr)) chip.i2cSlaves.set(b.addr, c);
+  }
 }
+const i2cChips = new Map<string, I2cChip>();
 
 function updateScreens() {
   const ok = solved?.screens.filter((s) => s.ok) ?? [];
@@ -1259,6 +1291,12 @@ function shelfOf(kit: Kit) {
 
 /** Shelves with a "type" menu: what's on them and how they are sorted. */
 const shelfCache = new Map<string, { every: LabKey; groups: { id: string; name: [string, string, string] }[]; items: CatalogItem[]; of?: (i: CatalogItem) => string | undefined } | null>();
+/** A board whose wiring is checked but whose readings are not simulated yet. */
+function wiringOnly(it: CatalogItem) {
+  const d = it.type === "mod" ? moduleDef(it.kind) : undefined;
+  return !!d && (!!d.wiringOnly || (!!d.i2c && !d.i2c.model));
+}
+
 function shelfGroup(cat: string, i: CatalogItem) {
   const s = groupedShelf(cat);
   return s?.of ? s.of(i) : i.group;
@@ -1283,6 +1321,8 @@ function groupedShelf(cat: string) {
       : cat === "drones" ? { every: "lab.kit.every.drone", groups: KIT_GROUPS.drone, items: shelfOf("drone") }
       : cat === "semis" ? { every: "lab.kit.every.semis", groups: SEMI_GROUPS, items: CATALOG.filter((i) => i.cat === "semis" || i.id === "npn") }
       : cat === "motors" ? { every: "lab.kit.every.motors", groups: MOTOR_GROUPS, items: CATALOG.filter((i) => i.cat === "motors"), of: (i: CatalogItem) => i.mgroup }
+      : cat === "sensors" ? { every: "lab.kit.every.sensors", groups: SENSOR_GROUPS, items: CATALOG.filter((i) => i.cat === "sensors"), of: (i: CatalogItem) => i.sgroup }
+      : cat === "modules" ? { every: "lab.kit.every.modules", groups: MOD_GROUPS, items: CATALOG.filter((i) => i.cat === "modules"), of: (i: CatalogItem) => i.sgroup }
       : null);
   }
   return shelfCache.get(cat) ?? null;
@@ -1339,7 +1379,7 @@ function renderShelf(left: HTMLElement) {
         h("div", { class: "lab-card-art" }, img),
         h("b", { text: itemName(it) }),
         h("span", { class: "lab-card-cat", text: lt(`lab.cat.${it.cat}` as LabKey) }),
-        h("div", { class: "lab-card-foot" }, it.type === "kit" ? h("span", { class: "lab-sim model", text: lt("lab.shelf.model") }) : h("span", { class: "lab-sim", text: lt("lab.shelf.sim") }), h("span", { class: "lab-price", text: money(it.price) })));
+        h("div", { class: "lab-card-foot" }, it.type === "kit" ? h("span", { class: "lab-sim model", text: lt("lab.shelf.model") }) : wiringOnly(it) ? h("span", { class: "lab-sim model", text: lt("lab.shelf.wiring"), title: lt("lab.mod.wiringOnly") }) : h("span", { class: "lab-sim", text: lt("lab.shelf.sim") }), h("span", { class: "lab-price", text: money(it.price) })));
       if (!disabled) el.addEventListener("pointerdown", (e) => startFromCard(it, e));
       thumbQueue.push(() => { img.src = thumbnail(it); });
       grid.append(el);
@@ -3345,14 +3385,15 @@ function modControls(p: Placed, box: HTMLElement) {
     const v = ref ? solved?.volts(ref) : null;
     return v === null || v === undefined ? "—" : `${v.toFixed(2)} V`;
   };
+  // The setting is 0–1; it shows as min + setting × scale (−90…90°, −10…50 °C…).
   const slider = (key: string, get: () => number, put: (q: Placed, n: number) => void, scale = 100, unit = "%", min = 0) => {
-    const shown = (v: number) => Math.round(v * scale);
-    const r = h("input", { type: "range", min: String(Math.round(min)), max: String(scale), value: String(shown(get())), class: "lab-range wide" }) as HTMLInputElement;
+    const shown = (v: number) => Math.round(min + v * scale);
+    const r = h("input", { type: "range", min: String(Math.round(min)), max: String(Math.round(min + scale)), value: String(shown(get())), class: "lab-range wide" }) as HTMLInputElement;
     const out = h("b", { class: "lab-mono", text: `${shown(get())} ${unit}` });
     r.addEventListener("input", () => {
       out.textContent = `${r.value} ${unit}`;
       const q = circuit.parts.find((x) => x.id === p.id);
-      if (q) put(q, Number(r.value) / scale);
+      if (q) put(q, (Number(r.value) - min) / scale);
       resolve();
     });
     r.addEventListener("change", () => { dirty = true; renderTop(); });
@@ -3423,6 +3464,7 @@ function modControls(p: Placed, box: HTMLElement) {
   } else if (def.sense) {
     const label = lt(`lab.mod.${def.kind}.label` as LabKey);
     if (def.sense.ctl === "slider") slider(label, () => p.value ?? def.sense!.start ?? 0, (q, n) => (q.value = n), def.sense.scale ?? 100, def.sense.unit ?? "%", def.sense.min ?? 0);
+    if (def.sense2) slider(lt(`lab.mod.${def.kind}.label2` as LabKey), () => p.value2 ?? def.sense2!.start ?? 0, (q, n) => (q.value2 = n), def.sense2.scale ?? 100, def.sense2.unit ?? "%", def.sense2.min ?? 0);
     else if (def.sense.ctl === "hold") hold(label);
     else {
       const on = (p.value ?? 0) >= 0.5;
@@ -3435,6 +3477,16 @@ function modControls(p: Placed, box: HTMLElement) {
     def.out.inputs.forEach((pin, i) => stat(pin, `${pinNote(pin)} · ${(m?.levels[i] ?? 0) > 0.5 ? lt("lab.on") : lt("lab.off")}`));
     if (def.kind === "relay") stat("COM", (m?.levels[0] ?? 0) > 0.5 ? "→ NO" : "→ NC");
   }
+  if (def.meter) {
+    const mr = solved?.meterReads.get(p.id);
+    stat(lt("lab.current"), mr ? `${(mr.amps * 1000).toFixed(1)} mA` : "—");
+    if (def.meter.ohms > 1000) stat(lt("lab.volts"), mr ? `${mr.volts.toFixed(2)} V` : "—");
+  }
+  if (def.i2c) {
+    const b = solved?.i2cMods.find((x) => x.id === p.id);
+    stat("I2C", `0x${def.i2c.addr.toString(16).toUpperCase()} · ${b?.ok ? lt("lab.i2c.ok") : lt("lab.i2c.notOk")}`);
+  }
+  if (def.wiringOnly || (def.i2c && !def.i2c.model)) box.append(h("span", { class: "lab-muted small", text: lt("lab.mod.wiringOnly") }));
   if (def.hint) box.append(h("span", { class: "lab-muted small", text: lt(`lab.mod.${def.kind}.hint` as LabKey) }));
   if (stats.childElementCount) box.append(stats);
 }
@@ -3963,7 +4015,7 @@ function chatPrompt(question: string): string {
     `, "code": "the WHOLE new sketch, only if the student asked to change the code or a fix needs it"` +
     `, "plan": {"title": "...", "summary": "...", "parts": [{"id": "led1", "name": "Red LED", "why": "..."}], "wires": [{"from": "uno.D9", "to": "led1.A"}], "code": "..."} only if the student asked to add, remove or rewire parts (the WHOLE new circuit, parts from the list above, Uno pins like uno.D9 / uno.A0 / uno.5V / uno.GND)` +
     `, "show": true only if the student asks you to do or finish it for them, or how to finish it (the lab then plays a 30-second picture of how to finish; you never build it for them)` +
-    `}. Leave out "code", "plan" and "show" unless they are needed. Never build or finish a guided build or a test for the student: explain the next step instead. Never change what the student didn't ask for. Code may only use these libraries: Servo, Wire, LiquidCrystal_I2C, DHT, Adafruit_BMP280, pitches.h. ${forReader()}`
+    `}. Leave out "code", "plan" and "show" unless they are needed. Never build or finish a guided build or a test for the student: explain the next step instead. Never change what the student didn't ask for. Code may only use these libraries: Servo, Wire, LiquidCrystal_I2C, DHT, Adafruit_BMP280, Adafruit_BME280, Adafruit_MPU6050, Adafruit_INA219, Adafruit_SHT31, Adafruit_AHTX0, Adafruit_MLX90614, BH1750, VL53L0X, Adafruit_SSD1306, TM1637Display, LedControl, Keypad, Stepper, IRremote, pitches.h. ${forReader()}`
   );
 }
 
@@ -6753,6 +6805,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     progress: () => prog(),
     showCourse: () => showCourse(),
     solved: () => solved,
+    i2cChips: () => i2cChips,
     pinScreen: (part: string, pin: string) => { const p = pinWorld(circuit, { part, pin }); return p ? bench.screen(p) : null; },
     partScreen: (id: string) => { const p = partOf(id); return p ? bench.screen(new THREE.Vector3(p.x, (pluggable(p.type) && insertion(circuit, p) ? 9 : 0) + 6, p.z)) : null; },
     ins: (id: string) => { const p = partOf(id); return p ? insertion(circuit, p) : null; },

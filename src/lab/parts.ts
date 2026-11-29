@@ -7,6 +7,8 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { KEYPAD_LABELS, KEYPAD_X, KEYPAD_Z } from "./modules";
+import { boardTop } from "./sensormodels";
+import type { BoardEl } from "./sensors";
 
 export const std = (color: THREE.ColorRepresentation, o: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0, ...o });
@@ -1706,7 +1708,7 @@ function makeDipPart(def: { look: string; w: number; d: number; pins: string[]; 
   return { group: g, set: () => {} };
 }
 
-export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]>; dip?: boolean; marking?: string; chips?: number; headerX?: number; wired?: boolean }): ModulePart {
+export function makeModule(def: { look: string; pcb: string; w: number; d: number; pins: string[]; terms?: Record<string, [number, number]>; dip?: boolean; marking?: string; chips?: number; headerX?: number; wired?: boolean; board?: { el: BoardEl; label: string } }): ModulePart {
   if (def.dip) return makeDipPart(def);
   const g = new THREE.Group();
   const n = def.pins.length;
@@ -2156,6 +2158,15 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
         // Wrong coil order or too fast: the motor buzzes in place.
         arm.position.x = sx + (shake ? Math.sin(tm * 0.9) * 0.35 : 0);
       };
+      break;
+    }
+    case "board": {
+      boardTop(g, def.board?.el ?? "chip", def.board?.label ?? "", w, d, top);
+      // Screw terminals for the measured wires (current and voltage sensors).
+      for (const [x, z] of Object.values(def.terms ?? {})) {
+        box(g, 6, 8, 7, std("#2E68C9", { roughness: 0.5 }), x, top + 4, z);
+        cyl(g, 1.6, 0.8, metal, x, top + 8.4, z, 16);
+      }
       break;
     }
     case "vmotor": {

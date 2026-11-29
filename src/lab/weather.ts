@@ -29,15 +29,15 @@ export function dhtAnswer(tempC: number, humidity: number, dht11 = false): [bool
 }
 
 // The calibration from the BMP280 datasheet's worked example (a real chip's numbers).
-const CAL = { T1: 27504, T2: 26435, T3: -1000, P1: 36477, P2: -10685, P3: 3024, P4: 2855, P5: 140, P6: -7, P7: 15500, P8: -14600, P9: 6000 };
+export const CAL = { T1: 27504, T2: 26435, T3: -1000, P1: 36477, P2: -10685, P3: 3024, P4: 2855, P5: 140, P6: -7, P7: 15500, P8: -14600, P9: 6000 };
 
-function tFineOf(adcT: number) {
+export function tFineOf(adcT: number) {
   const v1 = (adcT / 16384 - CAL.T1 / 1024) * CAL.T2;
   const d = adcT / 131072 - CAL.T1 / 8192;
   return v1 + d * d * CAL.T3;
 }
 
-function pascalOf(adcP: number, tFine: number) {
+export function pascalOf(adcP: number, tFine: number) {
   let v1 = tFine / 2 - 64000;
   let v2 = (v1 * v1 * CAL.P6) / 32768;
   v2 += v1 * CAL.P5 * 2;
@@ -50,7 +50,7 @@ function pascalOf(adcP: number, tFine: number) {
 }
 
 /** The 20-bit raw number whose formula gives `target` (the formula goes up or down with it). */
-function solveRaw(f: (raw: number) => number, target: number, rising: boolean) {
+export function solveRaw(f: (raw: number) => number, target: number, rising: boolean) {
   let lo = 0, hi = (1 << 20) - 1;
   while (lo < hi) {
     const mid = (lo + hi) >> 1;

@@ -36,6 +36,8 @@ export interface I2cSlave {
   begin?(): void;
   write(byte: number): void;
   read(): number;
+  /** A read transaction starts (chips that answer a command count their bytes from here). */
+  startRead?(): void;
 }
 
 export class Uno {
@@ -207,6 +209,7 @@ export class Uno {
       connectToSlave: (addr, write) => {
         slave = this.i2cSlaves.get(addr) ?? null;
         if (slave && write) slave.begin?.();
+        if (slave && !write) slave.startRead?.();
         const ok = !!slave || (write && this.i2cDevices.has(addr));
         target = ok ? addr : -1;
         twi.completeConnect(ok);

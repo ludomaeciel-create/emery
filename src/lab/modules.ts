@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "irrecv" | "oled";
+  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "irrecv" | "oled" | "board";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -76,14 +76,26 @@ export interface ModuleDef {
   about: T3;
   /** One-line hint under the control. */
   hint?: T3;
+  /** A board from the sensors and modules shelves (sensors.ts): its look and shelf. */
+  board?: BoardInfo;
+  /** An I2C part: its address, and the chip the lab answers for (if it has one). */
+  i2c?: { addr: number; model?: I2cModel };
+  /** Measures the circuit between two of its terminals (a shunt of `ohms`); `out` follows fn(amps, volts). */
+  meter?: { a: string; b: string; ohms: number; out?: string; fn?: (amps: number, volts: number) => number; ref?: string };
+  /** A second setting (value2), for sensors that read two things. */
+  sense2?: { label: T3; scale?: number; unit?: string; min?: number; start?: number };
+  /** Its wiring is checked, but what it reads or does is not simulated yet. */
+  wiringOnly?: boolean;
 }
+
+import { SENSOR_MODULES, type BoardInfo, type I2cModel } from "./sensors";
 
 /** A KY-style 3-pin board: signal, VCC, GND. */
 const KY = ["S", "VCC", "GND"];
 /** A comparator board (LM393): analog and digital outputs. */
 const LM393 = ["AO", "GND", "VCC", "DO"];
 
-export const MODULES: ModuleDef[] = [
+const BASE_MODULES: ModuleDef[] = [
   // ─── Chips and displays that straddle the breadboard ──────────────────────
   {
     kind: "hc595", look: "dip", chip: "595", dip: true, marking: "74HC595", pcb: "#16181B", w: 20, d: 8, powered: true, price: 0.3,
@@ -364,6 +376,7 @@ export const MODULES: ModuleDef[] = [
   },
 ];
 
+export const MODULES: ModuleDef[] = [...BASE_MODULES, ...SENSOR_MODULES];
 const BY_KIND = new Map(MODULES.map((m) => [m.kind, m]));
 export function moduleDef(kind: string | undefined): ModuleDef | undefined {
   return kind ? BY_KIND.get(kind) : undefined;
@@ -396,6 +409,7 @@ export function moduleTexts(lang: 0 | 1 | 2): Record<string, string> {
     out[`lab.part.${m.kind}`] = m.name[lang];
     out[`lab.about.${m.kind}`] = m.about[lang];
     if (m.sense) out[`lab.mod.${m.kind}.label`] = m.sense.label[lang];
+    if (m.sense2) out[`lab.mod.${m.kind}.label2`] = m.sense2.label[lang];
     if (m.hint) out[`lab.mod.${m.kind}.hint`] = m.hint[lang];
   }
   return out;

@@ -8,8 +8,8 @@ import { KIT_PARTS, type Group, type Kit } from "./kits";
 import { SEMIS, type SemiGroup } from "./semis";
 import { ALL_DC, SERVOS, type MotorGroup } from "./motors";
 
-export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones" | "semis";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "semis", "robots", "legged", "drones"];
+export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "modules" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones" | "semis";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "modules", "motors", "chips", "passive", "sound", "wires", "objects", "semis", "robots", "legged", "drones"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -29,6 +29,8 @@ export interface CatalogItem {
   kit?: Kit;
   /** Other kits that use this part too (a servo is in robot cars and legged robots). */
   also?: Kit[];
+  /** Group on the Sensors or Modules shelf. */
+  sgroup?: string;
   /** Group on the Motors shelf. */
   mgroup?: MotorGroup;
   /** Shelf group (legged robots, drones, semiconductors, motors). */
@@ -98,7 +100,9 @@ export const CATALOG: CatalogItem[] = [
 // Kit modules (modules.ts) go on the shelf by what they do.
 const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", keypad: "inputs", stepper: "motors", irrecv: "inputs", oled: "lights", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
 const CAR_MODS = new Set(["line", "irobst"]);
-for (const m of MODULES) CATALOG.push({ id: m.kind, cat: MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined });
+for (const m of MODULES) CATALOG.push({ id: m.kind, cat: m.board?.shelf ?? MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined, sgroup: m.board?.group });
+// The sensors that were on the shelf before the type menu, sorted into it.
+const SGROUP: Record<string, string> = { ldr: "light", pir: "distance", sonar: "distance", tmp: "temp", dht: "temp", dht11: "temp", bmp: "pressure", mic: "sound", tilt: "motion", reed: "magnetic", hall: "magnetic", touch: "touch", knock: "motion", shake: "motion", irobst: "distance", line: "distance", flame: "light", thermistor: "temp", water: "soil", soil: "soil", rain: "soil", mq2: "gas", mq135: "gas", lightmod: "light", fsr: "touch" };
 // Robot kit parts (kits.ts): 3D models for planning a robot.
 for (const k of KIT_PARTS) CATALOG.push({ id: k.kind, cat: k.kit === "legs" ? "legged" : k.kit === "drone" ? "drones" : "robots", type: "kit", kind: k.kind, price: k.price, tags: `robot kit ${k.kit} ${k.search} ${k.tags ?? ""}`.toLowerCase(), kit: k.kit, group: k.group });
 // The simulated parts these robots use, on their shelves too.
@@ -119,3 +123,4 @@ for (const d of ALL_DC) CATALOG.push({ id: d.kind, cat: "motors", type: "motor",
 for (const d of SERVOS) CATALOG.push({ id: d.kind, cat: "motors", type: "servo", kind: d.kind, price: d.price, tags: `${d.pn} servo ${d.group === "servo360" ? "360 continuous continu" : ""} ${d.metal ? "metal gear" : ""} moteur injini`.toLowerCase(), mgroup: d.group });
 const MGROUP: Record<string, MotorGroup> = { servo: "servo", turret: "servo", gear: "gear", driver: "drive", relay: "drive", f450: "bldc", esc: "bldc", bldc: "bldc", motor: "dc", stepper: "stepper", vmotor: "vib" };
 for (const it of CATALOG) if (it.cat === "motors" && !it.mgroup) it.mgroup = MGROUP[it.id] ?? "drive";
+for (const it of CATALOG) if (it.cat === "sensors" && !it.sgroup) it.sgroup = SGROUP[it.id] ?? "touch";
