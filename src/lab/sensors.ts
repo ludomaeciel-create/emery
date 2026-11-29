@@ -209,7 +209,7 @@ type Base = { kind: string; pn: string; g: SensorGroup | ModGroup; el: BoardEl; 
 function about(b: Base, how: T3): T3 {
   const w = WHAT[b.what];
   const pins = (b.pins ?? []).join(", ");
-  return [0, 1, 2].map((i) => `${w[i]}${b.spec ? ` (${b.spec})` : ""}. ${how[i]} ${HOW.pins[i]}: ${pins}${b.terms ? ` + ${Object.keys(b.terms).join(", ")}` : ""}.`) as T3;
+  return [0, 1, 2].map((i) => `${w[i]}${b.spec ? ` (${b.spec})` : ""}. ${how[i]} ${HOW.pins[i]}${i === 1 ? " :" : ":"} ${pins}${b.terms ? ` + ${Object.keys(b.terms).join(", ")}` : ""}.`) as T3;
 }
 function base(b: Base, how: T3, name?: T3): ModuleDef {
   const pins = b.pins ?? KY;

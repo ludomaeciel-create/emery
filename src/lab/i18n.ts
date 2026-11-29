@@ -8,6 +8,7 @@ import { kitTexts } from "./kits";
 import { semiTexts } from "./semis";
 import { motorTexts } from "./motors";
 import { everydayTexts } from "./everyday";
+import { localName } from "./partnames";
 
 const EN = {
   "lab.title": "Emery Lab",
@@ -740,6 +741,7 @@ const EN = {
   "lab.kit.every.passive": "Every passive part",
   "lab.kit.every.lights": "Every type of light",
   "lab.kit.every.inputs": "Every type of input",
+  "lab.real.step.legs": "Plug {part} in: {legs}.",
   "lab.cl.mine": "My class",
   "lab.cl.now": "just now",
   "lab.cl.min": "{n} min ago",
@@ -2159,6 +2161,7 @@ const FR: Dict = {
   "lab.kit.every.passive": "Tous les composants passifs",
   "lab.kit.every.lights": "Toutes les lumières",
   "lab.kit.every.inputs": "Toutes les entrées",
+  "lab.real.step.legs": "Branche {part} : {legs}.",
   "lab.cl.mine": "Ma classe",
   "lab.cl.now": "à l'instant",
   "lab.cl.min": "il y a {n} min",
@@ -3575,6 +3578,7 @@ const SW: Dict = {
   "lab.kit.every.passive": "Vipande vyote tulivu",
   "lab.kit.every.lights": "Aina zote za taa",
   "lab.kit.every.inputs": "Aina zote za pembejeo",
+  "lab.real.step.legs": "Chomeka {part}: {legs}.",
   "lab.cl.mine": "Darasa langu",
   "lab.cl.now": "sasa hivi",
   "lab.cl.min": "dakika {n} zilizopita",
@@ -4280,6 +4284,13 @@ Object.assign(SW, motorTexts(2));
 Object.assign(EN, everydayTexts(0));
 Object.assign(FR, everydayTexts(1));
 Object.assign(SW, everydayTexts(2));
+// Part names still in English (part number + English words): French and Swahili words, noun first.
+for (const k of Object.keys(EN) as (keyof typeof EN)[]) {
+  if (!k.startsWith("lab.part.")) continue;
+  const en = EN[k] as string;
+  if ((FR as Record<string, string>)[k] === en) (FR as Record<string, string>)[k] = localName(en, 1);
+  if ((SW as Record<string, string>)[k] === en) (SW as Record<string, string>)[k] = localName(en, 2);
+}
 let current: LabLang = "en";
 
 export function setLabLang(l: string) {

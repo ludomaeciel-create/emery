@@ -117,7 +117,7 @@ export function findItem(id: string): CatalogItem | undefined {
 }
 
 // Semiconductors (semis.ts): every part number, simulated, sorted by family.
-for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: d.group === "cap" ? "passive" : d.group === "reg" ? "power" : "semis", sgroup: d.group === "cap" ? "cap" : d.group === "reg" ? "reg" : undefined, type: "semi", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} ${d.spec} semiconductor semi-conducteur`.toLowerCase(), group: d.group });
+for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: d.group === "cap" ? "passive" : d.group === "reg" ? "power" : "semis", sgroup: d.group === "cap" ? "cap" : d.group === "reg" ? "reg" : undefined, type: "semi", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} ${d.spec} ${d.group === "cap" ? "capacitor condensateur kapasita capacité" : d.group === "reg" ? "voltage regulator régulateur de tension kidhibiti volti" : "semiconductor semi-conducteur"}`.toLowerCase(), group: d.group });
 
 // Motors: every DC, gear, vibration and coreless motor, and every servo.
 for (const d of ALL_DC) CATALOG.push({ id: d.kind, cat: "motors", type: "motor", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} motor moteur injini ${d.box ?? ""} ${d.vib ?? ""}`.toLowerCase(), mgroup: d.group });

@@ -678,3 +678,11 @@ Type menus now on Power, Resistors and capacitors, Chips, Lights and Inputs.
 5. LEDs in 13 colours × 3, 5 and 10 mm (each colour with its forward voltage); coloured 12 mm buttons; potentiometers and trimmers from 100 Ω to 1 MΩ (the solver uses the real total resistance).
 6. Sound: active/passive buzzers, piezo discs, 4 Ω and 8 Ω speakers (an 8 Ω speaker straight on a pin is flagged).
 7. Motors: cooling fans, pumps, solenoids (pull in above 60 % of their volts) and linear actuators. Displays and LED strips (20×4 LCD, OLED variants, TFTs, e-paper, 7-segment, HUB75, NeoPixel rings and strips) as wiring checks.
+
+## Bug sweep (29 Nov)
+
+1. Build it for real with new parts plugged in (74HC08, 7805, ceramic capacitor, BME280, 10 mm LED, coin cell, 1 kΩ pot, speaker, coloured button): the Wiring steps tab lists every leg and hole (it used to stop on parts without VCC/GND/OUT), and the shopping list shows every part with its own name and price (buttons, pots and speakers used to vanish; batteries were merged by voltage).
+2. Switch to Français or Kiswahili: part names switch too ("Capteur de sol FC-28", "Ventilateur 80 mm 12 V", "Haut-parleur 8 Ω…"); part numbers stay.
+3. Open the All shelf: it appears at once and only the pictures in view are drawn (scroll to draw more).
+4. Search "MG996R", "servo", "capacitor 100", "condensateur", "regulator 5": the closest names come first; resistors no longer match "capacitor".
+5. A 1 MΩ resistor shows as 1 MΩ (not 1000 kΩ).

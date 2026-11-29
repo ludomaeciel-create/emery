@@ -33,7 +33,7 @@ import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "
 import { GROUPS as KIT_GROUPS, KITS, KIT_PARTS, kitPart, type Kit } from "./kits";
 import { SEMIS, SEMI_GROUPS, semiDef } from "./semis";
 import { MOD_GROUPS, SENSOR_GROUPS } from "./sensors";
-import { CHIP_GROUPS, LED_EXTRA, LED_SIZES, POWER_GROUPS } from "./everyday";
+import { BATTERIES, BUTTON_CAPS, CHIP_GROUPS, LED_EXTRA, LED_SIZES, POTS, POWER_GROUPS, SOUNDS } from "./everyday";
 type T3g = { id: string; name: [string, string, string] }[];
 const PASSIVE_GROUPS: T3g = [{ id: "res", name: ["Resistors", "Résistances", "Vipinga"] }, { id: "cap", name: ["Capacitors", "Condensateurs", "Kapasita"] }, { id: "other", name: ["Other", "Autres", "Vingine"] }];
 const LIGHT_GROUPS: T3g = [{ id: "led5", name: ["LEDs 5 mm", "LED 5 mm", "LED 5 mm"] }, { id: "led3", name: ["LEDs 3 mm", "LED 3 mm", "LED 3 mm"] }, { id: "led10", name: ["LEDs 10 mm", "LED 10 mm", "LED 10 mm"] }, { id: "strip", name: ["LED strips, rings and bars", "Rubans, anneaux et barres LED", "Vipande, pete na baa za LED"] }, { id: "other", name: ["Lights and modules", "Lumières et modules", "Taa na moduli"] }];
@@ -1001,8 +1001,8 @@ function nameIn(c: Circuit) {
 
 function label(id: string): string {
   const p = partOf(id);
-  if (p?.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) });
-  if (p?.type === "battery") return lt("lab.part.battery", { v: p.volts ?? 9 });
+  if (p?.type === "led" && p.color && LED_NAMES[p.color]) return lt("lab.ledNamed", { color: lt(LED_NAMES[p.color]) }) + ledSize(p.kind);
+  if (p?.type === "battery") return p.kind ? lt(`lab.part.${p.kind}` as LabKey) : lt("lab.part.battery", { v: p.volts ?? 9 });
   if (p) return lt(`lab.part.${p.kind ?? p.type}` as LabKey);
   const l = linkOf(id);
   if (l) return l.type === "resistor" ? `${lt("lab.part.resistor")} ${ohms(l.ohms ?? 220)}` : lt("lab.part.wire");
@@ -1010,7 +1010,7 @@ function label(id: string): string {
 }
 
 function ohms(v: number) {
-  return v >= 1000 ? `${v / 1000} kΩ` : `${v} Ω`;
+  return v >= 1e6 ? `${v / 1e6} MΩ` : v >= 1000 ? `${v / 1000} kΩ` : `${v} Ω`;
 }
 
 function pinLabel(ref: PinRef): string {
@@ -1280,11 +1280,30 @@ function rememberRecent(id: string) {
 /** Search across every language's name plus the item's tags; all words must match. */
 function matches(it: CatalogItem, q: string): boolean {
   if (!q) return true;
-  const hay = `${itemName(it)} ${lt(`lab.cat.${it.cat}` as LabKey)} ${it.tags}`.toLowerCase();
+  // The shelf's name counts too ("sensor" finds every sensor), except the shared resistor-and-capacitor shelf.
+  const hay = `${itemName(it)} ${it.cat === "passive" ? "" : lt(`lab.cat.${it.cat}` as LabKey)} ${it.tags}`.toLowerCase();
   return q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }
 
 let thumbQueue: (() => void)[] = [];
+// Shelf pictures: drawn when their card comes into view, a few per frame, so
+// opening a shelf of 2000 parts stays instant and only what you see is drawn.
+let thumbPumping = false;
+const pumpThumbs = () => {
+  const t0 = performance.now();
+  while (thumbQueue.length && performance.now() - t0 < 24) thumbQueue.shift()!();
+  thumbPumping = thumbQueue.length > 0;
+  if (thumbPumping) requestAnimationFrame(pumpThumbs);
+};
+const thumbSeen = new IntersectionObserver((seen) => {
+  for (const e of seen) {
+    if (!e.isIntersecting) continue;
+    thumbSeen.unobserve(e.target);
+    const draw = (e.target as HTMLImageElement & { draw?: () => void }).draw;
+    if (draw) thumbQueue.push(draw);
+  }
+  if (thumbQueue.length && !thumbPumping) (thumbPumping = true), requestAnimationFrame(pumpThumbs);
+}, { rootMargin: "300px" });
 
 function langIndex(): 0 | 1 | 2 {
   const l = labLang();
@@ -1355,6 +1374,7 @@ function renderShelf(left: HTMLElement) {
     clear(chips);
     clear(grid);
     thumbQueue = [];
+    thumbSeen.disconnect(); // the old cards are gone
     const q = ui.partsQuery.trim();
     const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && i.kit !== "legs" && i.kit !== "drone" && (!ui.partsKit || i.kit === ui.partsKit)) : groupedShelf(cat) ? groupedShelf(cat)!.items.filter((i) => !ui.partsGroup[cat] || shelfGroup(cat, i) === ui.partsGroup[cat]) : CATALOG.filter((i) => i.cat === cat);
     const chip = (cat: typeof ui.partsCat, text: string) => {
@@ -1384,6 +1404,23 @@ function renderShelf(left: HTMLElement) {
       kitPick.append(sel);
     }
     const items = pool(ui.partsCat).filter((i) => matches(i, q));
+    // With a search, the closest names come first (exact, then starting with it, then containing every word).
+    if (q) {
+      const ql = q.toLowerCase(), words = ql.split(/\s+/).filter(Boolean);
+      const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const starts = words.map((w) => new RegExp(`(^|[^\\p{L}\\d])${esc(w)}`, "u"));
+      // Exact name, name starting with it, every word in the name, every word starting a tag, anything else.
+      const rank = (i: CatalogItem) => {
+        const n = itemName(i).toLowerCase();
+        if (n === ql) return 0;
+        if (n.startsWith(ql)) return 1;
+        if (words.every((w) => n.includes(w))) return 2;
+        const hay = `${n} ${i.tags}`.toLowerCase();
+        return starts.every((re) => re.test(hay)) ? 3 : 4;
+      };
+      const r = new Map(items.map((i) => [i, rank(i)]));
+      items.sort((x, y) => r.get(x)! - r.get(y)!);
+    }
     count.textContent = lt("lab.shelf.count", { n: items.length });
     if (!items.length) grid.append(h("p", { class: "lab-muted small lab-shelf-none", text: lt("lab.shelf.none") }));
     for (const it of items) {
@@ -1396,18 +1433,11 @@ function renderShelf(left: HTMLElement) {
         h("span", { class: "lab-card-cat", text: lt(`lab.cat.${it.cat}` as LabKey) }),
         h("div", { class: "lab-card-foot" }, it.type === "kit" ? h("span", { class: "lab-sim model", text: lt("lab.shelf.model") }) : wiringOnly(it) ? h("span", { class: "lab-sim model", text: lt("lab.shelf.wiring"), title: lt("lab.mod.wiringOnly") }) : h("span", { class: "lab-sim", text: lt("lab.shelf.sim") }), h("span", { class: "lab-price", text: money(it.price) })));
       if (!disabled) el.addEventListener("pointerdown", (e) => startFromCard(it, e));
-      thumbQueue.push(() => { img.src = thumbnail(it); });
+      // Its picture is drawn only once the card scrolls into view.
+      (img as HTMLImageElement & { draw?: () => void }).draw = () => { img.src = thumbnail(it); };
+      thumbSeen.observe(img);
       grid.append(el);
     }
-    // Draw the pictures a few at a time so the panel opens at once.
-    const q2 = thumbQueue;
-    const step = () => {
-      if (q2 !== thumbQueue) return;
-      const t0 = performance.now();
-      while (q2.length && performance.now() - t0 < 24) q2.shift()!();
-      if (q2.length) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
   };
   search.addEventListener("input", () => {
     ui.partsQuery = search.value;
@@ -6468,6 +6498,10 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
 for (const m of MODULES) SHOP[m.kind] ??= { search: m.search, each: m.price };
 for (const k of KIT_PARTS) SHOP[k.kind] ??= { search: k.search, each: k.price };
 for (const d of ALL_DC) SHOP[d.kind] ??= { search: `${d.pn} ${d.group === "gear" ? "gear motor" : d.group === "vib" ? "vibration motor" : "DC motor"}`, each: d.price, note: "lab.real.note.motor" };
+for (const b of BATTERIES) SHOP[b.kind] ??= { search: b.pn, each: b.price };
+for (const p of POTS) SHOP[p.kind] ??= { search: `${p.trim ? "trimmer potentiometer 3296" : "potentiometer"} ${p.kind.split("_")[1]}`, each: p.price };
+for (const c of BUTTON_CAPS) SHOP[c.id] ??= { search: "12x12 tactile push button with cap", each: 0.15 };
+for (const s of SOUNDS) SHOP[s.kind] ??= { search: s.pn, each: s.price };
 for (const d of SERVOS) SHOP[d.kind] ??= { search: `${d.pn} servo`, each: d.price, note: "lab.real.note.servo" };
 for (const d of SEMIS) SHOP[d.kind] ??= { search: `${d.pn} ${d.pkg.replace(/^(\D+)(\d)/, "$1-$2")}`, each: d.price };
 
@@ -6527,10 +6561,12 @@ function wiringSteps(): string[] {
     else if (p.type === "npn") steps.push(lt("lab.real.step.npn", { part: label(p.id), e: holeWords(ins.E.pin), b: holeWords(ins.B.pin), c: holeWords(ins.C.pin) }));
     else if (p.type === "buzzer") steps.push(lt("lab.real.step.buzzer", { part: label(p.id), p: holeWords(ins.P.pin), n: holeWords(ins.N.pin) }));
     else if (p.type === "pot") steps.push(lt("lab.real.step.pot", { part: label(p.id), a: holeWords(ins["1"].pin), w: holeWords(ins.W.pin), b: holeWords(ins["2"].pin) }));
-    else steps.push(lt("lab.real.step.sensor", { part: label(p.id), vcc: holeWords(ins.VCC.pin), gnd: holeWords(ins.GND.pin), out: holeWords(ins.OUT.pin) }));
+    else if (ins.VCC && ins.GND && ins.OUT && Object.keys(ins).length === 3) steps.push(lt("lab.real.step.sensor", { part: label(p.id), vcc: holeWords(ins.VCC.pin), gnd: holeWords(ins.GND.pin), out: holeWords(ins.OUT.pin) }));
+    // Any other part: every leg and its hole.
+    else steps.push(lt("lab.real.step.legs", { part: label(p.id), legs: Object.entries(ins).map(([leg, r]) => `${leg} → ${holeWords(r.pin)}`).join(", ") }));
   }
   for (const l of circuit.links) {
-    if (l.type === "resistor") steps.push(lt("lab.real.step.resistor", { ohms: `${l.ohms ?? 220} Ω`, a: endWords(l.a), b: endWords(l.b) }));
+    if (l.type === "resistor") steps.push(lt("lab.real.step.resistor", { ohms: ohms(l.ohms ?? 220), a: endWords(l.a), b: endWords(l.b) }));
     else steps.push(lt("lab.real.step.wire", { a: endWords(l.a), b: endWords(l.b) }));
   }
   if (circuit.parts.some((p) => p.type === "uno")) steps.push(lt("lab.real.step.power"));
@@ -6546,10 +6582,10 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
     r.qty++;
     rows.set(key, r);
   };
-  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}` : p.type === "battery" ? `battery${p.volts ?? 9}` : (p.kind ?? p.type), label(p.id));
-  for (const l of circuit.links) add(l.type === "resistor" ? `resistor${l.ohms ?? 220}` : "wire", l.type === "resistor" ? `${lt("lab.part.resistor")} ${l.ohms ?? 220} Ω` : lt("lab.part.wire"));
+  for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}${p.kind ? `#${p.kind}` : ""}` : p.type === "battery" ? (p.kind ?? `battery${p.volts ?? 9}`) : (p.kind ?? p.type), label(p.id));
+  for (const l of circuit.links) add(l.type === "resistor" ? `resistor${l.ohms ?? 220}` : "wire", l.type === "resistor" ? `${lt("lab.part.resistor")} ${ohms(l.ohms ?? 220)}` : lt("lab.part.wire"));
   if (circuit.parts.some((p) => p.type === "uno")) add("usb", lt("lab.real.usb"));
-  const shopOf = (key: string) => SHOP[key] ?? SHOP[key.replace(/#.*$/, "").replace(/\d+$/, "")];
+  const shopOf = (key: string) => SHOP[key] ?? SHOP[key.replace(/#.*$/, "").replace(/[\d.]+$/, "")];
 
   const body = h("div", { class: "lab-real-body" });
   const tabs = h("div", { class: "lab-pcb-tabs" });
@@ -6564,8 +6600,8 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
         h("tr", {}, ...(["lab.real.part", "lab.shop.qty", "lab.shop.each", "lab.shop.total", "lab.real.where", "lab.real.notes"] as LabKey[]).map((k) => h("th", { text: lt(k) }))));
       let total = 0;
       for (const r of rows.values()) {
-        const sh = shopOf(r.key);
-        if (!sh) continue;
+        // A part with no shop entry still shows, searched by its name.
+        const sh = shopOf(r.key) ?? { search: r.name, each: 0 };
         // Small parts come in packs: the cost is the pack, once.
         const cost = sh.pack ? sh.packPrice! : sh.each * r.qty;
         total += cost;
@@ -6574,7 +6610,7 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
         t.append(h("tr", {},
           h("td", { text: r.name }),
           h("td", { class: "num", text: String(r.qty) }),
-          h("td", { class: "num", text: money(sh.each) }),
+          h("td", { class: "num", text: sh.each ? money(sh.each) : "—" }),
           h("td", { class: "num", text: sh.pack ? `${money(sh.packPrice!)} · ${lt("lab.real.packOf", { n: sh.pack })}` : money(cost) }),
           h("td", {}, h("div", { class: "lab-real-links" },
             link("Amazon", `https://www.amazon.com/s?k=${q}`),
