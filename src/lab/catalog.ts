@@ -5,9 +5,10 @@
 import type { LinkedType, PlacedType } from "./model";
 import { MODULES } from "./modules";
 import { KIT_PARTS, type Group, type Kit } from "./kits";
+import { SEMIS, type SemiGroup } from "./semis";
 
-export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones";
-export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "robots", "legged", "drones"];
+export type Category = "boards" | "power" | "lights" | "screens" | "inputs" | "sensors" | "motors" | "passive" | "chips" | "sound" | "wires" | "objects" | "robots" | "legged" | "drones" | "semis";
+export const CATEGORIES: Category[] = ["boards", "power", "lights", "screens", "inputs", "sensors", "motors", "chips", "passive", "sound", "wires", "objects", "semis", "robots", "legged", "drones"];
 
 export interface CatalogItem {
   /** Stable id (used for "Recent"). */
@@ -27,8 +28,8 @@ export interface CatalogItem {
   kit?: Kit;
   /** Other kits that use this part too (a servo is in robot cars and legged robots). */
   also?: Kit[];
-  /** Shelf group for legged robots and drones. */
-  group?: Group;
+  /** Shelf group (legged robots, drones, semiconductors, motors). */
+  group?: Group | SemiGroup | string;
 }
 
 const led = (id: string, color: string, tags: string): CatalogItem => ({ id, cat: "lights", type: "led", color, price: 0.05, tags: `led diode lumière taa light ${tags}` });
@@ -71,7 +72,7 @@ export const CATALOG: CatalogItem[] = [
   { id: "esc", cat: "motors", type: "esc", price: 9, tags: "esc 30a blheli drone brushless speed controller variateur contrôleur" },
   { id: "bldc", cat: "motors", type: "bldc", price: 25, tags: "brushless motor 2207 drone thrust stand banc de poussée propeller hélice propela moteur sans balais" },
   { id: "motor", cat: "motors", type: "motor", price: 1, tags: "dc motor moteur fan ventilateur 130 injini feni", kit: "car" },
-  { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur" },
+  { id: "npn", cat: "passive", type: "npn", price: 0.1, tags: "transistor npn 2n2222 pn2222 switch interrupteur", group: "npn" },
   res(10),
   res(47),
   res(100),
@@ -106,3 +107,6 @@ for (const it of CATALOG) for (const [kit, group] of ALSO[it.id] ?? []) { (it.al
 export function findItem(id: string): CatalogItem | undefined {
   return CATALOG.find((i) => i.id === id);
 }
+
+// Semiconductors (semis.ts): every part number, simulated, sorted by family.
+for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: "semis", type: "semi", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} ${d.spec} semiconductor semi-conducteur`.toLowerCase(), group: d.group });

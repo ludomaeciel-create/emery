@@ -5,6 +5,7 @@
 
 import { moduleTexts } from "./modules";
 import { kitTexts } from "./kits";
+import { semiTexts } from "./semis";
 
 const EN = {
   "lab.title": "Emery Lab",
@@ -704,6 +705,20 @@ const EN = {
   "lab.cat.drones": "Drones",
   "lab.kit.every.legs": "Every type of legged robot part",
   "lab.kit.every.drone": "Every type of drone part",
+  "lab.cat.semis": "Semiconductors",
+  "lab.kit.every.semis": "Every type of semiconductor",
+  "lab.semi.current": "Current",
+  "lab.semi.state": "State",
+  "lab.semi.gate": "Gate voltage",
+  "lab.semi.legs": "Legs",
+  "lab.semi.off": "off",
+  "lab.semi.on": "on",
+  "lab.semi.half": "half on (getting warm)",
+  "lab.semi.latched": "latched on",
+  "lab.p.overload": "{part} carries too much current ({note})",
+  "lab.p.overload.text": "Above its rating it overheats and fails. Add a resistor, or use a bigger part from the same family.",
+  "lab.p.gateLow": "{part} is only half on ({note} on the gate)",
+  "lab.p.gateLow.text": "Its gate needs more voltage than the Arduino's 5 V to switch fully, so it heats up. Use a logic-level part (like the IRLZ44N) or a gate driver.",
   "lab.cl.mine": "My class",
   "lab.cl.now": "just now",
   "lab.cl.min": "{n} min ago",
@@ -2090,6 +2105,20 @@ const FR: Dict = {
   "lab.cat.drones": "Drones",
   "lab.kit.every.legs": "Toutes les pièces de robots à pattes",
   "lab.kit.every.drone": "Toutes les pièces de drone",
+  "lab.cat.semis": "Semi-conducteurs",
+  "lab.kit.every.semis": "Tous les semi-conducteurs",
+  "lab.semi.current": "Courant",
+  "lab.semi.state": "État",
+  "lab.semi.gate": "Tension de grille",
+  "lab.semi.legs": "Pattes",
+  "lab.semi.off": "bloqué",
+  "lab.semi.on": "passant",
+  "lab.semi.half": "à moitié passant (il chauffe)",
+  "lab.semi.latched": "verrouillé passant",
+  "lab.p.overload": "{part} reçoit trop de courant ({note})",
+  "lab.p.overload.text": "Au-delà de sa valeur, il chauffe et grille. Ajoute une résistance, ou prends un modèle plus gros de la même famille.",
+  "lab.p.gateLow": "{part} n'est qu'à moitié passant ({note} sur la grille)",
+  "lab.p.gateLow.text": "Sa grille veut plus que les 5 V de l'Arduino pour s'ouvrir complètement, donc il chauffe. Prends un modèle « logic level » (comme l'IRLZ44N) ou un driver de grille.",
   "lab.cl.mine": "Ma classe",
   "lab.cl.now": "à l'instant",
   "lab.cl.min": "il y a {n} min",
@@ -3473,6 +3502,20 @@ const SW: Dict = {
   "lab.cat.drones": "Ndege nyuki",
   "lab.kit.every.legs": "Vipande vyote vya roboti za miguu",
   "lab.kit.every.drone": "Vipande vyote vya ndege nyuki",
+  "lab.cat.semis": "Semikonda",
+  "lab.kit.every.semis": "Aina zote za semikonda",
+  "lab.semi.current": "Mkondo",
+  "lab.semi.state": "Hali",
+  "lab.semi.gate": "Volti ya gate",
+  "lab.semi.legs": "Miguu",
+  "lab.semi.off": "imezimwa",
+  "lab.semi.on": "imewaka",
+  "lab.semi.half": "imewaka nusu (inapata joto)",
+  "lab.semi.latched": "imefungwa ikiwaka",
+  "lab.p.overload": "{part} inapata mkondo mwingi mno ({note})",
+  "lab.p.overload.text": "Juu ya kiwango chake inapata joto na kuungua. Ongeza kipinga, au tumia kipande kikubwa zaidi cha familia hiyo hiyo.",
+  "lab.p.gateLow": "{part} imewaka nusu tu ({note} kwenye gate)",
+  "lab.p.gateLow.text": "Gate yake inahitaji zaidi ya 5 V za Arduino kuwaka kikamilifu, kwa hiyo inapata joto. Tumia kipande cha logic level (kama IRLZ44N) au kiendeshaji cha gate.",
   "lab.cl.mine": "Darasa langu",
   "lab.cl.now": "sasa hivi",
   "lab.cl.min": "dakika {n} zilizopita",
@@ -4168,6 +4211,10 @@ Object.assign(SW, moduleTexts(2));
 Object.assign(EN, kitTexts(0));
 Object.assign(FR, kitTexts(1));
 Object.assign(SW, kitTexts(2));
+// Semiconductors carry theirs too (semis.ts).
+Object.assign(EN, semiTexts(0));
+Object.assign(FR, semiTexts(1));
+Object.assign(SW, semiTexts(2));
 let current: LabLang = "en";
 
 export function setLabLang(l: string) {

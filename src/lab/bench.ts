@@ -7,6 +7,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeF450, makeFc, makeRx, type Quadframe, makeTmp, makeUno, makeWire, makeModule, type ModulePart, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
 import { makeKitPart } from "./kitmodels";
 import { kitPart } from "./kits";
+import { makeSemi } from "./semimodels";
+import { semiDef } from "./semis";
 import { pinWorld, standHeight, type Circuit, type Linked, type Placed } from "./model";
 import { moduleDef } from "./modules";
 
@@ -421,6 +423,7 @@ export class Bench {
     }
     if (p.type === "block") return { sig: "", group: makeBlock() };
     if (p.type === "kit") return { sig: "", group: makeKitPart(kitPart(p.kind)) };
+    if (p.type === "semi") return { sig: "", group: makeSemi(semiDef(p.kind)) };
     if (p.type === "dht") return { sig: "", group: makeDht(p.kind === "dht11") };
     if (p.type === "driver") return { sig: "", group: makeDriver() };
     if (p.type === "esc") return { sig: "", group: makeEsc() };

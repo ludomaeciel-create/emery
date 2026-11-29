@@ -628,3 +628,15 @@ Needs: the teacher's PC and the phones on the same Wi-Fi, or on the teacher's ph
 1. Parts → **Legged robots** → menu: Bodies, Brackets and hardware, Controllers and drivers, Leg parts (servos and brackets), Power. The servo, Uno and 7.4 V battery appear there too (simulated).
 2. Parts → **Drones** → menu: Frames, Motors and propellers, Flight electronics, Radio/video/GPS, Power. The simulated F450, flight controller, ESC, receiver, brushless motor and 3S LiPo appear there too.
 3. Place a few new parts → they sit on the mat; "This part" says they are 3D models.
+
+## Semiconductors shelf (904 parts)
+
+1. Parts → **Semiconductors**. The menu lists 16 families (Zener, TVS, Rectifier, Fast recovery, Schottky, Signal, Bridge, NPN, PNP, Darlington, N-MOSFET, P-MOSFET, IGBT, JFET, Optocoupler, SCR/triac/diac) with counts.
+2. Open the ready project **Fan with a transistor**, swap the 2N2222 for these and watch the motor:
+   - 2N2222A in the same holes → motor runs (~330 mA).
+   - BC547 in the same holes → motor stops (its legs are C-B-E, not E-B-C).
+   - TIP120 / IRLZ44N one hole right, with the 3rd leg to ground → motor runs.
+   - IRFZ44N → runs but warns "only half on (5 V / 10 V on the gate)".
+   - IGBT (IRG4BC30UD) → stays off and warns: it needs 15 V on the gate.
+3. Click a part: the right panel shows its current, its state (off / on / half on / latched) and the gate voltage.
+4. Pass more current than the part allows → "carries too much current" warning.

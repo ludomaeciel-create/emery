@@ -13,6 +13,7 @@
 import type { Circuit, Linked, PinRef } from "./model";
 import { insertion, servoLeads } from "./model";
 import { moduleDef } from "./modules";
+import { semiDef } from "./semis";
 
 export interface PinSide {
   /** Arduino pin number (0–19) → is it an output, and is it HIGH? */
@@ -46,8 +47,10 @@ export interface LedResult {
 }
 
 export interface Problem {
-  kind: "short" | "noResistor" | "tooMuch" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating";
+  kind: "short" | "noResistor" | "tooMuch" | "backwards" | "unplugged" | "pinShort" | "unpowered" | "batShort" | "overVolt" | "pinMotor" | "i2cWires" | "noCommonGnd" | "phases" | "motorUnwired" | "rcWire" | "floating" | "overload" | "gateLow";
   part: string;
+  /** Numbers for the message ("120 mA / 100 mA"). */
+  note?: string;
   /** Pin name for pin problems. */
   pin?: string;
 }
@@ -108,6 +111,8 @@ export interface Solved {
   /** Arduino pins that only talk to such chips (their changes need no full solve). */
   busPins: Set<number>;
   problems: Problem[];
+  /** Semiconductors from the shelf: main current (mA) and state. */
+  semis: Map<string, { mA: number; state: "off" | "on" | "half" | "latched"; vgs?: number }>;
   netOf: (ref: PinRef) => string;
   /** Voltage of a pin against GND (null with no Arduino on the bench). */
   volts: (ref: PinRef) => number | null;
@@ -576,6 +581,70 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
     bjts.push({ id: p.id, b: net(b), c: net(cc), e: net(e) });
   }
+  // Semiconductors from the shelf (semis.ts): each one becomes diodes, a
+  // transistor, a channel or a switch for the solver.
+  const semiDiodes: Diode[] = [];
+  const fets: Fet[] = [];
+  const sws: Sw[] = [];
+  const semiParts: { id: string; def: NonNullable<ReturnType<typeof semiDef>>; leg: (l: string) => string }[] = [];
+  for (const p of c.parts) {
+    if (p.type !== "semi") continue;
+    const def = semiDef(p.kind);
+    if (!def) continue;
+    const nodes = Object.fromEntries(def.pins.map((l) => [l, legNode(p.id, l)]));
+    if (def.pins.some((l) => !l.startsWith("NC") && !nodes[l])) {
+      problems.push({ kind: "unplugged", part: p.id });
+      continue;
+    }
+    const leg = (l: string) => net(nodes[l]!);
+    semiParts.push({ id: p.id, def, leg });
+    const m = def.m;
+    const dio = (sub: string, a: string, k: string, vf: number, r: number) => semiDiodes.push({ id: sub ? `${p.id}:${sub}` : p.id, a: leg(a), k: leg(k), vf, r });
+    switch (m.t) {
+      case "d": dio("", "A", "K", m.vf, m.r); break;
+      case "z":
+        if (m.bi) dio("", "T1", "T2", m.vz, m.r), dio("z", "T2", "T1", m.vz, m.r);
+        else dio("", "A", "K", 0.7, m.r), dio("z", "K", "A", m.vz, m.r);
+        break;
+      case "dd": dio("1", "A1", "K", m.vf, m.r), dio("2", "A2", "K", m.vf, m.r); break;
+      case "br": dio("1", "AC1", "+", m.vf, m.r), dio("2", "AC2", "+", m.vf, m.r), dio("3", "-", "AC1", m.vf, m.r), dio("4", "-", "AC2", m.vf, m.r); break;
+      case "bjt": bjts.push({ id: p.id, b: leg("B"), c: leg("C"), e: leg("E"), pol: m.pol, beta: m.beta, vbe: m.vbe, vsat: m.vsat }); break;
+      case "fet": fets.push({ id: p.id, g: leg("G"), d: leg("D"), s: leg("S"), kind: m.pol === 1 ? "nmos" : "pmos", vth: m.vth, vfull: m.vfull, ron: m.ron }); break;
+      case "igbt": fets.push({ id: p.id, g: leg("G"), d: leg("C"), s: leg("E"), kind: "igbt", vth: m.vth, vfull: m.vfull, ron: 0.02, vce: m.vce }); break;
+      case "jfet": fets.push({ id: p.id, g: leg("G"), d: leg("D"), s: leg("S"), kind: m.pol === 1 ? "njfet" : "pjfet", vth: m.vp, vfull: 0, ron: m.ron }); break;
+      case "opto": {
+        dio("led", "A", "K", m.vf, 15);
+        const led = `${p.id}:led`;
+        const lit = (amps: number, min: number) => amps > min;
+        if (m.out === "triac") sws.push({ id: p.id, a: leg("T2"), b: leg("T1"), ron: 5, drop: 0, oneWay: false, enable: (_v, da) => ({ on: lit(da(led), 0.008) }) });
+        else if (m.out === "logic") sws.push({ id: p.id, a: leg("VO"), b: leg("GND"), ron: 30, drop: 0.2, oneWay: true, enable: (_v, da) => ({ on: lit(da(led), 0.002) }) });
+        else {
+          // A phototransistor passes about CTR × the LED's current: a resistor sized for that at 5 V.
+          // It passes at most CTR × the LED's current; below that it saturates (≈ 0.2 V).
+          const ctr = m.ctr, c2 = leg("C"), e2 = leg("E"), drop = m.out === "darl" ? 0.8 : 0.2;
+          sws.push({ id: p.id, a: c2, b: e2, ron: 1e5, drop, oneWay: true, enable: (v, da) => {
+            const imax = ctr * da(led);
+            return { on: imax > 0.0001, ron: Math.min(1e5, Math.max(20, (v(c2) - v(e2) - drop) / Math.max(1e-6, imax))) };
+          } });
+        }
+        break;
+      }
+      case "scr": {
+        dio("g", "G", "K", 0.7, 50);
+        const gate = `${p.id}:g`, igt = m.igt / 1000;
+        sws.push({ id: p.id, a: leg("A"), b: leg("K"), ron: 0.05, drop: m.vt, oneWay: true, enable: (_v, da) => ({ on: latched.has(p.id) || da(gate) > igt }) });
+        break;
+      }
+      case "triac": {
+        dio("g", "G", "T1", 0.7, 50), dio("g2", "T1", "G", 0.7, 50);
+        const igt = m.igt / 1000;
+        sws.push({ id: p.id, a: leg("T2"), b: leg("T1"), ron: 0.05, drop: 0, oneWay: false, enable: (_v, da) => ({ on: latched.has(p.id) || da(`${p.id}:g`) > igt || da(`${p.id}:g2`) > igt }) });
+        break;
+      }
+      case "diac": dio("", "T1", "T2", m.vbo, 5), dio("z", "T2", "T1", m.vbo, 5); break;
+    }
+  }
+
   // A small DC motor: about 25 Ω while it turns; it spins when current flows.
   const motorParts: { id: string; p: string; n: string }[] = [];
   for (const p of c.parts) {
@@ -594,11 +663,52 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
       }
   }
   const sources = batteries.filter((b) => b.p !== b.n).map((b) => ({ p: b.p, n: b.n, v: b.v, r: 1 }));
-  const run = (ds: Driver[]) => analyse(gnd!, ds, res, ledParts, undefined, 1e-9, sources, bjts);
+  const run = (ds: Driver[]) => analyse(gnd!, ds, res, [...ledParts, ...semiDiodes], undefined, 1e-9, sources, bjts, fets, sws);
   const base = gnd && (uno || sources.length) ? run(drivers) : null;
   // With PWM pins, what you see and measure is the average over time: the
   // all-LOW solution plus, for each PWM pin, its share of the time HIGH.
   const live = base && pwm.length ? averaged(base, pwm.map((p) => ({ d: p.d, s: run(drivers.map((dr, i) => (i === p.driver ? { ...dr, v: 5 } : dr))) }))) : base;
+  // What each semiconductor is doing: its main current, and whether it is on.
+  const semis = new Map<string, { mA: number; state: "off" | "on" | "half" | "latched"; vgs?: number }>();
+  for (const sp of semiParts) {
+    if (!live || !base) break;
+    const m = sp.def.m, id = sp.id;
+    const la = (sub = "") => (live.ledAmps.get(sub ? `${id}:${sub}` : id) ?? 0) * 1000;
+    let mA = 0;
+    let state: "off" | "on" | "half" | "latched" = "off";
+    let vgs: number | undefined;
+    switch (m.t) {
+      case "d": mA = la(); break;
+      case "z": case "diac": mA = Math.max(la(), la("z")); break;
+      case "dd": mA = la("1") + la("2"); break;
+      case "br": mA = Math.max(la("1") + la("2"), la("3") + la("4")); break;
+      case "bjt": mA = (live.bjtAmps.get(id) ?? 0) * 1000; break;
+      case "fet": case "igbt": case "jfet": {
+        mA = Math.abs(live.fetAmps.get(id) ?? 0) * 1000;
+        const f = fets.find((x) => x.id === id)!;
+        vgs = live.v(f.g) - live.v(f.s);
+        const k = base.fetK.get(id) ?? 0;
+        if (k > 0.005 && k < 0.95 && mA > 1) state = "half";
+        break;
+      }
+      case "opto": case "scr": case "triac": mA = Math.abs(live.swAmps.get(id) ?? 0) * 1000; break;
+    }
+    if (state === "off" && mA > 0.5) state = "on";
+    if (m.t === "scr" || m.t === "triac") {
+      const amps = Math.abs(base.swAmps.get(id) ?? 0) * 1000;
+      if (amps >= m.ih) latched.add(id), (state = "latched");
+      else latched.delete(id);
+    }
+    semis.set(id, { mA: Math.round(mA * 10) / 10, state, vgs });
+    if (mA > sp.def.imax) problems.push({ kind: "overload", part: id, note: `${Math.round(mA)} mA / ${sp.def.imax} mA` });
+    if (m.t === "opto" && la("led") > 50) problems.push({ kind: "overload", part: id, note: `LED ${Math.round(la("led"))} mA / 50 mA` });
+    // A gate the Arduino drives, but too low to open the channel fully.
+    if ((m.t === "fet" || m.t === "igbt") && vgs !== undefined) {
+      const drive = m.t === "fet" && m.pol === -1 ? -vgs : vgs;
+      const k = base.fetK.get(id) ?? 0;
+      if (drive >= 2.5 && drive < m.vfull && (k < 0.95) && (mA > 10 || (k <= 0.005 && m.vth > 4))) problems.push({ kind: "gateLow", part: id, note: `${drive.toFixed(1)} V / ${m.vfull} V` });
+    }
+  }
   const motors = new Map<string, number>();
   const motorVolts = new Map<string, number>();
   if (live)
@@ -640,6 +750,8 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
   const currentOf = (id: string): number | null => {
     const led = leds.get(id);
     if (led) return led.mA;
+    const sm = semis.get(id);
+    if (sm) return sm.mA;
     if (live?.bjtAmps.has(id)) return Math.round(live.bjtAmps.get(id)! * 10000) / 10;
     if (c.parts.some((p) => p.id === id && p.type === "rgb"))
       return Math.round(["R", "G", "B"].reduce((a, ch) => a + (leds.get(`${id}:${ch}`)?.mA ?? 0), 0) * 10) / 10;
@@ -790,8 +902,11 @@ export function solve(c: Circuit, chip: PinSide | null, pressed: Set<string>, wo
     }
   }
 
-  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, buses, busPins, screens, problems, netOf, volts, currentOf, ohmsBetween };
+  return { leds, inputs, analog, activeSensors, buzzers, piezos, motors, motorVolts, escs, quad, sonars: sonarPins, dhts, bmps, modules, buses, busPins, screens, problems, semis, netOf, volts, currentOf, ohmsBetween };
 }
+
+/** SCRs and triacs that were triggered and still carry their holding current. */
+const latched = new Set<string>();
 
 // ─── Nodal analysis ─────────────────────────────────────────────────────────────
 
@@ -805,6 +920,8 @@ interface Diode {
   a: string;
   k: string;
   vf: number;
+  /** Its resistance while conducting (an LED's 8 Ω by default). */
+  r?: number;
 }
 
 /** Typical forward voltage of a 5 mm LED by colour. */
@@ -831,7 +948,7 @@ function averaged(base: Analysis, highs: { d: number; s: Analysis }[]): Analysis
   const mix = (get: (a: Analysis) => number) => get(base) + highs.reduce((acc, h) => acc + h.d * (get(h.s) - get(base)), 0);
   const ids = (m: (a: Analysis) => Map<string, number>) => new Set([base, ...highs.map((h) => h.s)].flatMap((a) => [...m(a).keys()]));
   const mapMix = (m: (a: Analysis) => Map<string, number>) => new Map([...ids(m)].map((id) => [id, mix((a) => m(a).get(id) ?? 0)]));
-  return { v: (n: string) => mix((a) => a.v(n)), ledAmps: mapMix((a) => a.ledAmps), bjtAmps: mapMix((a) => a.bjtAmps), bjtState: base.bjtState };
+  return { v: (n: string) => mix((a) => a.v(n)), ledAmps: mapMix((a) => a.ledAmps), bjtAmps: mapMix((a) => a.bjtAmps), bjtState: base.bjtState, fetAmps: mapMix((a) => a.fetAmps), fetK: base.fetK, swAmps: mapMix((a) => a.swAmps) };
 }
 
 // NPN transistor (2N2222-like): base–emitter is a diode (0.65 V, ~20 Ω); the
@@ -843,11 +960,62 @@ interface Bjt {
   b: string;
   c: string;
   e: string;
+  /** 1 for NPN (the default), −1 for PNP: everything flows the other way. */
+  pol?: 1 | -1;
+  beta?: number;
+  vbe?: number;
+  vsat?: number;
 }
 
-function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9, sources: { p: string; n: string; v: number; r: number }[] = [], bjts: Bjt[] = []) {
+/**
+ * A voltage-controlled channel: MOSFETs, IGBTs and JFETs. Its gate takes no
+ * current; how open the channel is (k, 0 to 1) follows the gate voltage, and
+ * the channel is a resistor ron / k between drain and source (an IGBT also
+ * loses `vce` and only conducts collector → emitter).
+ */
+export interface Fet {
+  id: string;
+  g: string;
+  d: string;
+  s: string;
+  kind: "nmos" | "pmos" | "igbt" | "njfet" | "pjfet";
+  vth: number;
+  vfull: number;
+  ron: number;
+  vce?: number;
+}
+
+/** How open a channel is for a gate voltage (gate − source). */
+export function channelOpen(f: Pick<Fet, "kind" | "vth" | "vfull">, vgs: number): number {
+  switch (f.kind) {
+    case "nmos": case "igbt": return vgs <= f.vth ? 0 : vgs >= f.vfull ? 1 : 0.05 + (0.95 * (vgs - f.vth)) / (f.vfull - f.vth);
+    case "pmos": return -vgs <= f.vth ? 0 : -vgs >= f.vfull ? 1 : 0.05 + (0.95 * (-vgs - f.vth)) / (f.vfull - f.vth);
+    // A JFET's vth is its pinch-off voltage (negative for N, positive for P).
+    case "njfet": return vgs >= 0 ? 1 : vgs <= f.vth ? 0 : 1 - vgs / f.vth;
+    case "pjfet": return vgs <= 0 ? 1 : vgs >= f.vth ? 0 : 1 - vgs / f.vth;
+  }
+}
+
+/**
+ * A switch something else turns on: the output side of an optocoupler, or the
+ * main path of an SCR or triac. One-way switches also lose `drop` and only
+ * conduct a → b; their `enable` is asked each round with the latest voltages.
+ */
+export interface Sw {
+  id: string;
+  a: string;
+  b: string;
+  ron: number;
+  drop: number;
+  oneWay: boolean;
+  enable: (v: (n: string) => number, diodeAmps: (id: string) => number) => { on: boolean; ron?: number };
+}
+
+function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; ohms: number }[], diodes: Diode[], inject?: { node: string; amps: number }, leak = 1e-9, sources: { p: string; n: string; v: number; r: number }[] = [], bjts: Bjt[] = [], fets: Fet[] = [], sws: Sw[] = []) {
   const nodes = new Set<string>();
   for (const t of bjts) nodes.add(t.b), nodes.add(t.c), nodes.add(t.e);
+  for (const f of fets) nodes.add(f.g), nodes.add(f.d), nodes.add(f.s);
+  for (const w of sws) nodes.add(w.a), nodes.add(w.b);
   const state = new Map<string, "off" | "active" | "sat">(bjts.map((t) => [t.id, "off"]));
   for (const s of sources) nodes.add(s.p), nodes.add(s.n);
   for (const d of drivers) nodes.add(d.n);
@@ -858,9 +1026,19 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
   const list = [...nodes];
   const idx = new Map(list.map((n, i) => [n, i]));
   const on = new Map(diodes.map((d) => [d.id, true]));
+  const fetK = new Map(fets.map((f) => [f.id, 0]));
+  // One-way switches: enabled (from outside) and forward (from the voltages).
+  const swOn = new Map(sws.map((w) => [w.id, { en: false, fwd: true, ron: w.ron }]));
   let x: number[] = [];
   const vOf = (n: string) => (n === ref ? 0 : (x[idx.get(n) ?? -1] ?? 0));
-  for (let round = 0; round < 12; round++) {
+  const dAmps = (d: Diode) => (on.get(d.id) && d.a !== d.k ? Math.max(0, (vOf(d.a) - vOf(d.k) - d.vf) / (d.r ?? LED_R)) : 0);
+  const diodeById = new Map(diodes.map((d) => [d.id, d]));
+  const diodeAmps = (id: string) => { const d = diodeById.get(id); return d ? dAmps(d) : 0; };
+  const p = (t: Bjt) => ({ pol: t.pol ?? 1, beta: t.beta ?? BJT.beta, vbe: t.vbe ?? BJT.vbe, vsat: t.vsat ?? BJT.vsat });
+  // The base–emitter diode runs A → K; collector current leaves X into Y.
+  const ends = (t: Bjt) => ((t.pol ?? 1) === 1 ? { A: t.b, K: t.e, X: t.c, Y: t.e } : { A: t.e, K: t.b, X: t.e, Y: t.c });
+  const rounds = fets.length || sws.length ? 40 : 12;
+  for (let round = 0; round < rounds; round++) {
     const N = list.length;
     const G = Array.from({ length: N }, () => new Float64Array(N));
     const I = new Float64Array(N);
@@ -872,6 +1050,13 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
         G[ia][ib] -= g;
         G[ib][ia] -= g;
       }
+    };
+    // A conductance with a built-in voltage drop: current = g·(Va − Vb − drop).
+    const stampDrop = (a: string, b: string, g: number, drop: number) => {
+      stamp(a, b, g);
+      const ia = idx.get(a), ib = idx.get(b);
+      if (ia !== undefined) I[ia] += drop * g;
+      if (ib !== undefined) I[ib] -= drop * g;
     };
     for (let i = 0; i < N; i++) G[i][i] += leak; // nothing floats forever
     for (const d of drivers) {
@@ -891,38 +1076,38 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
     }
     for (const d of diodes) {
       if (!on.get(d.id) || d.a === d.k) continue;
-      const g = 1 / LED_R;
-      stamp(d.a, d.k, g);
-      const ia = idx.get(d.a), ik = idx.get(d.k);
-      if (ia !== undefined) I[ia] += d.vf * g;
-      if (ik !== undefined) I[ik] -= d.vf * g;
+      stampDrop(d.a, d.k, 1 / (d.r ?? LED_R), d.vf);
     }
     for (const t of bjts) {
       const st = state.get(t.id)!;
       if (st === "off") continue;
+      const q = p(t), e = ends(t);
       const g = 1 / BJT.rbe;
-      stamp(t.b, t.e, g);
-      const ib = idx.get(t.b), ie = idx.get(t.e), ic = idx.get(t.c);
-      if (ib !== undefined) I[ib] += BJT.vbe * g;
-      if (ie !== undefined) I[ie] -= BJT.vbe * g;
-      if (st === "sat") {
-        stamp(t.c, t.e, 1 / BJT.rsat);
-        if (ic !== undefined) I[ic] += BJT.vsat / BJT.rsat;
-        if (ie !== undefined) I[ie] -= BJT.vsat / BJT.rsat;
-      } else {
-        // Collector current = gm·(Vb − Ve − vbe), flowing from C to E.
-        const gm = BJT.beta * g;
-        if (ic !== undefined) {
-          if (ib !== undefined) G[ic][ib] += gm;
-          if (ie !== undefined) G[ic][ie] -= gm;
-          I[ic] += gm * BJT.vbe;
-        }
-        if (ie !== undefined) {
-          if (ib !== undefined) G[ie][ib] -= gm;
-          G[ie][ie] += gm;
-          I[ie] -= gm * BJT.vbe;
+      stampDrop(e.A, e.K, g, q.vbe);
+      if (st === "sat") stampDrop(e.X, e.Y, 1 / BJT.rsat, q.vsat);
+      else {
+        // Collector current = gm·(V_A − V_K − vbe), leaving X and arriving at Y.
+        const gm = q.beta * g;
+        const ix = idx.get(e.X), iy = idx.get(e.Y), ia = idx.get(e.A), ik = idx.get(e.K);
+        for (const [row, sign] of [[ix, 1], [iy, -1]] as const) {
+          if (row === undefined) continue;
+          if (ia !== undefined) G[row][ia] += sign * gm;
+          if (ik !== undefined) G[row][ik] -= sign * gm;
+          I[row] += sign * gm * q.vbe;
         }
       }
+    }
+    for (const f of fets) {
+      const k = fetK.get(f.id)!;
+      if (k <= 0.005) continue;
+      if (f.kind === "igbt") stampDrop(f.d, f.s, k / f.ron, f.vce ?? 1.8);
+      else stamp(f.d, f.s, k / f.ron);
+    }
+    for (const w of sws) {
+      const st = swOn.get(w.id)!;
+      if (!st.en || (w.oneWay && !st.fwd)) continue;
+      if (w.oneWay) stampDrop(w.a, w.b, 1 / st.ron, w.drop);
+      else stamp(w.a, w.b, 1 / st.ron);
     }
     if (inject) {
       const i = idx.get(inject.node);
@@ -932,32 +1117,67 @@ function analyse(ref: string, drivers: Driver[], res: { a: string; b: string; oh
     let changed = false;
     for (const t of bjts) {
       const st = state.get(t.id)!;
-      const ibase = (vOf(t.b) - vOf(t.e) - BJT.vbe) / BJT.rbe;
+      const q = p(t), e = ends(t);
+      const vbeNow = vOf(e.A) - vOf(e.K);
+      const ibase = (vbeNow - q.vbe) / BJT.rbe;
+      const vce = vOf(e.X) - vOf(e.Y);
       let next = st;
-      if (st === "off") next = vOf(t.b) - vOf(t.e) > BJT.vbe + 1e-6 ? "active" : "off";
+      if (st === "off") next = vbeNow > q.vbe + 1e-6 ? "active" : "off";
       else if (ibase < 0) next = "off";
-      else if (st === "active" && vOf(t.c) - vOf(t.e) < BJT.vsat) next = "sat";
-      else if (st === "sat" && (vOf(t.c) - vOf(t.e) - BJT.vsat) / BJT.rsat > BJT.beta * ibase) next = "active";
+      else if (st === "active" && vce < q.vsat) next = "sat";
+      else if (st === "sat" && (vce - q.vsat) / BJT.rsat > q.beta * ibase) next = "active";
       if (next !== st) state.set(t.id, next), (changed = true);
     }
     for (const d of diodes) {
       const drop = vOf(d.a) - vOf(d.k);
       const isOn = on.get(d.id)!;
-      const amps = (drop - d.vf) / LED_R;
+      const amps = (drop - d.vf) / (d.r ?? LED_R);
       if (isOn && amps < 0) on.set(d.id, false), (changed = true);
       else if (!isOn && drop > d.vf + 1e-6) on.set(d.id, true), (changed = true);
+    }
+    for (const f of fets) {
+      const k = channelOpen(f, vOf(f.g) - vOf(f.s));
+      const old = fetK.get(f.id)!;
+      if (Math.abs(k - old) > 0.01) {
+        // Move part of the way, so a channel that feeds its own gate settles.
+        fetK.set(f.id, round > 20 ? old + (k - old) * 0.5 : k);
+        changed = true;
+      }
+    }
+    for (const w of sws) {
+      const st = swOn.get(w.id)!;
+      const e = w.enable(vOf, diodeAmps);
+      const fwdAmps = (vOf(w.a) - vOf(w.b) - w.drop) / st.ron;
+      const fwd = !w.oneWay || (st.fwd ? fwdAmps >= 0 : vOf(w.a) - vOf(w.b) > w.drop + 1e-6);
+      const ron = e.ron ?? w.ron;
+      if (e.on !== st.en || fwd !== st.fwd || Math.abs(ron - st.ron) / st.ron > 0.05) {
+        swOn.set(w.id, { en: e.on, fwd, ron });
+        changed = true;
+      }
     }
     if (!changed) break;
   }
   const ledAmps = new Map<string, number>();
-  for (const d of diodes) ledAmps.set(d.id, on.get(d.id) && d.a !== d.k ? Math.max(0, (vOf(d.a) - vOf(d.k) - d.vf) / LED_R) : 0);
+  for (const d of diodes) ledAmps.set(d.id, dAmps(d));
   const bjtAmps = new Map<string, number>();
   for (const t of bjts) {
-    const st = state.get(t.id);
-    const ibase = Math.max(0, (vOf(t.b) - vOf(t.e) - BJT.vbe) / BJT.rbe);
-    bjtAmps.set(t.id, st === "sat" ? Math.max(0, (vOf(t.c) - vOf(t.e) - BJT.vsat) / BJT.rsat) : st === "active" ? BJT.beta * ibase : 0);
+    const st = state.get(t.id), q = p(t), e = ends(t);
+    const ibase = Math.max(0, (vOf(e.A) - vOf(e.K) - q.vbe) / BJT.rbe);
+    bjtAmps.set(t.id, st === "sat" ? Math.max(0, (vOf(e.X) - vOf(e.Y) - q.vsat) / BJT.rsat) : st === "active" ? q.beta * ibase : 0);
   }
-  return { v: vOf, ledAmps, bjtAmps, bjtState: state };
+  const fetAmps = new Map<string, number>();
+  for (const f of fets) {
+    const k = fetK.get(f.id)!;
+    const vds = vOf(f.d) - vOf(f.s);
+    fetAmps.set(f.id, k <= 0.005 ? 0 : f.kind === "igbt" ? Math.max(0, (vds - (f.vce ?? 1.8)) * k / f.ron) : (vds * k) / f.ron);
+  }
+  const swAmps = new Map<string, number>();
+  for (const w of sws) {
+    const st = swOn.get(w.id)!;
+    const on2 = st.en && (!w.oneWay || st.fwd);
+    swAmps.set(w.id, on2 ? (vOf(w.a) - vOf(w.b) - (w.oneWay ? w.drop : 0)) / st.ron : 0);
+  }
+  return { v: vOf, ledAmps, bjtAmps, bjtState: state, fetAmps, fetK, swAmps };
 }
 
 /** Solve G·x = I (Gaussian elimination with partial pivoting). */
@@ -984,3 +1204,4 @@ function gauss(G: Float64Array[], I: Float64Array): number[] {
 }
 
 export { DIGITAL };
+export { analyse as __analyse };

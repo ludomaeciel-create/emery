@@ -13,10 +13,11 @@ import * as THREE from "three";
 import { makeBreadboard, makeUno } from "./parts";
 import { moduleDef, moduleLegs } from "./modules";
 import { kitPart, kitSize } from "./kits";
+import { semiDef, semiLegs, semiSize } from "./semis";
 
-export type PlacedType = "kit" | "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx" | "mod";
+export type PlacedType = "semi" | "kit" | "uno" | "breadboard" | "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "battery" | "tmp" | "servo" | "npn" | "motor" | "sonar" | "lcd" | "turret" | "block" | "dht" | "bmp" | "driver" | "gear" | "esc" | "bldc" | "f450" | "fc" | "rx" | "mod";
 /** Parts that plug into breadboard holes with their legs. */
-export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp" | "mod";
+export type Pluggable = "led" | "button" | "ldr" | "pir" | "mic" | "buzzer" | "pot" | "rgb" | "tmp" | "npn" | "sonar" | "dht" | "bmp" | "mod" | "semi";
 export const SENSORS = ["ldr", "pir", "mic"] as const;
 export function pluggable(t: PlacedType): t is Pluggable {
   return t !== "uno" && t !== "breadboard" && t !== "battery" && t !== "servo" && t !== "motor" && t !== "lcd" && t !== "turret" && t !== "block" && t !== "kit" && t !== "driver" && t !== "gear" && t !== "esc" && t !== "bldc" && t !== "f450" && t !== "fc" && t !== "rx";
@@ -167,7 +168,7 @@ export function breadboardHoles(): Map<string, THREE.Vector3> {
 }
 
 const MODULE = { VCC: [-2.54, 0], GND: [0, 0], OUT: [2.54, 0] } as Record<string, [number, number]>;
-const LEGS: Record<Exclude<Pluggable, "mod">, Record<string, [number, number]>> = {
+const LEGS: Record<Exclude<Pluggable, "mod" | "semi">, Record<string, [number, number]>> = {
   ldr: MODULE,
   pir: MODULE,
   mic: MODULE,
@@ -197,7 +198,11 @@ export function legsOf(p: { type: PlacedType; kind?: string }): Record<string, [
     const d = moduleDef(p.kind);
     return d && !d.wired ? moduleLegs(d) : {};
   }
-  return pluggable(p.type) ? LEGS[p.type] : {};
+  if (p.type === "semi") {
+    const d = semiDef(p.kind);
+    return d ? semiLegs(d) : {};
+  }
+  return pluggable(p.type) ? LEGS[p.type as Exclude<Pluggable, "mod" | "semi">] : {};
 }
 
 /** Size of a part on the mat (a kit module's from its description). */
@@ -209,6 +214,10 @@ export function sizeOf(p: { type: PlacedType; kind?: string }): [number, number]
   if (p.type === "kit") {
     const k = kitPart(p.kind);
     return k ? kitSize(k) : [40, 40];
+  }
+  if (p.type === "semi") {
+    const d = semiDef(p.kind);
+    return d ? semiSize(d) : [6, 6];
   }
   return SIZE[p.type];
 }
@@ -241,6 +250,7 @@ export const SIZE: Record<PlacedType, [number, number]> = {
   bmp: [12, 12],
   block: [40, 40],
   kit: [40, 40],
+  semi: [6, 6],
   lcd: [92, 38],
   motor: [26, 34],
   pot: [10, 12],

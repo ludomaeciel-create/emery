@@ -8,6 +8,8 @@ import type { CatalogItem } from "./catalog";
 import { makeBattery, makeBreadboard, makeButton, makeBuzzer, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, makeF450, makeFc, makeRx, makeTmp, makeUno, makeWire, makeModule } from "./parts";
 import { makeKitPart } from "./kitmodels";
 import { kitPart } from "./kits";
+import { makeSemi } from "./semimodels";
+import { semiDef } from "./semis";
 import { moduleDef } from "./modules";
 
 const W = 240, H = 168;
@@ -67,6 +69,7 @@ function model(it: CatalogItem): THREE.Object3D {
     }
     case "block": return makeBlock();
     case "kit": return makeKitPart(kitPart(it.kind));
+    case "semi": return makeSemi(semiDef(it.kind));
     case "dht": return makeDht(it.kind === "dht11");
     case "driver": return makeDriver();
     case "esc": return makeEsc();

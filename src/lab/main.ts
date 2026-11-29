@@ -31,6 +31,7 @@ import { solve, type Problem, type SensorWorld, type Solved } from "./netlist";
 import { perfboardPlan } from "./pcb";
 import { CATALOG, CATEGORIES, findItem, type Category, type CatalogItem } from "./catalog";
 import { GROUPS as KIT_GROUPS, KITS, KIT_PARTS, kitPart, type Kit } from "./kits";
+import { SEMIS, SEMI_GROUPS, semiDef } from "./semis";
 import { thumbnail } from "./thumbs";
 import { Hd44780 } from "./lcd";
 import { Bmp280, dhtAnswer } from "./weather";
@@ -1255,6 +1256,19 @@ function shelfOf(kit: Kit) {
   return CATALOG.filter((i) => i.kit === kit || i.also?.includes(kit));
 }
 
+/** Shelves with a "type" menu: what's on them and how they are sorted. */
+const shelfCache = new Map<string, { every: LabKey; groups: { id: string; name: [string, string, string] }[]; items: CatalogItem[] } | null>();
+function groupedShelf(cat: string) {
+  if (!shelfCache.has(cat)) {
+    shelfCache.set(cat,
+      cat === "legged" ? { every: "lab.kit.every.legs", groups: KIT_GROUPS.legs, items: shelfOf("legs") }
+      : cat === "drones" ? { every: "lab.kit.every.drone", groups: KIT_GROUPS.drone, items: shelfOf("drone") }
+      : cat === "semis" ? { every: "lab.kit.every.semis", groups: SEMI_GROUPS, items: CATALOG.filter((i) => i.cat === "semis" || i.id === "npn") }
+      : null);
+  }
+  return shelfCache.get(cat) ?? null;
+}
+
 function renderShelf(left: HTMLElement) {
   const hasUno = circuit.parts.some((p) => p.type === "uno");
   const search = h("input", { class: "lab-input lab-shelf-search", type: "search", placeholder: lt("lab.shelf.search"), value: ui.partsQuery, "aria-label": lt("lab.shelf.search") }) as HTMLInputElement;
@@ -1268,7 +1282,7 @@ function renderShelf(left: HTMLElement) {
     clear(grid);
     thumbQueue = [];
     const q = ui.partsQuery.trim();
-    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && i.kit !== "legs" && i.kit !== "drone" && (!ui.partsKit || i.kit === ui.partsKit)) : cat === "legged" || cat === "drones" ? shelfOf(cat === "legged" ? "legs" : "drone").filter((i) => !ui.partsGroup[cat] || i.group === ui.partsGroup[cat]) : CATALOG.filter((i) => i.cat === cat);
+    const pool = (cat: typeof ui.partsCat) => cat === "all" ? CATALOG.filter((i) => i.type !== "kit") : cat === "recent" ? recent.map(findItem).filter((x): x is CatalogItem => !!x) : cat === "robots" ? CATALOG.filter((i) => i.kit && i.kit !== "legs" && i.kit !== "drone" && (!ui.partsKit || i.kit === ui.partsKit)) : groupedShelf(cat) ? groupedShelf(cat)!.items.filter((i) => !ui.partsGroup[cat] || i.group === ui.partsGroup[cat]) : CATALOG.filter((i) => i.cat === cat);
     const chip = (cat: typeof ui.partsCat, text: string) => {
       const n = pool(cat).filter((i) => matches(i, q)).length;
       if (cat === "recent" && !recent.length) return;
@@ -1286,11 +1300,11 @@ function renderShelf(left: HTMLElement) {
       sel.value = ui.partsKit;
       sel.addEventListener("change", () => { ui.partsKit = sel.value; fill(); });
       kitPick.append(sel);
-    } else if (ui.partsCat === "legged" || ui.partsCat === "drones") {
-      const cat = ui.partsCat, kit = cat === "legged" ? "legs" : "drone";
-      const sel = h("select", { class: "lab-select lab-shelf-kit", "aria-label": lt(`lab.kit.every.${kit}` as LabKey) }) as HTMLSelectElement;
-      const n = (g: string) => shelfOf(kit).filter((i) => i.group === g && matches(i, q)).length;
-      sel.append(h("option", { value: "", text: lt(`lab.kit.every.${kit}` as LabKey) }), ...KIT_GROUPS[kit].map((g) => h("option", { value: g.id, text: `${g.name[langIndex()]} (${n(g.id)})` })));
+    } else if (groupedShelf(ui.partsCat)) {
+      const cat = ui.partsCat, shelf = groupedShelf(cat)!;
+      const sel = h("select", { class: "lab-select lab-shelf-kit", "aria-label": lt(shelf.every) }) as HTMLSelectElement;
+      const n = (g: string) => shelf.items.filter((i) => i.group === g && matches(i, q)).length;
+      sel.append(h("option", { value: "", text: lt(shelf.every) }), ...shelf.groups.map((g) => h("option", { value: g.id, text: `${g.name[langIndex()]} (${n(g.id)})` })));
       sel.value = ui.partsGroup[cat] ?? "";
       sel.addEventListener("change", () => { ui.partsGroup[cat] = sel.value; fill(); });
       kitPick.append(sel);
@@ -1957,6 +1971,7 @@ const GROUPS: { key: LabKey; types: string[] }[] = [
   { key: "lab.br.wires", types: ["wire"] },
   { key: "lab.cat.objects", types: ["block"] },
   { key: "lab.cat.robots", types: ["kit"] },
+  { key: "lab.cat.semis", types: ["semi"] },
 ];
 
 /** Where an item is plugged, in a few characters: "e13 → e14", "D13 → c13". */
@@ -3460,6 +3475,14 @@ function partBox(): HTMLElement {
       if (l?.id === p.id || r?.id === p.id) stat(lt("lab.gear.side"), lt(l?.id === p.id ? "lab.gear.left" : "lab.gear.right"));
     }
     if (p.type === "npn") stat(lt("lab.collector"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
+    if (p.type === "semi") {
+      const sm = solved?.semis.get(p.id);
+      stat(lt("lab.semi.current"), `${sm?.mA.toFixed(1) ?? "0"} mA`);
+      stat(lt("lab.semi.state"), lt(`lab.semi.${sm?.state ?? "off"}` as LabKey));
+      if (sm?.vgs !== undefined) stat(lt("lab.semi.gate"), `${sm.vgs.toFixed(2)} V`);
+      const d = semiDef(p.kind);
+      if (d) stat(lt("lab.semi.legs"), d.pins.filter((x) => !x.startsWith("NC")).join(" · "));
+    }
     if (p.type === "buzzer" || p.type === "rgb") stat(lt("lab.current"), `${solved?.currentOf(p.id)?.toFixed(1) ?? "0"} mA`);
     if (p.type === "buzzer" && p.kind === "piezo") stats.append(h("div", {}, h("span", { text: lt("lab.piezo.note") }), h("b", { id: "piezo-note", text: lt("lab.piezo.quiet") })));
     if (stats.childElementCount) box.append(stats);
@@ -3568,8 +3591,8 @@ function problemCard(p: Problem) {
   const textKey = `lab.p.${p.kind}.text` as LabKey;
   const fixable = p.kind === "noResistor" && project.kind === "ready" && project.ready.mistake?.led === p.part && !project.fixed;
   return h("div", { class: "lab-warn" },
-    h("b", { text: lt(titleKey, { part: name, pin: p.pin ?? "" }) }),
-    h("span", { text: lt(textKey, { pin: p.pin ?? "" }) }),
+    h("b", { text: lt(titleKey, { part: name, pin: p.pin ?? "", note: p.note ?? "" }) }),
+    h("span", { text: lt(textKey, { pin: p.pin ?? "", note: p.note ?? "" }) }),
     h("div", { class: "lab-row" },
       h("button", { class: "lab-chip amber", text: lt("lab.showWhere"), onclick: () => bench.focus(p.part) }),
       fixable ? h("button", { class: "lab-chip amber solid", text: lt("lab.fixIt"), onclick: fixMistake }) : null));
@@ -6323,6 +6346,7 @@ const SHOP: Record<string, { search: string; each: number; pack?: number; packPr
 };
 for (const m of MODULES) SHOP[m.kind] ??= { search: m.search, each: m.price };
 for (const k of KIT_PARTS) SHOP[k.kind] ??= { search: k.search, each: k.price };
+for (const d of SEMIS) SHOP[d.kind] ??= { search: `${d.pn} ${d.pkg.replace(/^(\D+)(\d)/, "$1-$2")}`, each: d.price };
 
 function openLink(url: string) {
   if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) void Bridge.openUrl(url);
