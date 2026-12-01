@@ -6681,6 +6681,17 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
 
 let started = false;
 
+/** The ready project a link asks for (?p=<id>), then the link is tidied so a reload does not reopen it. */
+function linkedProject(): ReadyProject | null {
+  const url = new URL(location.href);
+  const id = url.searchParams.get("p");
+  if (!id) return null;
+  url.searchParams.delete("p");
+  url.searchParams.delete("lang");
+  window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  return READY.find((r) => r.id === id) ?? null;
+}
+
 async function start() {
   if (started) return;
   started = true;
@@ -6694,6 +6705,12 @@ async function start() {
   }
   let chosen: string | null = null;
   try { chosen = localStorage.getItem("emery-lab-lang"); } catch { /* fine */ }
+  // A link can ask for a language (?lang=fr), e.g. from the Telegram bot.
+  const urlLang = new URLSearchParams(location.search).get("lang");
+  if (urlLang === "en" || urlLang === "fr" || urlLang === "sw") {
+    chosen = urlLang;
+    try { localStorage.setItem("emery-lab-lang", urlLang); } catch { /* fine */ }
+  }
   setLabLang(chosen ?? labLangFrom(State.settings.language));
   document.documentElement.lang = labLang();
 
@@ -6789,7 +6806,13 @@ async function start() {
   // The memory: who is working (on a shared device), then where they left off.
   void refreshSaved();
   const startWork = () => {
-    if (!restoreLast()) openReady(READY[0]);
+    // A link straight to a project (?p=robot_car), e.g. from the Telegram bot.
+    // The work that was on the bench is kept in My projects first.
+    const linked = linkedProject();
+    if (linked) {
+      restoreLast();
+      openReady(linked);
+    } else if (!restoreLast()) openReady(READY[0]);
     void refreshSaved();
     checkImport();
     // Opened from a teacher's QR code (a student), or a phone already in a class.

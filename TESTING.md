@@ -695,3 +695,13 @@ Type menus now on Power, Resistors and capacitors, Chips, Lights and Inputs.
 4. WIRING boards: they sit on the mat with their pins up; wires can be drawn and checked, the code does not run (the panel says so).
 5. Motors → Stepper motors: **NEMA 17 + A4988**. STEP on D3, DIR on D4: 50 pulses with DIR HIGH then 25 with DIR LOW = 25 steps, 45°; the pointer on the shaft turns; faster than 1,000 steps a second shows "too fast".
 6. A Nano's shopping list asks for a mini-USB / USB-C cable instead of A-to-B.
+
+## Telegram bot, first version (1 Dec)
+
+1. `npm run bot:build` then `node bot/test.mjs`: 23 checks with a pretend Telegram, including the 27 projects as buttons, search in 3 languages, the language memory, the secret check and the setup.
+2. In Telegram, after the setup in `bot/README.md`:
+   - `/start` → welcome in the phone's language.
+   - `/projects` → 27 buttons.
+   - Write "voiture robot" → one button. Tap it: Emery Lab opens on the robot car, in French.
+3. Lab link: `lab.html?p=sonar_radar&lang=fr` opens Radar sonar in French; the address bar is tidied to `lab.html`, so a reload doesn't reopen it. The work that was on the bench is kept in My projects.
+4. Write a question ("why does my LED not light?") → "I can't answer questions yet" plus the LED projects. Send a photo → "coming soon".
