@@ -192,7 +192,7 @@ export interface BoardInfo {
   label: string;
   /** Part of the shelf's sensor or module menu. */
   group: SensorGroup | ModGroup;
-  shelf: "sensors" | "modules" | "screens" | "lights";
+  shelf: "sensors" | "modules" | "screens" | "lights" | "boards";
 }
 
 /** The pin a board takes its power on, by the names boards use. */
@@ -204,7 +204,7 @@ const I2C4 = ["VCC", "GND", "SCL", "SDA"];
 const KY = ["S", "VCC", "GND"];
 
 let out: ModuleDef[] = [];
-type Base = { kind: string; pn: string; g: SensorGroup | ModGroup; el: BoardEl; pcb?: string; w?: number; d?: number; pins?: string[]; price: number; what: string; spec?: string; search?: string; tags?: string; shelf?: "sensors" | "modules" | "screens" | "lights"; terms?: Record<string, [number, number]> };
+type Base = { kind: string; pn: string; g: SensorGroup | ModGroup; el: BoardEl; pcb?: string; w?: number; d?: number; pins?: string[]; price: number; what: string; spec?: string; search?: string; tags?: string; shelf?: "sensors" | "modules" | "screens" | "lights" | "boards"; terms?: Record<string, [number, number]> };
 
 function about(b: Base, how: T3): T3 {
   const w = WHAT[b.what];
@@ -677,6 +677,34 @@ for (const [k, pn, n] of [["strip_ws2812_30", "WS2812B strip 1 m (30 LEDs)", 30]
 disp("strip_12v_white", "12 V LED strip (white, 1 m)", "strip", "strip", ["12V", "GND"], 3, "not addressable: dim it with a MOSFET and PWM", C.white, 120, 8, "lights");
 disp("bar10_red", "LED bar graph 10 (red)", "bar", "strip", ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "K10", "K9", "K8", "K7", "K6", "K5", "K4", "K3", "K2", "K1"], 1, "20-pin DIP", C.black, 26, 10, "lights");
 disp("bar10_rgb", "LED bar graph 10 (4 colours)", "bar", "strip", ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "A10", "K10", "K9", "K8", "K7", "K6", "K5", "K4", "K3", "K2", "K1"], 1.2, "green, yellow, red, blue", C.black, 26, 10, "lights");
+
+// ─── Other boards (their chips are not simulated: Emery runs Uno and Nano code) ─
+// They sit on the mat with their pins up, so the wiring of a plan can be drawn
+// and checked. The pins are the ones projects use most.
+const NOT_RUN: T3 = [
+  "Its own chip is not simulated (Emery Lab runs Arduino Uno and Nano code), so the code does not run here: use it to plan and check the wiring. Then upload from the Arduino IDE with this board's package.",
+  "Sa puce n'est pas simulée (Emery Lab exécute le code de l'Arduino Uno et du Nano) : le code ne tourne pas ici. Sers-t'en pour préparer et vérifier le câblage, puis téléverse depuis l'IDE Arduino avec le paquet de cette carte.",
+  "Chipu yake haijaigwa (Emery Lab huendesha msimbo wa Arduino Uno na Nano), kwa hiyo msimbo hauendeshwi hapa: itumie kupanga na kukagua nyaya. Kisha pakia kutoka Arduino IDE na kifurushi cha bodi hii.",
+];
+WHAT.devboard = ["Development board", "Carte de développement", "Bodi ya uundaji"];
+function devBoard(kind: string, pn: string, el: BoardEl, pins: string[], price: number, spec: string, pcb: string, d: number, tags: string, what: T3) {
+  WHAT[`b_${kind}`] = what;
+  const m = base({ kind, pn, g: "interface", el, pins, price, what: `b_${kind}`, spec, pcb, w: pins.length * 2.54 + 8, d, shelf: "boards", tags: `board carte bodi microcontroller microcontrôleur ${tags}` }, NOT_RUN);
+  m.wired = true;
+  m.wiringOnly = true;
+  out.push(m);
+}
+const range = (p: string, a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => `${p}${a + i}`);
+devBoard("esp32_devkit", "ESP32 DevKit V1", "antenna", ["VIN", "GND", "3V3", "EN", "D2", "D4", "D5", "D12", "D13", "D14", "D15", "D18", "D19", "D21", "D22", "D23", "D25", "D26", "D27", "D32", "D33", "D34", "D35", "RX0", "TX0"], 7, "Wi-Fi + Bluetooth, 3.3 V pins, 240 MHz", C.black, 28, "esp32 wifi bluetooth iot esp-wroom-32 devkit",
+  ["ESP32: a fast board with Wi-Fi and Bluetooth, for internet and phone projects", "ESP32 : une carte rapide avec Wi-Fi et Bluetooth, pour les projets internet et téléphone", "ESP32: bodi ya kasi yenye Wi-Fi na Bluetooth, kwa miradi ya intaneti na simu"]);
+devBoard("nodemcu", "NodeMCU (ESP8266)", "antenna", ["VIN", "GND", "3V3", "EN", "RST", "A0", ...range("D", 0, 8), "RX", "TX"], 4, "Wi-Fi, 3.3 V pins, A0 reads 0–3.3 V", C.black, 31, "nodemcu esp8266 esp-12e wifi iot lolin",
+  ["NodeMCU (ESP8266): a cheap Wi-Fi board for internet projects", "NodeMCU (ESP8266) : une carte Wi-Fi bon marché pour les projets internet", "NodeMCU (ESP8266): bodi ya Wi-Fi ya bei nafuu kwa miradi ya intaneti"]);
+devBoard("pico", "Raspberry Pi Pico", "chip", ["VBUS", "VSYS", "GND", "3V3", ...range("GP", 0, 22), "GP26", "GP27", "GP28"], 4, "RP2040, 3.3 V pins, MicroPython or Arduino", C.green, 21, "raspberry pi pico rp2040 micropython",
+  ["Raspberry Pi Pico: a small RP2040 board, coded in MicroPython or Arduino", "Raspberry Pi Pico : une petite carte RP2040, en MicroPython ou Arduino", "Raspberry Pi Pico: bodi ndogo ya RP2040, kwa MicroPython au Arduino"]);
+devBoard("mega2560", "Arduino Mega 2560", "chip", ["5V", "3V3", "GND", "VIN", ...range("D", 0, 13), "SDA", "SCL", ...range("A", 0, 15)], 14, "54 digital pins, 16 analog, 4 serial ports", C.teal, 53, "arduino mega 2560 atmega2560 big grande kubwa many pins",
+  ["Arduino Mega 2560: the big Arduino, for projects with many pins (3D printers, big robots)", "Arduino Mega 2560 : le grand Arduino, pour les projets avec beaucoup de broches (imprimantes 3D, grands robots)", "Arduino Mega 2560: Arduino kubwa, kwa miradi yenye pini nyingi (printa za 3D, roboti kubwa)"]);
+devBoard("esp32_cam", "ESP32-CAM", "lens", ["5V", "GND", "3V3", "U0R", "U0T", "IO0", "IO2", "IO4", "IO12", "IO13", "IO14", "IO15", "IO16"], 7, "camera OV2640, Wi-Fi, microSD", C.black, 40, "esp32 cam camera caméra kamera wifi video vidéo",
+  ["ESP32-CAM: a Wi-Fi board with a camera, for a video stream on your phone", "ESP32-CAM : une carte Wi-Fi avec une caméra, pour voir la vidéo sur ton téléphone", "ESP32-CAM: bodi ya Wi-Fi yenye kamera, kuona video kwenye simu yako"]);
 
 export const SENSOR_MODULES: ModuleDef[] = out;
 out = [];

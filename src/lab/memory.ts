@@ -215,6 +215,7 @@ function cleanPart(p: Record<string, unknown>): Placed | null {
   const kind = typeof p.kind === "string" && p.kind.length < 30 ? p.kind : undefined;
   if (p.type === "mod" && (!kind || !MOD_KINDS.has(kind))) return null;
   if (p.type === "kit" && !kitPart(kind)) return null;
+  if (p.type === "uno" && kind && kind !== "nano" && kind !== "shield") return null;
   if (p.type === "semi" && !semiDef(kind)) return null;
   if ((p.type === "motor" && kind && !dcDef(kind)) || (p.type === "servo" && kind && !servoDef(kind))) return null;
   const out: Placed = { id: p.id, type: p.type as PlacedType, x: p.x, z: p.z, rot: finite(p.rot, 0, 3) ? Math.round(p.rot) : 0 };

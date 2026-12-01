@@ -11,7 +11,7 @@
 //   • Input pins read HIGH or LOW from what they are connected to.
 
 import type { Circuit, Linked, PinRef } from "./model";
-import { insertion, servoLeads } from "./model";
+import { insertion, servoLeads, unoNode } from "./model";
 import { moduleDef } from "./modules";
 import { SUPPLY_PINS } from "./sensors";
 import { LED_EXTRA, batteryDef, gateOut, potOhms, soundDef } from "./everyday";
@@ -166,7 +166,7 @@ export function nodeKey(c: Circuit, ref: PinRef): string {
     const r = /^(tp|tn|bp|bn)\d+$/.exec(ref.pin);
     if (r) return `${p.id}:rail-${r[1]}`;
   }
-  if (p.type === "uno" && /^GND\d?$/.test(ref.pin)) return `${p.id}:GND`;
+  if (p.type === "uno") return `${p.id}:${unoNode(ref.pin)}`;
   return `${p.id}:${ref.pin}`;
 }
 

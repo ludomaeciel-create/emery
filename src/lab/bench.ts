@@ -396,7 +396,7 @@ export class Bench {
 
   private build(c: Circuit, p: Placed): Drawn {
     if (p.type === "uno") {
-      const uno = makeUno();
+      const uno = makeUno(0, 0, p.kind);
       return { sig: "", group: uno.group, uno };
     }
     if (p.type === "breadboard") {

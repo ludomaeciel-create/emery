@@ -587,7 +587,7 @@ function resolve() {
       : p.kind === "tm1637" ? tmLevels(p.id)
       : moduleDef(p.kind)?.chip === "max7219" ? maxLevels(p.id)
       : p.kind === "keypad" ? padLevels(p.id)
-      : p.kind === "stepper" ? stepLevels(p.id)
+      : p.kind === "stepper" || p.kind === "nema17" ? stepLevels(p.id)
       : p.kind === "seg7" ? ["A", "G", "D", "F", "B", "E", "C", "DP"].map((seg) => solved!.leds.get(`${p.id}:${seg}`)?.level ?? 0)
       : m?.levels ?? [];
     bench.setMod(p.id, m?.active ?? false, levels);
@@ -1030,6 +1030,8 @@ function friendlyPin(ref: PinRef): string {
   if (part?.type === "uno") {
     const d = /^D(\d+)$/.exec(pin);
     if (d) return lt("lab.pin.digital", { n: d[1] });
+    const shield = /^([GV])(A?)(\d+)$/.exec(pin);
+    if (shield) return `${shield[2] ? `A${shield[3]}` : lt("lab.pin.digital", { n: shield[3] })} · ${shield[1] === "G" ? "G (−)" : "V (+ 5V)"}`;
     if (/^GND/.test(pin)) return "GND (−)";
     if (pin === "5V") return "5V (+)";
     return pin;
@@ -3406,7 +3408,7 @@ function fillStepper(el: HTMLElement, s: ReturnType<typeof steppers.state.get>) 
   stat(lt("lab.step.steps"), String(Math.round(s?.steps ?? 0)));
   // Which way: ↻ forward (positive steps), ↺ back.
   stat(lt("lab.step.rpm"), `${Math.abs(s?.rpm ?? 0).toFixed(1)}${(s?.rpm ?? 0) > 0.05 ? " ↻" : (s?.rpm ?? 0) < -0.05 ? " ↺" : ""}`);
-  stat(lt("lab.step.coils"), s ? "ABCD".split("").filter((_, i) => s.coils[i]).join(" ") || "—" : "—");
+  if (s?.dir === undefined) stat(lt("lab.step.coils"), s ? "ABCD".split("").filter((_, i) => s.coils[i]).join(" ") || "—" : "—");
   if (s?.stuck) el.append(h("div", { class: "lab-muted small", text: lt(s.stuck === "order" ? "lab.step.order" : "lab.step.fast") }));
 }
 
@@ -3479,7 +3481,7 @@ function modControls(p: Placed, box: HTMLElement) {
     irPanel(p.id);
     return;
   }
-  if (def.chip === "stepper") {
+  if (def.chip === "stepper" || def.chip === "stepdir") {
     // Where the shaft is, how fast it turns, and why it might only shake.
     const s = steppers.state.get(p.id);
     const live = h("div", { class: "lab-stats", id: `stepper-${p.id}` });
@@ -6458,6 +6460,9 @@ function shoppingList() {
  */
 const SHOP: Record<string, { search: string; each: number; pack?: number; packPrice?: number; note?: LabKey }> = {
   uno: { search: "Arduino Uno R3", each: 8, note: "lab.real.note.uno" },
+  nano: { search: "Arduino Nano V3 ATmega328P USB-C", each: 4, note: "lab.real.note.uno" },
+  shield: { search: "Arduino Uno R3 + Sensor Shield V5.0", each: 11, note: "lab.real.note.uno" },
+  usbnano: { search: "USB cable for Arduino Nano (mini-USB or USB-C)", each: 1.5, note: "lab.real.note.usb" },
   usb: { search: "USB A to B cable Arduino", each: 1.5, note: "lab.real.note.usb" },
   breadboard: { search: "400 point breadboard", each: 2.5 },
   led: { search: "5mm LED assortment kit", each: 0.05, pack: 100, packPrice: 4, note: "lab.real.note.pack" },
@@ -6518,7 +6523,12 @@ function holeWords(pin: string): string {
 
 function endWords(ref: PinRef): string {
   const p = partOf(ref.part);
-  if (p?.type === "uno") return lt("lab.real.arduinoPin", { pin: ref.pin });
+  if (p?.type === "uno") {
+    // A Sensor Shield pin: its number, then the row (G = GND, V = 5 V, S = signal).
+    const sh = p.kind === "shield" ? /^([GV]?)(A?)(\d+)$/.exec(ref.pin.replace(/^D(\d)/, "$1")) : null;
+    if (sh) return lt("lab.real.arduinoPin", { pin: `${sh[2]}${sh[3]} ${sh[1] === "G" ? "G (GND)" : sh[1] === "V" ? "V (5V)" : "S"}` });
+    return lt("lab.real.arduinoPin", { pin: ref.pin });
+  }
   if (p?.type === "lcd") return lt("lab.real.screenPin", { part: label(p.id), pin: ref.pin });
   if (p?.type === "driver" || p?.type === "esc" || p?.type === "bldc" || p?.type === "f450" || p?.type === "fc" || p?.type === "rx") return lt("lab.real.driverPin", { part: label(p.id), pin: ref.pin });
   if (p?.type === "gear") return lt("lab.real.batLead", { part: label(p.id), lead: ref.pin === "+" ? lt("lab.real.redPlus") : lt("lab.real.blackMinus") });
@@ -6584,7 +6594,8 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
   };
   for (const p of circuit.parts) add(p.type === "led" ? `led${p.color ?? ""}${p.kind ? `#${p.kind}` : ""}` : p.type === "battery" ? (p.kind ?? `battery${p.volts ?? 9}`) : (p.kind ?? p.type), label(p.id));
   for (const l of circuit.links) add(l.type === "resistor" ? `resistor${l.ohms ?? 220}` : "wire", l.type === "resistor" ? `${lt("lab.part.resistor")} ${ohms(l.ohms ?? 220)}` : lt("lab.part.wire"));
-  if (circuit.parts.some((p) => p.type === "uno")) add("usb", lt("lab.real.usb"));
+  if (circuit.parts.some((p) => p.type === "uno" && p.kind === "nano")) add("usbnano", lt("lab.real.usbNano"));
+  else if (circuit.parts.some((p) => p.type === "uno")) add("usb", lt("lab.real.usb"));
   const shopOf = (key: string) => SHOP[key] ?? SHOP[key.replace(/#.*$/, "").replace(/[\d.]+$/, "")];
 
   const body = h("div", { class: "lab-real-body" });

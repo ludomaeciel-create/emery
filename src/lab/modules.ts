@@ -14,7 +14,7 @@ export type ModLook =
   | "tilt" | "reed" | "hall" | "flame" | "ir" | "touch" | "knock" | "shake" | "line"
   | "thermistor" | "water" | "soil" | "rain" | "gas" | "ldr" | "fsr" | "joystick"
   | "relay" | "laser" | "led2" | "led7" | "traffic" | "buzzer" | "vmotor"
-  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "irrecv" | "oled" | "board";
+  | "dip" | "seg7" | "tm1637" | "matrix" | "keypad" | "stepper" | "nema" | "irrecv" | "oled" | "board";
 
 type T3 = [en: string, fr: string, sw: string];
 
@@ -30,7 +30,7 @@ export interface ModuleDef {
   /** A chip or display with two rows of legs that straddles the breadboard's middle gap (rows e and f). */
   dip?: boolean;
   /** What the chip does (the netlist and the simulator have code for each). */
-  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper" | "irrecv" | "oled";
+  chip?: "595" | "seg7" | "tm1637" | "max7219" | "keypad" | "stepper" | "stepdir" | "irrecv" | "oled";
   /** How many chips in one part (a "4 in 1" LED matrix has 4). */
   chips?: number;
   /** Where the header row sits along the board (mm from its centre). */
@@ -179,6 +179,16 @@ const BASE_MODULES: ModuleDef[] = [
       "A motor that turns in tiny exact steps: 2048 steps make one full turn. The ULN2003 board switches its 4 coils (its lights A–D show which). #include <Stepper.h>; Stepper motor(2048, 8, 10, 9, 11); (IN1, IN3, IN2, IN4: in plain order it only shakes); motor.setSpeed(10); motor.step(512); is a quarter turn. Top speed about 15 turns a minute. Pins: IN1–IN4, GND (−), VCC (+ 5 V).",
       "Un moteur qui tourne par tout petits pas exacts : 2048 pas font un tour. La carte ULN2003 commande ses 4 bobines (ses lumières A–D montrent lesquelles). #include <Stepper.h> ; Stepper motor(2048, 8, 10, 9, 11); (IN1, IN3, IN2, IN4 : dans l'ordre simple il ne fait que vibrer) ; motor.setSpeed(10); motor.step(512); fait un quart de tour. Vitesse max environ 15 tours par minute. Broches : IN1–IN4, GND (−), VCC (+ 5 V).",
       "Mota inayozunguka kwa hatua ndogo kamili: hatua 2048 ni mzunguko mmoja. Bodi ya ULN2003 huwasha koili zake 4 (taa zake A–D zinaonyesha zipi). #include <Stepper.h>; Stepper motor(2048, 8, 10, 9, 11); (IN1, IN3, IN2, IN4: kwa mpangilio wa kawaida inatetemeka tu); motor.setSpeed(10); motor.step(512); ni robo mzunguko. Kasi ya juu karibu mizunguko 15 kwa dakika. Pini: IN1–IN4, GND (−), VCC (+ 5 V).",
+    ],
+  },
+  {
+    kind: "nema17", look: "nema", chip: "stepdir", wired: true, bus: ["STEP", "DIR"], pcb: "#3B2A7A", w: 30, d: 24, pins: ["STEP", "DIR", "VDD", "GND", "VMOT", "GMOT"], powered: true, price: 14,
+    search: "NEMA 17 stepper motor 42mm with A4988 driver", tags: "stepper moteur pas à pas mota hatua nema17 nema 17 42mm a4988 drv8825 3d printer imprimante cnc step dir accelstepper",
+    name: ["NEMA 17 stepper + A4988", "Moteur pas à pas NEMA 17 + A4988", "Mota ya hatua NEMA 17 + A4988"],
+    about: [
+      "The strong stepper of 3D printers and CNC machines: 200 steps make one turn (1.8° each). The A4988 driver moves it one step for each pulse on STEP; DIR chooses the way (HIGH one way, LOW the other). digitalWrite(dirPin, HIGH); then for 200 times: digitalWrite(stepPin, HIGH); delayMicroseconds(800); digitalWrite(stepPin, LOW); delayMicroseconds(800); is one turn. Faster than about 1,000 steps a second it skips. Pins: STEP, DIR, VDD (5 V), GND, and VMOT + GMOT for the motor's own 8–35 V battery (12 V is typical).",
+      "Le moteur pas à pas costaud des imprimantes 3D et des CNC : 200 pas font un tour (1,8° chacun). Le driver A4988 l'avance d'un pas à chaque impulsion sur STEP ; DIR choisit le sens (HIGH dans un sens, LOW dans l'autre). digitalWrite(dirPin, HIGH); puis 200 fois : digitalWrite(stepPin, HIGH); delayMicroseconds(800); digitalWrite(stepPin, LOW); delayMicroseconds(800); fait un tour. Au-delà d'environ 1 000 pas par seconde il saute des pas. Broches : STEP, DIR, VDD (5 V), GND, et VMOT + GMOT pour la batterie du moteur, 8–35 V (souvent 12 V).",
+      "Mota ya hatua yenye nguvu ya printa za 3D na mashine za CNC: hatua 200 ni mzunguko mmoja (1.8° kila moja). Kiendeshaji A4988 huisogeza hatua moja kwa kila mpigo kwenye STEP; DIR huchagua upande (HIGH upande mmoja, LOW mwingine). digitalWrite(dirPin, HIGH); kisha mara 200: digitalWrite(stepPin, HIGH); delayMicroseconds(800); digitalWrite(stepPin, LOW); delayMicroseconds(800); ni mzunguko mmoja. Zaidi ya hatua 1,000 kwa sekunde inaruka hatua. Pini: STEP, DIR, VDD (5 V), GND, na VMOT + GMOT kwa betri ya mota yenyewe ya 8–35 V (kawaida 12 V).",
     ],
   },
   {

@@ -46,7 +46,7 @@ function setup() {
 
 function model(it: CatalogItem): THREE.Object3D {
   switch (it.type) {
-    case "uno": return makeUno().group;
+    case "uno": return makeUno(0, 0, it.kind).group;
     case "breadboard": return makeBreadboard().group;
     case "led": {
       const l = makeLed(it.color ?? "#FF3B4E");
@@ -89,7 +89,7 @@ function model(it: CatalogItem): THREE.Object3D {
       if (!def) return makeBlock();
       const m = makeModule(def);
       // Show outputs lit, so the shelf picture says what they do.
-      m.set(true, def.look === "laser" ? [0] : def.look === "seg7" ? [1, 1, 1, 1, 1, 1, 1, 0] : def.look === "tm1637" ? [1, 0x06, 0x5b | 0x80, 0x4f, 0x66] : def.look === "matrix" ? matrixPicture(def.chips ?? 1) : def.look === "keypad" ? [] : def.look === "stepper" ? [1, 1, 0, 0, 30, 0] : [1, 1, 1]);
+      m.set(true, def.look === "laser" ? [0] : def.look === "seg7" ? [1, 1, 1, 1, 1, 1, 1, 0] : def.look === "tm1637" ? [1, 0x06, 0x5b | 0x80, 0x4f, 0x66] : def.look === "matrix" ? matrixPicture(def.chips ?? 1) : def.look === "keypad" ? [] : def.look === "stepper" || def.look === "nema" ? [1, 1, 0, 0, 30, 0] : [1, 1, 1]);
       m.tick?.(1200);
       // An OLED shows a little text on the shelf.
       m.group.traverse((o) => {

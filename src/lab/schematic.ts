@@ -3,7 +3,7 @@
 // right, and one coloured line (a "net") for each group of joined pins.
 
 import { moduleDef } from "./modules";
-import { insertion, type Circuit, type PinRef } from "./model";
+import { insertion, unoNode, type Circuit, type PinRef } from "./model";
 import { solve } from "./netlist";
 
 export interface SchText {
@@ -55,7 +55,7 @@ export function drawSchematic(c: Circuit, t: SchText): Schematic | null {
   let unoBottom = top;
   if (uno) {
     const used = new Set<string>();
-    for (const l of c.links) for (const e of [l.a, l.b]) if (e.part === uno.id) used.add(/^GND/.test(e.pin) ? "GND" : e.pin);
+    for (const l of c.links) for (const e of [l.a, l.b]) if (e.part === uno.id) used.add(unoNode(e.pin));
     const list = [...used].sort((a, b) => ARDUINO_ORDER(a) - ARDUINO_ORDER(b));
     list.forEach((p, i) => pins.push({ label: p, ref: { part: uno.id, pin: p }, x: x0 + boxW, y: top + 40 + i * ROW, side: "right", member: `${t.arduino} ${p}` }));
     unoBottom = top + 40 + Math.max(list.length, 1) * ROW;

@@ -152,15 +152,29 @@ export const BB_HEIGHT = 9;
 
 // ─── Local pin positions of each part type (part origin, no turn) ─────────────
 
-let unoPins: Map<string, THREE.Vector3> | null = null;
+const unoPins = new Map<string, Map<string, THREE.Vector3>>();
 let bbHoles: Map<string, THREE.Vector3> | null = null;
 
-export function unoPinMap(): Map<string, THREE.Vector3> {
-  if (!unoPins) {
-    const u = makeUno();
-    unoPins = new Map(u.pins.map((n) => [n, u.pin(n)]));
+/** The board's pins: an Uno, a Nano (kind "nano") or an Uno with a Sensor Shield (kind "shield"). */
+export function unoPinMap(kind?: string): Map<string, THREE.Vector3> {
+  const k = kind ?? "";
+  let m = unoPins.get(k);
+  if (!m) {
+    const u = makeUno(0, 0, kind);
+    m = new Map(u.pins.map((n) => [n, u.pin(n)]));
+    unoPins.set(k, m);
   }
-  return unoPins;
+  return m;
+}
+
+/**
+ * What a board pin is joined to inside the board: every GND is one node, and on
+ * a Sensor Shield every G pin is GND and every V pin is 5 V.
+ */
+export function unoNode(pin: string): string {
+  if (/^GND\d?$/.test(pin) || /^GA?\d+$/.test(pin)) return "GND";
+  if (/^VA?\d+$/.test(pin)) return "5V";
+  return pin;
 }
 
 export function breadboardHoles(): Map<string, THREE.Vector3> {
@@ -220,6 +234,7 @@ export function sizeOf(p: { type: PlacedType; kind?: string }): [number, number]
     const d = semiDef(p.kind);
     return d ? semiSize(d) : [6, 6];
   }
+  if (p.type === "uno" && p.kind === "nano") return [44, 20];
   if (p.type === "motor" && dcDef(p.kind)) return dcSize(dcDef(p.kind)!);
   if (p.type === "servo" && servoDef(p.kind)) {
     const k = SERVO_SCALE[servoDef(p.kind)!.size];
@@ -283,7 +298,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
   const p = c.parts.find((q) => q.id === ref.part);
   if (!p) return null;
   let local: THREE.Vector3 | undefined;
-  if (p.type === "uno") local = unoPinMap().get(ref.pin);
+  if (p.type === "uno") local = unoPinMap(p.kind).get(ref.pin);
   else if (p.type === "breadboard") local = breadboardHoles().get(ref.pin);
   else if (terminalPins(p.type)) {
     const b = terminalPins(p.type)![ref.pin];
@@ -315,7 +330,7 @@ export function pinWorld(c: Circuit, ref: PinRef): THREE.Vector3 | null {
 export function allPins(c: Circuit): { ref: PinRef; pos: THREE.Vector3 }[] {
   const out: { ref: PinRef; pos: THREE.Vector3 }[] = [];
   for (const p of c.parts) {
-    const names = p.type === "uno" ? [...unoPinMap().keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : p.type === "mod" ? [...(moduleDef(p.kind)?.wired ? moduleDef(p.kind)!.pins : []), ...Object.keys(moduleDef(p.kind)?.terms ?? {})] : [];
+    const names = p.type === "uno" ? [...unoPinMap(p.kind).keys()] : p.type === "breadboard" ? [...breadboardHoles().keys()] : terminalPins(p.type) ? Object.keys(terminalPins(p.type)!) : p.type === "mod" ? [...(moduleDef(p.kind)?.wired ? moduleDef(p.kind)!.pins : []), ...Object.keys(moduleDef(p.kind)?.terms ?? {})] : [];
     for (const n of names) {
       const pos = pinWorld(c, { part: p.id, pin: n });
       if (pos) out.push({ ref: { part: p.id, pin: n }, pos });

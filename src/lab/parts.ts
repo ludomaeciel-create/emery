@@ -143,7 +143,14 @@ export interface Uno {
 const metal = () => std("#C8CDD2", { metalness: 0.9, roughness: 0.28 });
 const black = () => std("#17191C", { roughness: 0.5 });
 
-export function makeUno(AX = 0, AZ = 0): Uno {
+/** The Arduino board: an Uno, a Nano, or an Uno with a Sensor Shield v5.0 on top. */
+export function makeUno(AX = 0, AZ = 0, kind?: string): Uno {
+  if (kind === "nano") return makeNano(AX, AZ);
+  if (kind === "shield") return makeShieldUno(AX, AZ);
+  return makeUnoBoard(AX, AZ);
+}
+
+function makeUnoBoard(AX = 0, AZ = 0): Uno {
   const g = new THREE.Group();
   const BW = 68.6, BD = 53.4, PCB = 1.6;
   const pcbTex = canvasTex(1372, 1068, (c) => {
@@ -228,6 +235,165 @@ export function makeUno(AX = 0, AZ = 0): Uno {
     pins: [...topRow, ...topRow2, ...power.filter((p) => p !== "NC"), ...analog],
     setPowerLed: (on) => { onMat.emissiveIntensity = on ? 1.6 : 0; },
     setPin13Led: (on) => { lMat.emissiveIntensity = on ? 1.5 : 0; },
+  };
+}
+
+/** Pin names of an Arduino Nano, along its two rows (USB on the left). */
+const NANO_NEAR = ["D13", "3V3", "AREF", "A0", "A1", "A2", "A3", "A4", "A5", "A6", "A7", "5V", "RESET", "GND", "VIN"];
+const NANO_FAR = ["D12", "D11", "D10", "D9", "D8", "D7", "D6", "D5", "D4", "D3", "D2", "GND2", "RST", "D0", "D1"];
+/** Pins that the lab does not wire (A6/A7 read analog only; the second reset). */
+const NANO_SKIP = new Set(["A6", "A7", "RST"]);
+
+/**
+ * Arduino Nano: the same chip as the Uno (ATmega328P), so the same code runs.
+ * 43 × 18 mm, two rows of 15 pins; it stands on its pin headers and the wires
+ * clip onto the pins from above.
+ */
+function makeNano(AX = 0, AZ = 0): Uno {
+  const g = new THREE.Group();
+  const BW = 43.2, BD = 18, PCB = 1.6, base = 7;
+  const top = base + PCB;
+  const px = (i: number) => AX - 17.78 + i * 2.54;
+  const label = (n: string) => n.replace(/^D(\d)/, "D$1").replace("GND2", "GND").replace("RESET", "RST");
+  const tex = canvasTex(864, 360, (c) => {
+    c.fillStyle = "#1D5FB8"; c.fillRect(0, 0, 864, 360);
+    c.strokeStyle = "rgba(200,225,255,0.18)"; c.lineWidth = 4;
+    for (let i = 0; i < 8; i++) { const y = 120 + i * 16; c.beginPath(); c.moveTo(260, y); c.lineTo(420 + i * 12, y); c.lineTo(520 + i * 12, y - 40); c.stroke(); }
+    c.fillStyle = "#EEF5FF"; c.textAlign = "center";
+    c.font = `bold 22px ${FONT}`;
+    // Each pin's name beside it (20 px per mm; the board's centre is 432, 180).
+    NANO_NEAR.forEach((n, i) => c.fillText(label(n), 432 + (px(i) - AX) * 20, 180 + 4.2 * 20));
+    NANO_FAR.forEach((n, i) => c.fillText(label(n), 432 + (px(i) - AX) * 20, 180 - 3.4 * 20));
+    c.font = `bold 36px ${FONT}`; c.fillText("NANO", 780, 194);
+    c.font = `bold 20px ${FONT}`; c.fillText("L", 250, 150); c.fillText("PWR", 250, 228);
+    for (let i = 0; i < 15; i++) for (const zz of [-7.62, 7.62]) {
+      const x = 432 + (px(i) - AX) * 20, y = 180 + zz * 20;
+      c.fillStyle = "#E3C56A"; c.beginPath(); c.arc(x, y, 22, 0, 7); c.fill();
+      c.fillStyle = "#1A1A1A"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill();
+    }
+  });
+  const side = std("#174C93");
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(BW, PCB, BD), [side, side, std("#ffffff", { map: tex, roughness: 0.45 }), side, side, side]);
+  pcb.position.set(AX, base + PCB / 2, AZ);
+  g.add(shadowed(pcb));
+  // The two black pin headers it stands on, with the pins' legs below.
+  const hdr = std("#1A1C1F", { roughness: 0.55 });
+  const gold = std("#D9B25A", { metalness: 0.85, roughness: 0.3 });
+  for (const zz of [-7.62, 7.62]) {
+    box(g, 15 * 2.54, 2.5, 2.54, hdr, AX, base - 1.25, AZ + zz);
+    for (let i = 0; i < 15; i++) {
+      box(g, 0.64, base - 2.5, 0.64, gold, px(i), (base - 2.5) / 2, AZ + zz);
+      box(g, 0.64, 1.6, 0.64, gold, px(i), top + 0.8, AZ + zz);
+    }
+  }
+  // Mini-USB socket, the chip (turned 45°), reset button, crystal.
+  box(g, 9, 4, 7.6, std("#C8CDD2", { metalness: 0.9, roughness: 0.28 }), AX - BW / 2 + 3.5, top + 2, AZ, 0.5);
+  const chip = box(g, 7, 1.2, 7, std("#17191C", { roughness: 0.5 }), AX + 3, top + 0.6, AZ);
+  chip.rotation.y = Math.PI / 4;
+  box(g, 4, 1.6, 3, std("#2A2D31"), AX - 6, top + 0.8, AZ - 1, 0.4);
+  cyl(g, 1.1, 0.8, std("#F1F3F5"), AX - 6, top + 1.9, AZ - 1, 12);
+  box(g, 3.2, 1.2, 1.6, std("#C8CDD2", { metalness: 0.9 }), AX + 10, top + 0.6, AZ + 0.5);
+  const onMat = std("#2ECC71", { emissive: "#2ECC71", emissiveIntensity: 0 });
+  box(g, 1.4, 0.7, 0.9, onMat, AX - 11.5, top + 0.35, AZ + 2.4);
+  const lMat = std("#FFB13B", { emissive: "#FFB13B", emissiveIntensity: 0 });
+  box(g, 1.4, 0.7, 0.9, lMat, AX - 11.5, top + 0.35, AZ - 1.6);
+  const pin = (name: string) => {
+    let i = NANO_NEAR.indexOf(name);
+    if (i >= 0) return new THREE.Vector3(px(i), top + 1.7, AZ + 7.62);
+    i = NANO_FAR.indexOf(name);
+    if (i >= 0) return new THREE.Vector3(px(i), top + 1.7, AZ - 7.62);
+    return new THREE.Vector3(AX, top, AZ);
+  };
+  return {
+    group: g,
+    pin,
+    pins: [...NANO_NEAR, ...NANO_FAR].filter((n) => !NANO_SKIP.has(n)),
+    setPowerLed: (on) => { onMat.emissiveIntensity = on ? 1.6 : 0; },
+    setPin13Led: (on) => { lMat.emissiveIntensity = on ? 1.5 : 0; },
+  };
+}
+
+/**
+ * An Uno with a Sensor Shield v5.0 on top (the board in most robot car kits).
+ * Every pin gets three: G (GND), V (5 V) and S (the signal), so a sensor or a
+ * servo plugs straight in with its 3-wire cable. Pin names: S is "D7" or "A0"
+ * (the same as the Uno), G is "G7" / "GA0", V is "V7" / "VA0".
+ */
+function makeShieldUno(AX = 0, AZ = 0): Uno {
+  const uno = makeUnoBoard(AX, AZ);
+  const g = uno.group;
+  const BW = 68.6, BD = 53.4, PCB = 1.6;
+  // It stands on long header pins, high enough to clear the Uno's USB socket.
+  const y0 = 3 + 1.6 + 11.4;
+  const top = y0 + PCB;
+  // Column x of each digital pin: right above the Uno's own header.
+  const dx = (n: number) => uno.pin(`D${n}`).x;
+  const ax = (i: number) => AX - 13 + i * 2.54;
+  const rowZ = { G: AZ - 20.3, V: AZ - 17.76, S: AZ - 15.22 };
+  const aRowZ = { G: AZ - 1.5, V: AZ + 1.04, S: AZ + 3.58 };
+  const powerX = (i: number) => AX - 17 + i * 2.54, powerZ = AZ + 20;
+  const POWER = ["RESET", "3V3", "5V", "GND", "VIN"];
+  const I2C = ["SCL", "SDA"];
+  const i2cX = (i: number) => AX + 14 + i * 2.54, i2cZ = AZ + 1.04;
+  const toTex = (x: number, z: number) => [(x - AX + BW / 2) * 20, (z - AZ + BD / 2) * 20] as const;
+  const tex = canvasTex(1372, 1068, (c) => {
+    c.fillStyle = "#F3F4F2"; c.fillRect(0, 0, 1372, 1068);
+    c.fillStyle = "#3A3C3E"; c.textAlign = "center";
+    c.font = `bold 30px ${FONT}`;
+    for (let n = 0; n <= 13; n++) { const [x, y] = toTex(dx(n), rowZ.S + 3.4); c.fillText(String(n), x, y); }
+    for (const [r, z] of Object.entries(rowZ)) { const [x, y] = toTex(dx(13) - 3.6, z + 0.6); c.fillText(r, x, y); }
+    for (let i = 0; i < 6; i++) { const [x, y] = toTex(ax(i), aRowZ.S + 3.4); c.fillText(`A${i}`, x, y); }
+    for (const [r, z] of Object.entries(aRowZ)) { const [x, y] = toTex(ax(0) - 3.6, z + 0.6); c.fillText(r, x, y); }
+    POWER.forEach((n, i) => { const [x, y] = toTex(powerX(i), powerZ - 3); c.fillText(n, x, y); });
+    I2C.forEach((n, i) => { const [x, y] = toTex(i2cX(i), i2cZ - 3); c.fillText(n, x, y); });
+    c.font = `bold 44px ${FONT}`;
+    { const [x, y] = toTex(AX, AZ - 7.5); c.fillText("Sensor Shield v5.0", x, y); }
+    c.font = `bold 26px ${FONT}`;
+    { const [x, y] = toTex(AX - 26, AZ + 10); c.fillText("PWR", x, y); }
+    c.fillStyle = "#C9CCD0";
+    for (const [x, y] of [[300, 40], [1310, 160], [1310, 900], [270, 1020]]) { c.beginPath(); c.arc(x, y, 34, 0, 7); c.fill(); }
+  });
+  const side = std("#DADCD8");
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(BW, PCB, BD), [side, side, std("#ffffff", { map: tex, roughness: 0.5 }), side, side, side]);
+  pcb.position.set(AX, y0 + PCB / 2, AZ);
+  // Its pins going down into the Uno's headers.
+  for (let n = 0; n <= 13; n++) box(g, 0.64, 3, 0.64, std("#D9B25A", { metalness: 0.85 }), uno.pin(`D${n}`).x, y0 - 1.5, uno.pin(`D${n}`).z);
+  for (let i = 0; i < 6; i++) box(g, 0.64, 3, 0.64, std("#D9B25A", { metalness: 0.85 }), uno.pin(`A${i}`).x, y0 - 1.5, uno.pin(`A${i}`).z);
+  g.add(shadowed(pcb));
+  // Male pins: a black strip with gold pins standing up.
+  const hdr = std("#1A1C1F", { roughness: 0.55 });
+  const gold = std("#D9B25A", { metalness: 0.85, roughness: 0.3 });
+  const pins = new Map<string, THREE.Vector3>();
+  const post = (name: string, x: number, z: number) => {
+    box(g, 2.5, 2.5, 2.5, hdr, x, top + 1.25, z);
+    box(g, 0.64, 6, 0.64, gold, x, top + 3, z);
+    pins.set(name, new THREE.Vector3(x, top + 6, z));
+  };
+  for (let n = 0; n <= 13; n++) {
+    post(`G${n}`, dx(n), rowZ.G);
+    post(`V${n}`, dx(n), rowZ.V);
+    post(`D${n}`, dx(n), rowZ.S);
+  }
+  for (let i = 0; i < 6; i++) {
+    post(`GA${i}`, ax(i), aRowZ.G);
+    post(`VA${i}`, ax(i), aRowZ.V);
+    post(`A${i}`, ax(i), aRowZ.S);
+  }
+  POWER.forEach((n, i) => post(n, powerX(i), powerZ));
+  I2C.forEach((n, i) => post(n, i2cX(i), i2cZ));
+  // The blue screw terminal for a separate servo supply, and its green jumper.
+  box(g, 10, 9, 8, std("#2F7FD8", { roughness: 0.5 }), AX - BW / 2 + 7, top + 4.5, AZ + 16, 0.6);
+  for (const zz of [-2, 2]) cyl(g, 1.6, 0.6, std("#C8CDD2", { metalness: 0.9 }), AX - BW / 2 + 7, top + 9.1, AZ + 16 + zz, 12);
+  box(g, 5, 3, 2.6, std("#2ECC71", { roughness: 0.5 }), AX - BW / 2 + 7, top + 1.5, AZ + 9);
+  const onMat = std("#2ECC71", { emissive: "#2ECC71", emissiveIntensity: 0 });
+  box(g, 1.6, 0.8, 0.9, onMat, AX - 26, top + 0.4, AZ + 12);
+  return {
+    group: g,
+    pin: (name) => pins.get(name)?.clone() ?? new THREE.Vector3(AX, top, AZ),
+    pins: [...pins.keys()],
+    setPowerLed: (on) => { onMat.emissiveIntensity = on ? 1.6 : 0; uno.setPowerLed(on); },
+    // The Uno's pin-13 light is under the shield.
+    setPin13Led: (on) => uno.setPin13Led(on),
   };
 }
 
@@ -2158,6 +2324,46 @@ export function makeModule(def: { look: string; pcb: string; w: number; d: numbe
         // Wrong coil order or too fast: the motor buzzes in place.
         arm.position.x = sx + (shake ? Math.sin(tm * 0.9) * 0.35 : 0);
       };
+      break;
+    }
+    case "nema": {
+      // The A4988 driver (purple, with its small heatsink and the current knob),
+      // and a NEMA 17 beside it: a 42 mm black and silver block, the shaft on top
+      // with a pointer, so every 1.8° step shows.
+      box(g, 9, 4, 9, std("#C8CDD2", { metalness: 0.8, roughness: 0.35 }), -3, top + 2, 11);
+      for (let i = 0; i < 4; i++) box(g, 9, 1.2, 0.8, std("#AEB4BA", { metalness: 0.8 }), -3, top + 4.6, 7.6 + i * 2.2);
+      cyl(g, 1.4, 1.2, std("#D9B84A", { metalness: 0.8 }), 6, top + 0.6, 6, 12);
+      silk(g, "A4988", 12, top + 0.03, 19, "#E8E8E8");
+      const mx = def.w / 2 + 30, mz = 12;
+      const blackM = std("#1E2023", { roughness: 0.55 }), silver = std("#C9CDD2", { metalness: 0.8, roughness: 0.35 });
+      box(g, 42, 8, 42, silver, mx, 4, mz, 1.5);
+      box(g, 42, 24, 42, blackM, mx, 20, mz, 1.5);
+      box(g, 42, 8, 42, silver, mx, 36, mz, 1.5);
+      cyl(g, 11, 2, silver, mx, 41, mz, 32);
+      for (const [ex, ez] of [[-15.5, -15.5], [15.5, -15.5], [15.5, 15.5], [-15.5, 15.5]]) cyl(g, 1.6, 0.4, std("#3A3D42"), mx + ex, 40.2, mz + ez, 12);
+      cyl(g, 2.5, 22, std("#D8DCE0", { metalness: 0.9, roughness: 0.2 }), mx, 47, mz, 16);
+      // The motor's 4 wires to the driver.
+      ["#1A1A1A", "#2ECC71", "#E0323A", "#2F6FE0"].forEach((col, i) => {
+        const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(mx - 21, 6 + i * 1.2, mz + 10), new THREE.Vector3(mx - 28, 3, mz + 16), new THREE.Vector3(def.w / 2 + 2, top + 2, 20 + i), new THREE.Vector3(def.w / 2 - 3, top + 2, 18 + i)]);
+        g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.55, 6), std(col, { roughness: 0.5 })));
+      });
+      const arm = new THREE.Group();
+      arm.position.set(mx, 56.5, mz);
+      const hand = new THREE.Mesh(new RoundedBoxGeometry(3.2, 1.4, 28, 2, 0.6), std("#FFFFFF", { roughness: 0.4 }));
+      hand.position.z = -10;
+      arm.add(hand);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(2.6, 5, 16), std("#FF4F79", { roughness: 0.4 }));
+      tip.rotation.x = -Math.PI / 2;
+      tip.position.z = -25.5;
+      arm.add(tip);
+      g.add(arm);
+      let shake = 0;
+      set = (_a, levels) => {
+        statusMat.emissiveIntensity = 2.2;
+        arm.rotation.y = -((levels[4] ?? 0) * Math.PI) / 180;
+        shake = levels[5] ?? 0;
+      };
+      tick = (tm) => { arm.position.x = mx + (shake ? Math.sin(tm * 0.9) * 0.35 : 0); };
       break;
     }
     case "board": {

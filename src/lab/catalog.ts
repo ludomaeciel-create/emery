@@ -43,6 +43,8 @@ const res = (ohms: number, tags = ""): CatalogItem => ({ id: `r${ohms}`, cat: "p
 
 export const CATALOG: CatalogItem[] = [
   { id: "uno", cat: "boards", type: "uno", price: 8, tags: "arduino uno r3 atmega328p board carte bodi microcontroller" },
+  { id: "nano", cat: "boards", type: "uno", kind: "nano", price: 4, tags: "arduino nano atmega328p small petite ndogo board carte bodi microcontroller mini usb" },
+  { id: "shield", cat: "boards", type: "uno", kind: "shield", price: 11, kit: "car", tags: "arduino uno sensor shield v5 v5.0 g v s servo robot car voiture gari expansion board carte d'extension ngao vihisi capteurs" },
   { id: "breadboard", cat: "boards", type: "breadboard", price: 2.5, tags: "breadboard plaque d'essai ubao 400 points" },
   { id: "battery6", cat: "power", type: "battery", volts: 6, price: 1.5, tags: "battery pile betri 6v 4 aa pack holder robot car voiture gari power alimentation", kit: "car" },
   { id: "lipo3s", cat: "power", type: "battery", volts: 11.1, price: 12, tags: "lipo 3s 11.1v 1300mah drone battery batterie betri xt60" },
@@ -99,7 +101,7 @@ export const CATALOG: CatalogItem[] = [
 ];
 
 // Kit modules (modules.ts) go on the shelf by what they do.
-const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", keypad: "inputs", stepper: "motors", irrecv: "inputs", oled: "lights", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
+const MOD_CAT: Record<string, Category> = { hc595: "chips", seg7: "screens", tm1637: "screens", max7219: "screens", max7219x4: "screens", keypad: "inputs", stepper: "motors", nema17: "motors", irrecv: "inputs", oled: "lights", joystick: "inputs", touch: "inputs", fsr: "inputs", relay: "motors", vmotor: "motors", laser: "lights", led2: "lights", led7: "lights", traffic: "lights", buzzmod: "sound" };
 const CAR_MODS = new Set(["line", "irobst"]);
 for (const m of MODULES) CATALOG.push({ id: m.kind, cat: (m as { chipGroup?: string }).chipGroup ? "chips" : m.board?.shelf ?? MOD_CAT[m.kind] ?? "sensors", type: "mod", kind: m.kind, price: m.price, tags: m.tags, kit: CAR_MODS.has(m.kind) ? "car" : undefined, sgroup: m.board?.group });
 // The sensors that were on the shelf before the type menu, sorted into it.
@@ -122,7 +124,7 @@ for (const d of SEMIS) CATALOG.push({ id: d.kind, cat: d.group === "cap" ? "pass
 // Motors: every DC, gear, vibration and coreless motor, and every servo.
 for (const d of ALL_DC) CATALOG.push({ id: d.kind, cat: "motors", type: "motor", kind: d.kind, price: d.price, tags: `${d.pn} ${d.group} motor moteur injini ${d.box ?? ""} ${d.vib ?? ""}`.toLowerCase(), mgroup: d.group });
 for (const d of SERVOS) CATALOG.push({ id: d.kind, cat: "motors", type: "servo", kind: d.kind, price: d.price, tags: `${d.pn} servo ${d.group === "servo360" ? "360 continuous continu" : ""} ${d.metal ? "metal gear" : ""} moteur injini`.toLowerCase(), mgroup: d.group });
-const MGROUP: Record<string, MotorGroup> = { servo: "servo", turret: "servo", gear: "gear", driver: "drive", relay: "drive", f450: "bldc", esc: "bldc", bldc: "bldc", motor: "dc", stepper: "stepper", vmotor: "vib" };
+const MGROUP: Record<string, MotorGroup> = { servo: "servo", turret: "servo", gear: "gear", driver: "drive", relay: "drive", f450: "bldc", esc: "bldc", bldc: "bldc", motor: "dc", stepper: "stepper", nema17: "stepper", vmotor: "vib" };
 for (const it of CATALOG) if (it.cat === "motors" && !it.mgroup) it.mgroup = MGROUP[it.id] ?? "drive";
 for (const it of CATALOG) if (it.cat === "sensors" && !it.sgroup) it.sgroup = SGROUP[it.id] ?? "touch";
 

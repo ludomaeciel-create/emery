@@ -387,9 +387,15 @@ export interface StepperState {
   rpm: number;
   /** The last change could not turn it (wrong order or too fast). */
   stuck: "" | "order" | "fast";
+  /** A STEP/DIR driver (A4988) instead of four coils: the way it last turned (1 or −1). */
+  dir?: number;
 }
 
 const FULL_STEPS_PER_TURN = 2048;
+/** NEMA 17 on an A4988 (full steps: its MS pins left open): 200 steps a turn. */
+const NEMA_STEPS_PER_TURN = 200;
+/** Steps closer together than this are lost (about 1,000 steps a second unloaded). */
+const NEMA_FASTEST = 1 / 1000;
 /** Shortest time between full steps the motor still follows (s). */
 const FASTEST_STEP = 60 / FULL_STEPS_PER_TURN / 18;
 /**
@@ -416,16 +422,25 @@ export class Steppers {
   onMove: (id: string, s: StepperState) => void = () => {};
   private motors: Motor[] = [];
   private byPin = new Map<number, Motor[]>();
+  /** STEP/DIR drivers: a rising edge on STEP moves one step, DIR says which way. */
+  private drivers: { id: string; step: number | null; dir: number | null; was: boolean; last: number; recent: [number, number][] }[] = [];
   private sig = "";
   constructor(private level: Level, private now: () => number) {}
 
   configure(buses: Bus[]) {
     const list = buses.filter((b) => b.chip === "stepper");
-    const sig = JSON.stringify(list);
+    const sd = buses.filter((b) => b.chip === "stepdir");
+    const sig = JSON.stringify([list, sd]);
     if (sig === this.sig) return;
     this.sig = sig;
     this.byPin.clear();
-    for (const id of [...this.state.keys()]) if (!list.some((b) => b.id === id)) this.state.delete(id);
+    for (const id of [...this.state.keys()]) if (!list.some((b) => b.id === id) && !sd.some((b) => b.id === id)) this.state.delete(id);
+    const num = (v: unknown) => (typeof v === "number" ? v : null);
+    this.drivers = sd.map((b) => ({ id: b.id, step: num(b.pins.STEP), dir: num(b.pins.DIR), was: false, last: -1, recent: [] }));
+    for (const d of this.drivers) {
+      if (!this.state.has(d.id)) this.state.set(d.id, { angle: 0, steps: 0, coils: [false, false, false, false], rpm: 0, stuck: "", dir: 1 });
+      d.was = d.step !== null && this.level(d.step);
+    }
     this.motors = list.map((b) => ({ id: b.id, pins: ["IN1", "IN2", "IN3", "IN4"].map((k) => (typeof b.pins[k] === "number" ? (b.pins[k] as number) : null)), field: null, pending: null, last: -1, recent: [] }));
     for (const m of this.motors) {
       if (!this.state.has(m.id)) this.state.set(m.id, { angle: 0, steps: 0, coils: [false, false, false, false], rpm: 0, stuck: "" });
@@ -436,6 +451,7 @@ export class Steppers {
 
   reset() {
     for (const m of this.motors) (m.field = null), (m.pending = null), (m.last = -1), (m.recent = []);
+    for (const d of this.drivers) (d.was = false), (d.last = -1), (d.recent = []);
     for (const [id, s] of this.state) {
       s.coils = [false, false, false, false];
       s.rpm = 0;
@@ -447,6 +463,34 @@ export class Steppers {
   edge(pin: number) {
     const list = this.byPin.get(pin);
     if (list) for (const m of list) this.read(m);
+    for (const d of this.drivers) if (d.step === pin) this.pulse(d);
+  }
+
+  /** A STEP pin changed: on its rising edge the motor moves one step (if it can keep up). */
+  private pulse(d: (typeof this.drivers)[number]) {
+    const high = this.level(d.step!);
+    const rising = high && !d.was;
+    d.was = high;
+    if (!rising) return;
+    const s = this.state.get(d.id)!;
+    const t = this.now();
+    const way = d.dir !== null && this.level(d.dir) ? 1 : -1;
+    if (d.last >= 0 && t - d.last < NEMA_FASTEST) {
+      s.stuck = "fast";
+      d.last = t;
+      this.onMove(d.id, s);
+      return;
+    }
+    s.stuck = "";
+    s.dir = way;
+    s.steps += way;
+    s.angle += (way * 360) / NEMA_STEPS_PER_TURN;
+    d.recent.push([t, way]);
+    while (d.recent.length && t - d.recent[0][0] > 0.5) d.recent.shift();
+    const span = t - d.recent[0][0];
+    if (d.recent.length > 2 && span > 0) s.rpm = (d.recent.slice(1).reduce((a, r) => a + r[1], 0) / NEMA_STEPS_PER_TURN / span) * 60;
+    d.last = t;
+    this.onMove(d.id, s);
   }
 
   /** Called each frame: a pattern that has stayed is followed; speed falls to 0 when it stops. */
@@ -459,6 +503,14 @@ export class Steppers {
         s.rpm = 0;
         if (s.stuck === "fast") s.stuck = "";
         this.onMove(m.id, s);
+      }
+    }
+    for (const d of this.drivers) {
+      const s = this.state.get(d.id)!;
+      if ((s.rpm || s.stuck) && t - d.last > 0.25) {
+        s.rpm = 0;
+        s.stuck = "";
+        this.onMove(d.id, s);
       }
     }
   }

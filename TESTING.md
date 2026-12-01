@@ -686,3 +686,12 @@ Type menus now on Power, Resistors and capacitors, Chips, Lights and Inputs.
 3. Open the All shelf: it appears at once and only the pictures in view are drawn (scroll to draw more).
 4. Search "MG996R", "servo", "capacitor 100", "condensateur", "regulator 5": the closest names come first; resistors no longer match "capacitor".
 5. A 1 MΩ resistor shows as 1 MΩ (not 1000 kΩ).
+
+## More boards and a NEMA 17 (1 Dec)
+
+1. Parts → **Boards** (10): Arduino Uno, **Arduino Nano**, **Arduino Uno + Sensor Shield v5.0**, Breadboard, flight controller, and five WIRING boards (ESP32 DevKit V1, NodeMCU ESP8266, Raspberry Pi Pico, Arduino Mega 2560, ESP32-CAM). Only one Arduino at a time on the bench.
+2. Nano: same chip as the Uno, same code. An LED from D3 through 220 Ω to GND blinks with `digitalWrite(3, …)`; the Nano's own L light follows pin 13.
+3. Sensor Shield: every pin has G, V, S. An LED from S on pin 3 to G on pin 3 (with 220 Ω) blinks; a pot on VA0 / A0 / GA0 reads ≈ 512 at the middle. All G pins are GND and all V pins are 5 V (12.3 mA / 13.6 mA in the netlist test, same as the Uno). Build it for real says "Arduino pin 3 S", "pin 13 G (GND)".
+4. WIRING boards: they sit on the mat with their pins up; wires can be drawn and checked, the code does not run (the panel says so).
+5. Motors → Stepper motors: **NEMA 17 + A4988**. STEP on D3, DIR on D4: 50 pulses with DIR HIGH then 25 with DIR LOW = 25 steps, 45°; the pointer on the shaft turns; faster than 1,000 steps a second shows "too fast".
+6. A Nano's shopping list asks for a mini-USB / USB-C cable instead of A-to-B.
