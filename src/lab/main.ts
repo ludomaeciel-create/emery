@@ -2432,13 +2432,31 @@ function radarFeed(line: string) {
   if (a < 0 || a > 180 || !(cm >= 0)) return;
   radar.angle = a;
   radar.pts.set(a, { cm, t: performance.now() });
+  if (!radar.open) {
+    const sum = document.getElementById("radar-sum");
+    if (sum) sum.textContent = radarSummary();
+  }
   drawRadar();
 }
 
 /** The radar screen sits under the Browser panel, on the right, clear of the mission card. */
 function placeRadar() {
   const b = document.getElementById("browser"), r = document.getElementById("radar");
-  if (b && r) r.style.top = `${b.offsetTop + b.offsetHeight + 10}px`;
+  if (!b || !r) return;
+  // On a phone the Browser panel is hidden and the radar sits small at the
+  // bottom (lab.css); an inline top would pin it over the bench instead.
+  if (matchMedia("(max-width: 760px)").matches || !b.offsetHeight) {
+    r.style.top = "";
+    return;
+  }
+  r.style.top = `${b.offsetTop + b.offsetHeight + 10}px`;
+}
+
+/** What the folded radar header shows: the last angle and distance, so it still helps when small. */
+function radarSummary() {
+  const last = radar.pts.get(radar.angle);
+  if (radar.angle < 0 || !last) return `0–${radar.range} cm`;
+  return `${radar.angle}° · ${last.cm > radar.range ? "—" : `${Math.round(last.cm)} cm`}`;
 }
 
 function renderRadar() {
@@ -2448,9 +2466,11 @@ function renderRadar() {
   el.hidden = !has;
   clear(el);
   if (!has) return;
-  el.append(h("button", { class: "lab-br-head", "aria-expanded": String(radar.open), onclick: () => { radar.open = !radar.open; renderRadar(); } },
+  el.classList.toggle("folded", !radar.open);
+  el.append(h("button", { class: "lab-br-head", "aria-expanded": String(radar.open), title: lt(radar.open ? "lab.radar.fold" : "lab.radar.unfold"), onclick: () => { radar.open = !radar.open; renderRadar(); } },
     h("b", { text: lt("lab.radar.title") }),
-    h("span", { class: "lab-br-count", text: `0–${radar.range} cm` })));
+    h("span", { class: "lab-br-count", id: "radar-sum", text: radar.open ? `0–${radar.range} cm` : radarSummary() }),
+    h("span", { class: "lab-radar-fold", "aria-hidden": "true", text: radar.open ? "−" : "+" })));
   if (!radar.open) return;
   const cv = h("canvas", { id: "radar-canvas", class: "lab-radar-cv" }) as HTMLCanvasElement;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -5104,7 +5124,7 @@ async function keepWork() {
 }
 
 /** Opens what was open last time; false if there is nothing to go back to. */
-function restoreLast(): boolean {
+function restoreLast(quiet = false): boolean {
   const s = readAutosave(me.id);
   if (!s || !s.circuit.parts.length) return false;
   if (s.open.kind === "ready") {
@@ -5128,7 +5148,7 @@ function restoreLast(): boolean {
   renderTop();
   renderCode();
   setTimeout(() => bench.setView("home"), 60);
-  toast(lt("lab.mem.back", { name: projectTitle() }));
+  if (!quiet) toast(lt("lab.mem.back", { name: projectTitle() }));
   return true;
 }
 
@@ -6810,7 +6830,7 @@ async function start() {
     // The work that was on the bench is kept in My projects first.
     const linked = linkedProject();
     if (linked) {
-      restoreLast();
+      restoreLast(true);
       openReady(linked);
     } else if (!restoreLast()) openReady(READY[0]);
     void refreshSaved();

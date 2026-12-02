@@ -705,3 +705,12 @@ Type menus now on Power, Resistors and capacitors, Chips, Lights and Inputs.
    - Write "voiture robot" → one button. Tap it: Emery Lab opens on the robot car, in French.
 3. Lab link: `lab.html?p=sonar_radar&lang=fr` opens Radar sonar in French; the address bar is tidied to `lab.html`, so a reload doesn't reopen it. The work that was on the bench is kept in My projects.
 4. Write a question ("why does my LED not light?") → "I can't answer questions yet" plus the LED projects. Send a photo → "coming soon".
+
+## Phones: radar and zoom (2 Dec)
+
+1. Phone held upright, open `lab.html?p=sonar_radar`:
+   - The radar screen is small in the bottom-left corner, not over the bench.
+   - Tap its title (or −) to fold it to one line, which shows the last angle and distance. Tap + to open it again.
+   - In the test room it sits in the same corner.
+2. Phone held upright, open `lab.html?p=quad_f450`: the whole drone fits on the screen, and pinching out goes further back than before. The haze no longer hides it from far away.
+3. A Telegram link to a project opens that project without the "Welcome back" message about the previous one.

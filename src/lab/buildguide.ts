@@ -82,6 +82,7 @@ export class BuildGuide {
       this.bench = new Bench(this.screen!.querySelector<HTMLElement>(".bg-view")!);
       this.bench.onFrame = () => this.placeLabels();
       // Room to step back for big projects (a drone frame is 45 cm across), and no haze close by.
+      this.bench.maxFloor = 4000;
       this.bench.controls.maxDistance = 4000;
       const fog = this.bench.scene.fog;
       if (fog instanceof THREE.Fog) (fog.near = 3000), (fog.far = 9000);

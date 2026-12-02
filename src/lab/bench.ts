@@ -106,7 +106,7 @@ export class Bench {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 60;
-    this.controls.maxDistance = 1000;
+    this.controls.maxDistance = this.maxFloor;
     this.controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never under the desk
     this.controls.addEventListener("start", () => {
       this.tween = null;
@@ -223,6 +223,30 @@ export class Bench {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.roomToStepBack();
+  }
+
+  /** How far the camera may always step back (the build guide asks for more). */
+  maxFloor = 1000;
+
+  /**
+   * On a narrow phone held upright, showing a whole drone or car needs the
+   * camera much further away than on a PC, so the farthest zoom follows the
+   * screen's shape and what is on the bench: always far enough to see it all.
+   */
+  private roomToStepBack() {
+    const far = Math.max(this.maxFloor, this.fitDistance(this.radius) * 1.6);
+    this.controls.maxDistance = far;
+    // The haze must stay behind what is on the bench, even from far away.
+    const fog = this.scene.fog;
+    if (fog instanceof THREE.Fog) {
+      fog.near = Math.max(fog.near, far * 0.8);
+      fog.far = Math.max(fog.far, far * 1.8);
+    }
+    if (this.camera.far < far * 3) {
+      this.camera.far = far * 3;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   // ─── Camera ──────────────────────────────────────────────────────────────────
@@ -257,6 +281,7 @@ export class Bench {
     }
     box.getCenter(this.center);
     this.radius = Math.max(60, box.getSize(new THREE.Vector3()).length() / 2);
+    this.roomToStepBack();
   }
 
   /** Look from a direction; `closer` below 1 comes nearer (0.6 = 60% of the distance that shows everything). */
