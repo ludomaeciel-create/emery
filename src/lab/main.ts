@@ -80,6 +80,13 @@ const pressed = new Set<string>();
 let running = false;
 let wireColor: string | null = null;
 
+/**
+ * The phone layout (panels slide over the bench, a bar at the bottom): a narrow
+ * screen, a phone turned sideways (short), or a tablet held upright, where three
+ * columns would leave the bench a thin strip. Same test as lab.css.
+ */
+const PHONE_Q = "(max-width: 760px), (max-height: 500px), (orientation: portrait) and (max-width: 1100px)";
+
 const ui = {
   codeOpen: false,
   leftTab: "parts" as "parts" | "projects" | "course",
@@ -94,7 +101,7 @@ const ui = {
   guideOpen: false,
   /** What the last "Check my work" said, for the step it checked. */
   guideCheck: null as null | { step: number; ok: boolean; issues: string[] },
-  compassFolded: window.matchMedia("(max-width: 760px)").matches,
+  compassFolded: window.matchMedia(PHONE_Q).matches,
   hintOpen: false,
   serial: [] as string[],
   history: [] as PinChange[],
@@ -1119,7 +1126,7 @@ function toggle(side: "left" | "right") {
 
 // ─── Phones: the side panels slide over the bench, a bar at the bottom opens them ───
 
-const PHONE = window.matchMedia("(max-width: 760px)");
+const PHONE = window.matchMedia(PHONE_Q);
 const COARSE = window.matchMedia("(pointer: coarse)");
 
 function phonePanel(side: "left" | "right" | null) {
@@ -1146,6 +1153,7 @@ function renderPhoneNav() {
   );
 }
 PHONE.addEventListener("change", () => phonePanel(null));
+window.addEventListener("resize", () => requestAnimationFrame(placeBrowser));
 
 let toastTimer = 0;
 function toast(text: string) {
@@ -2097,7 +2105,16 @@ function placeBrowser() {
   const el = document.getElementById("browser");
   const hb = document.getElementById("handbar");
   if (!el) return;
-  el.style.top = hb && hb.style.display !== "none" && hb.offsetHeight ? `${hb.offsetHeight + 24}px` : "14px";
+  let top = hb && hb.style.display !== "none" && hb.offsetHeight ? hb.offsetHeight + 24 : 14;
+  // On a narrower bench (a tablet, a small laptop) the mission card and the
+  // Browser would sit on top of each other: then the Browser goes under it.
+  const mi = document.getElementById("mission");
+  if (mi && mi.offsetHeight && mi.style.display !== "none") {
+    const a = mi.getBoundingClientRect(), b = el.getBoundingClientRect();
+    if (b.width && a.right + 8 > b.left && a.left < b.right) top = Math.max(top, mi.offsetTop + mi.offsetHeight + 10);
+  }
+  el.style.top = `${top}px`;
+  requestAnimationFrame(placeRadar);
 }
 
 // ─── Drone ESC and brushless motor ──────────────────────────────────────────────
@@ -2445,7 +2462,7 @@ function placeRadar() {
   if (!b || !r) return;
   // On a phone the Browser panel is hidden and the radar sits small at the
   // bottom (lab.css); an inline top would pin it over the bench instead.
-  if (matchMedia("(max-width: 760px)").matches || !b.offsetHeight) {
+  if (matchMedia(PHONE_Q).matches || !b.offsetHeight) {
     r.style.top = "";
     return;
   }
@@ -2570,6 +2587,7 @@ function renderBrowser() {
     ...circuit.links.map((l) => ({ id: l.id, type: l.type as string })),
   ];
   const chev = (open: boolean) => icon(`<path d="${open ? "M5 7l4 4 4-4" : "M7 5l4 4-4 4"}" stroke="currentColor" stroke-width="1.6" fill="none"/>`, 12);
+  el.classList.toggle("folded", !browser.open);
   el.append(h("button", { class: "lab-br-head", "aria-expanded": String(browser.open), onclick: () => { browser.open = !browser.open; renderBrowser(); } },
     icon(`<path d="M3 5h12M3 9h12M3 13h12" stroke="currentColor" stroke-width="1.6"/>`, 16),
     h("b", { text: lt("lab.br.title") }),
@@ -3205,6 +3223,11 @@ function lookFrom(go: () => void) {
 // ─── Mission card (ready projects) ─────────────────────────────────────────────
 
 function renderMission() {
+  renderMissionCard();
+  requestAnimationFrame(placeBrowser);
+}
+
+function renderMissionCard() {
   const m = $("#mission");
   if (!m) return;
   clear(m);
@@ -6640,9 +6663,9 @@ function buildForReal(tab: "shop" | "wire" | "code" | "check" = "shop") {
         const link = (text: string, url: string) => h("button", { class: "lab-real-link", text, onclick: () => openLink(url) });
         t.append(h("tr", {},
           h("td", { text: r.name }),
-          h("td", { class: "num", text: String(r.qty) }),
-          h("td", { class: "num", text: sh.each ? money(sh.each) : "—" }),
-          h("td", { class: "num", text: sh.pack ? `${money(sh.packPrice!)} · ${lt("lab.real.packOf", { n: sh.pack })}` : money(cost) }),
+          h("td", { class: "num", "data-l": lt("lab.shop.qty"), text: String(r.qty) }),
+          h("td", { class: "num", "data-l": lt("lab.shop.each"), text: sh.each ? money(sh.each) : "—" }),
+          h("td", { class: "num", "data-l": lt("lab.shop.total"), text: sh.pack ? `${money(sh.packPrice!)} · ${lt("lab.real.packOf", { n: sh.pack })}` : money(cost) }),
           h("td", {}, h("div", { class: "lab-real-links" },
             link("Amazon", `https://www.amazon.com/s?k=${q}`),
             link("AliExpress", `https://www.aliexpress.com/wholesale?SearchText=${q}`),

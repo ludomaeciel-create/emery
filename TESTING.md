@@ -714,3 +714,18 @@ Type menus now on Power, Resistors and capacitors, Chips, Lights and Inputs.
    - In the test room it sits in the same corner.
 2. Phone held upright, open `lab.html?p=quad_f450`: the whole drone fits on the screen, and pinching out goes further back than before. The haze no longer hides it from far away.
 3. A Telegram link to a project opens that project without the "Welcome back" message about the previous one.
+
+## Every screen size (3 Dec)
+
+Checked with an automatic sweep at 7 sizes (small phone 360×740, iPhone 390×844,
+phone sideways 844×390, iPad 820×1180, iPad sideways 1180×820, laptop 1440×900,
+big screen 1920×1080) across the lab, the tabs, the course, the menus, the dialogs,
+the test room, the radar, the build guide and the "Build it for real" list.
+
+- Phone sideways now uses the phone layout (bottom bar, slide-in panels) in a compact
+  form, instead of the squeezed desktop layout.
+- iPad held upright uses the phone layout too, so the bench is no longer a thin strip.
+- The Browser panel moves below the mission card when they would overlap.
+- "Build it for real" shows each part as a card on phones (no cut-off columns).
+- Floating tools (multimeter, guide, radar) never run off the top or bottom.
+- The build guide shows the 3D view and the step side by side on a sideways phone.
