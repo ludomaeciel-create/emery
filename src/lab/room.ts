@@ -23,6 +23,18 @@ import { Street } from "./street";
 /** Phones and tablets: fewer pixels and smaller shadows, so the 3D stays smooth. */
 const LIGHT = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
+/** Can this GPU reverse its depth buffer (EXT_clip_control)? */
+function hasClipControl() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    const ok = !!gl?.getExtension("EXT_clip_control");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 // The car's living room: 5 × 4 m, walls cut away low so you can see in.
 const ROOM_W = 5000, ROOM_D = 4000, WALL = 900;
 const BOX = 150; // the boxes are 15 cm cubes
@@ -140,6 +152,7 @@ type Solid = ({ kind: "cyl"; x: number; z: number; r: number; y0: number; y1: nu
 export class TestRoom {
   readonly el: HTMLElement;
   private renderer: THREE.WebGLRenderer;
+  private frames = 0;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
@@ -225,13 +238,17 @@ export class TestRoom {
   constructor(host: HTMLElement) {
     this.el = host;
     // A log depth buffer: the drone world reaches kilometres away and stays sharp up close.
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-    this.renderer.setPixelRatio(Math.min(LIGHT ? 1.5 : 2, window.devicePixelRatio || 1));
+    // On phones the log depth buffer is slow (every pixel writes its own depth, so the GPU
+    // cannot skip hidden ones). A reversed depth buffer is as sharp far away and costs
+    // nothing, where the phone's GPU has it; elsewhere the log one stays.
+    const reversed = LIGHT && hasClipControl();
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: !reversed, reverseDepthBuffer: reversed });
+    this.renderer.setPixelRatio(Math.min(LIGHT ? 1.25 : 2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     host.append(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(42, 1, 10, 30_000_000);
     this.camera.position.set(-1250, 1050, 1350);
@@ -1277,6 +1294,8 @@ export class TestRoom {
       this.seenMark.scale.setScalar(seen.r + 30);
     }
     const w = this.words;
+    // Something seen but past what the sensor can measure is "nothing" too, never "Infinity cm".
+    if (seen && !Number.isFinite(mm)) return void this.onStatus(`${this.turretAngle}° · ${w.nothing ?? "nothing"}`, "warn");
     this.onStatus(seen ? `${this.turretAngle}° · ${w[`thing.${seen.name}`] ?? seen.name} · ${Math.round(mm / 10)} cm` : `${this.turretAngle}° · ${w.nothing ?? "nothing"}`, seen ? "ok" : "warn");
   }
 
@@ -1371,6 +1390,12 @@ export class TestRoom {
       else if (this.mode === "radar") this.radarStep(dt);
       else if (this.mode === "street") this.streetStep(dt);
       this.cameraStep();
+      // Phones: the shadows are redrawn every third frame, not every frame (the scene is
+      // drawn twice when they are); a shadow two frames late is invisible, the speed is not.
+      if (LIGHT) {
+        this.renderer.shadowMap.autoUpdate = false;
+        if (++this.frames % 3 === 0) this.renderer.shadowMap.needsUpdate = true;
+      }
       this.renderer.render(this.scene, this.camera);
     };
     this.showGates();
@@ -1387,6 +1412,17 @@ export class TestRoom {
   /** Where the car is (for checks). */
   state() {
     return { x: Math.round(this.x), z: Math.round(this.z), heading: Math.round((this.heading * 180) / Math.PI), vl: Math.round(this.vl), vr: Math.round(this.vr), bumped: this.bumped };
+  }
+
+  /** What one frame of the room draws (for the speed checks). */
+  drawInfo() {
+    let lights = 0, shadowLights = 0, meshes = 0;
+    this.scene.traverse((o) => {
+      if ((o as THREE.Light).isLight) { lights++; if (o.castShadow) shadowLights++; }
+      if ((o as THREE.Mesh).isMesh && o.visible) meshes++;
+    });
+    const r = this.renderer.info.render;
+    return { calls: r.calls, triangles: r.triangles, lights, shadowLights, meshes, ratio: this.renderer.getPixelRatio(), size: [this.renderer.domElement.width, this.renderer.domElement.height] };
   }
 
   get isOpen() {

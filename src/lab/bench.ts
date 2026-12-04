@@ -79,9 +79,10 @@ export class Bench {
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIGHT ? 1.5 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIGHT ? 1.25 : 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Soft shadows cost a phone a lot of frames; the plain kind looks almost the same.
+    this.renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     host.prepend(this.renderer.domElement);
 

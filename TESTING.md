@@ -729,3 +729,14 @@ the test room, the radar, the build guide and the "Build it for real" list.
 - "Build it for real" shows each part as a card on phones (no cut-off columns).
 - Floating tools (multimeter, guide, radar) never run off the top or bottom.
 - The build guide shows the 3D view and the step side by side on a sideways phone.
+
+## Sideways phones, drone pads, radar, speed (4 Dec)
+
+- Sideways phone: the tool row folds away (tap a tab to open it, picking a tool closes it).
+- Test room on a sideways phone fills the screen under the top bar; "Close" brings the lab back.
+- "⛶ Full screen" hides the phone's browser bars (Android; iPhones don't allow it for pages).
+- Drone pads: smaller on sideways and narrow phones, Arm and Fast stacked in the middle.
+- Radar screen: drag its title to move it anywhere; − and + make it smaller or bigger.
+- Fixed: a traffic-light card showed in the drone and radar rooms; the radar status said "Infinity cm".
+- Speed on phones: sharper-than-needed rendering cut (pixel ratio 1.25), plain shadows redrawn every
+  third frame, and a reversed depth buffer instead of the slow log one where the phone supports it.

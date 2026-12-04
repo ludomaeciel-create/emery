@@ -86,6 +86,8 @@ let wireColor: string | null = null;
  * columns would leave the bench a thin strip. Same test as lab.css.
  */
 const PHONE_Q = "(max-width: 760px), (max-height: 500px), (orientation: portrait) and (max-width: 1100px)";
+/** A sideways phone has little height: the tool row folds away and opens when a tab is tapped. */
+const SIDEWAYS = matchMedia("(max-height: 500px) and (min-width: 561px)");
 
 const ui = {
   codeOpen: false,
@@ -1154,6 +1156,10 @@ function renderPhoneNav() {
 }
 PHONE.addEventListener("change", () => phonePanel(null));
 window.addEventListener("resize", () => requestAnimationFrame(placeBrowser));
+document.addEventListener("fullscreenchange", () => {
+  for (const b of document.querySelectorAll<HTMLElement>(".lab-full")) b.textContent = `⛶ ${lt(document.fullscreenElement ? "lab.fullExit" : "lab.full")}`;
+});
+SIDEWAYS.addEventListener("change", () => { document.body.classList.remove("rb-open"); renderRibbon(); });
 
 let toastTimer = 0;
 function toast(text: string) {
@@ -1974,11 +1980,16 @@ function renderRibbon() {
   clear(r);
   const tabs = h("div", { class: "lab-ribbon-tabs", role: "tablist" });
   for (const [id, key] of [["build", "lab.rb.build"], ["lab", "lab.rb.lab"], ["view", "lab.rb.view"], ["project", "lab.rb.project"]] as [Tab, LabKey][])
-    tabs.append(h("button", { class: `lab-rtab${ui.tab === id ? " on" : ""}`, role: "tab", text: lt(key), onclick: () => { ui.tab = id; renderRibbon(); } }));
+    tabs.append(h("button", { class: `lab-rtab${ui.tab === id ? " on" : ""}`, role: "tab", text: lt(key), onclick: () => {
+      if (SIDEWAYS.matches) document.body.classList.toggle("rb-open", ui.tab !== id || !document.body.classList.contains("rb-open"));
+      ui.tab = id;
+      renderRibbon();
+    } }));
+  if (SIDEWAYS.matches) tabs.append(fullChip());
   const row = h("div", { class: "lab-ribbon-row" });
   const group = (key: LabKey, ...items: (HTMLElement | null)[]) => h("div", { class: "lab-group" }, h("div", { class: "lab-group-items" }, ...items), h("span", { class: "lab-group-name", text: lt(key) }));
   const tool = (key: LabKey, ic: string, act: (() => void) | null, on = false, hint = "") =>
-    h("button", { class: `lab-tool${on ? " on" : ""}`, title: hint ? `${lt(key)} (${hint})` : lt(key), disabled: !act, onclick: () => act?.() }, icon(ic), h("span", { text: lt(key) }));
+    h("button", { class: `lab-tool${on ? " on" : ""}`, title: hint ? `${lt(key)} (${hint})` : lt(key), disabled: !act, onclick: () => { if (SIDEWAYS.matches) document.body.classList.remove("rb-open"); act?.(); } }, icon(ic), h("span", { text: lt(key) }));
   const sel = selected ? partOf(selected) : undefined;
   const canEdit = !running;
 
@@ -2283,11 +2294,23 @@ function pressCrossingButton() {
   }, 350);
 }
 
+/** Full screen hides the phone's own browser bars: on a sideways phone that is a third of the screen back. */
+function fullChip() {
+  const b = h("button", { class: "lab-chip lab-full", hidden: document.fullscreenEnabled ? undefined : "" });
+  b.textContent = `⛶ ${lt(document.fullscreenElement ? "lab.fullExit" : "lab.full")}`;
+  b.addEventListener("click", () => {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+    else void document.documentElement.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {});
+  });
+  return b;
+}
+
 function toggleRoom() {
   const el = $("#room");
   if (room?.isOpen) {
     room.close();
     el.hidden = true;
+    document.body.classList.remove("room-on");
     bench.paused = false;
     bench.wake();
     $("#radar").classList.remove("over-room");
@@ -2341,6 +2364,7 @@ function toggleRoom() {
         mini,
         cams,
         h("button", { class: "lab-chip", id: "room-reset", text: lt("lab.room.reset"), "data-k": "lab.room.reset", onclick: () => { room?.reset(); showApproach(); } }),
+        fullChip(),
         h("button", { class: "lab-chip", text: lt("lab.room.close"), "data-k": "lab.room.close", onclick: toggleRoom })),
       view);
     room = new TestRoom(view);
@@ -2360,8 +2384,9 @@ function toggleRoom() {
     const turnL = `<path d="M5 6a5 5 0 1 1-1 6" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M8 3L4 6l4 2z" fill="currentColor"/>`;
     view.append(h("div", { class: "lab-pads", id: "room-pads", hidden: "" },
       h("div", { class: "lab-pad" }, h("i"), hold("ArrowUp", up), h("i"), hold("q", turnL), h("i"), hold("e", turnR), h("i"), hold("ArrowDown", dn), h("i")),
-      h("button", { class: "lab-pad-arm", text: lt("lab.room.arm"), "data-k": "lab.room.arm", onclick: () => room?.toggleArm() }),
-      h("button", { class: "lab-pad-arm", text: `⚡ ${lt("lab.room.fast")}`, "data-k": "lab.room.fast", "data-pre": "⚡ ", onclick: () => room?.toggleFast() }),
+      h("div", { class: "lab-pad-mid" },
+        h("button", { class: "lab-pad-arm", text: lt("lab.room.arm"), "data-k": "lab.room.arm", onclick: () => room?.toggleArm() }),
+        h("button", { class: "lab-pad-arm", text: `⚡ ${lt("lab.room.fast")}`, "data-k": "lab.room.fast", "data-pre": "⚡ ", onclick: () => room?.toggleFast() })),
       h("div", { class: "lab-pad" }, h("i"), hold("w", up), h("i"), hold("a", lf), h("i"), hold("d", rt), h("i"), hold("s", dn), h("i"))));
     // The street's "what's happening" card: the light now, and what it means for cars and people.
     view.append(h("div", { class: "lab-room-light", id: "room-light", hidden: "" },
@@ -2389,6 +2414,7 @@ function toggleRoom() {
     };
   }
   configureRoom();
+  document.body.classList.add("room-on");
   room.open();
   bench.paused = true; // hidden behind the room: no need to draw it
   // The car drives on the code, so the code must run: start it rather than show a car that never moves.
@@ -2438,7 +2464,8 @@ function configureRoom() {
 // Like the computer screen of a real sonar radar: the Arduino only measures and
 // prints; this screen listens to the serial lines and draws them.
 
-const radar = { open: true, angle: -1, range: 30, pts: new Map<number, { cm: number; t: number }>(), raf: 0 };
+const radar = { open: true, angle: -1, range: 30, pts: new Map<number, { cm: number; t: number }>(), raf: 0, size: 1, pos: null as null | { x: number; y: number }, dragged: false };
+const RADAR_SIZES = [0.7, 0.85, 1, 1.25, 1.5, 1.8];
 const RADAR_W = 270, RADAR_H = 156, RADAR_FADE = 4000;
 
 /** "45,23" or "45 23.5" or "angle: 45, cm: 23": the first two numbers are angle and cm. */
@@ -2462,11 +2489,51 @@ function placeRadar() {
   if (!b || !r) return;
   // On a phone the Browser panel is hidden and the radar sits small at the
   // bottom (lab.css); an inline top would pin it over the bench instead.
+  if (radar.pos) return keepRadarIn();
   if (matchMedia(PHONE_Q).matches || !b.offsetHeight) {
     r.style.top = "";
     return;
   }
   r.style.top = `${b.offsetTop + b.offsetHeight + 10}px`;
+}
+
+/** A radar screen the user dragged stays where they put it, but never off the screen. */
+function keepRadarIn() {
+  const r = document.getElementById("radar");
+  const host = r?.offsetParent as HTMLElement | null;
+  if (!r || !host || !radar.pos) return;
+  const x = Math.max(4, Math.min(radar.pos.x, host.clientWidth - r.offsetWidth - 4));
+  const y = Math.max(4, Math.min(radar.pos.y, host.clientHeight - Math.min(r.offsetHeight, 60) - 4));
+  Object.assign(r.style, { left: `${x}px`, top: `${y}px`, right: "auto", bottom: "auto" });
+}
+
+/** Drag the radar by its title, with a finger or a mouse. A short tap still folds it. */
+function radarDrag(head: HTMLElement) {
+  head.style.touchAction = "none";
+  head.addEventListener("pointerdown", (e) => {
+    const r = document.getElementById("radar");
+    if (!r || (e.target as HTMLElement).closest(".lab-radar-fold")) return;
+    const sx = e.clientX, sy = e.clientY, ox = r.offsetLeft, oy = r.offsetTop;
+    let moving = false;
+    radar.dragged = false;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy;
+      if (!moving && Math.hypot(dx, dy) < 8) return;
+      if (!moving) { moving = true; r.classList.add("moved"); }
+      radar.pos = { x: ox + dx, y: oy + dy };
+      keepRadarIn();
+    };
+    // The finger leaves the title as soon as it moves: follow it on the whole window.
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      radar.dragged = moving;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  });
 }
 
 /** What the folded radar header shows: the last angle and distance, so it still helps when small. */
@@ -2484,19 +2551,32 @@ function renderRadar() {
   clear(el);
   if (!has) return;
   el.classList.toggle("folded", !radar.open);
-  el.append(h("button", { class: "lab-br-head", "aria-expanded": String(radar.open), title: lt(radar.open ? "lab.radar.fold" : "lab.radar.unfold"), onclick: () => { radar.open = !radar.open; renderRadar(); } },
+  el.style.setProperty("--rs", String(radar.size));
+  const fold = () => { if (radar.dragged) { radar.dragged = false; return; } radar.open = !radar.open; renderRadar(); };
+  const head = h("button", { class: "lab-br-head lab-radar-head", "aria-expanded": String(radar.open), title: `${lt(radar.open ? "lab.radar.fold" : "lab.radar.unfold")} · ${lt("lab.radar.drag")}`, onclick: fold },
+    h("span", { class: "lab-radar-grip", "aria-hidden": "true", text: "⠿" }),
     h("b", { text: lt("lab.radar.title") }),
     h("span", { class: "lab-br-count", id: "radar-sum", text: radar.open ? `0–${radar.range} cm` : radarSummary() }),
-    h("span", { class: "lab-radar-fold", "aria-hidden": "true", text: radar.open ? "−" : "+" })));
+    h("span", { class: "lab-radar-fold", "aria-hidden": "true", text: radar.open ? "▾" : "▸" }));
+  radarDrag(head);
+  el.append(head);
+  requestAnimationFrame(keepRadarIn);
   if (!radar.open) return;
   const cv = h("canvas", { id: "radar-canvas", class: "lab-radar-cv" }) as HTMLCanvasElement;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const dpr = Math.min(2, window.devicePixelRatio || 1) * Math.max(1, radar.size);
   cv.width = RADAR_W * dpr;
   cv.height = RADAR_H * dpr;
+  const resize = (d: number) => {
+    const i = Math.max(0, Math.min(RADAR_SIZES.length - 1, RADAR_SIZES.indexOf(radar.size) + d));
+    radar.size = RADAR_SIZES[i];
+    renderRadar();
+  };
+  const smaller = h("button", { class: "lab-radar-zoom", title: lt("lab.radar.smaller"), "aria-label": lt("lab.radar.smaller"), text: "−", disabled: radar.size === RADAR_SIZES[0] ? "" : undefined, onclick: () => resize(-1) });
+  const bigger = h("button", { class: "lab-radar-zoom", title: lt("lab.radar.bigger"), "aria-label": lt("lab.radar.bigger"), text: "+", disabled: radar.size === RADAR_SIZES[RADAR_SIZES.length - 1] ? "" : undefined, onclick: () => resize(1) });
   const range = h("select", { class: "lab-select", title: lt("lab.radar.range") }) as HTMLSelectElement;
   for (const r of [20, 30, 50, 100, 200, 300, 400]) range.append(h("option", { value: String(r), text: `${r} cm`, selected: r === radar.range ? "" : undefined }));
   range.addEventListener("change", () => { radar.range = Number(range.value); renderRadar(); });
-  el.append(cv, h("div", { class: "lab-radar-foot" }, h("span", { class: "lab-muted small", text: lt("lab.radar.hint") }), range));
+  el.append(cv, h("div", { class: "lab-radar-foot" }, h("span", { class: "lab-muted small", text: lt("lab.radar.hint") }), smaller, bigger, range));
   drawRadar();
 }
 
@@ -6906,6 +6986,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
   // Test hook for the automated browser checks (never present inside Emery).
   (window as unknown as { __lab: unknown }).__lab = {
     circuit: () => circuit,
+    roomInfo: () => room?.drawInfo(),
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
