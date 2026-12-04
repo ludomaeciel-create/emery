@@ -85,6 +85,8 @@ let wireColor: string | null = null;
  * screen, a phone turned sideways (short), or a tablet held upright, where three
  * columns would leave the bench a thin strip. Same test as lab.css.
  */
+/** Always the newest Windows installer: the release workflow publishes it under this fixed name. */
+const PC_APP_URL = "https://github.com/ludomaeciel-create/emery/releases/latest/download/Emery-Windows-setup.exe";
 const PHONE_Q = "(max-width: 760px), (max-height: 500px), (orientation: portrait) and (max-width: 1100px)";
 /** A sideways phone has little height: the tool row folds away and opens when a tab is tapped. */
 const SIDEWAYS = matchMedia("(max-height: 500px) and (min-width: 561px)");
@@ -1212,6 +1214,7 @@ function renderTop() {
     h("button", { class: "lab-btn real", onclick: () => buildForReal() },
       icon(`<path d="M3 5h12l-1.4 7H4.4z M6 15.5a1 1 0 1 0 0.01 0M12 15.5a1 1 0 1 0 0.01 0M3 5L2.3 2.5H1" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/>`, 16),
       h("span", { text: lt("lab.real.title") })),
+    IS_TAURI ? "" : h("a", { class: "lab-btn pc", href: PC_APP_URL, title: lt("lab.pcapp.hint"), text: `⬇ ${lt("lab.pcapp")}` }),
     h("button", { class: "lab-btn", text: lt("lab.save"), onclick: () => saveDialog() }),
     h("button", { class: "lab-btn more", id: "morebtn", title: lt("lab.more.title"), "aria-label": lt("lab.more.title"), "aria-haspopup": "menu", onclick: (e: Event) => { e.stopPropagation(); toggleMoreMenu(); } },
       icon(`<circle cx="4" cy="9" r="1.4" fill="currentColor"/><circle cx="9" cy="9" r="1.4" fill="currentColor"/><circle cx="14" cy="9" r="1.4" fill="currentColor"/>`, 18)),
@@ -4764,6 +4767,8 @@ function toggleMoreMenu() {
       h("button", { class: "lab-fm-item", role: "menuitemradio", "aria-checked": String(labLang() === code), onclick: () => { closeFileMenu(); setLangTo(code); } },
         h("span", { text: name }), labLang() === code ? h("i", { class: "lab-fm-on on", text: "✓" }) : null);
     return [
+      IS_TAURI ? null : item("lab.pcapp.long", () => { location.href = PC_APP_URL; }),
+      IS_TAURI ? null : line(),
       item("lab.tool.undo", undo, "Ctrl+Z", !history.length),
       item("lab.tool.redo", redo, "Ctrl+Y", !future.length),
       line(),

@@ -317,6 +317,7 @@ body.focus .lab-rail { display: none !important; }
 /* Top bar: Build it for real and the ⋯ menu */
 .lab-btn.real { display: flex; align-items: center; gap: 7px; background: #23324a; border-color: #34507a; }
 .lab-btn.real:hover { background: #2c4062; }
+.lab-btn.pc { display: inline-flex; align-items: center; text-decoration: none; color: inherit; }
 .lab-btn.more { display: grid; place-items: center; width: 38px; padding: 0; }
 .lab-btn.more.on { background: var(--card); }
 .lab-fm-on { font-style: normal; font: 600 11.5px var(--mono); color: var(--muted); }
