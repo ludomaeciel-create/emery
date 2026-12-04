@@ -1,0 +1,56 @@
+# Builds the Windows installer (Emery-Windows-setup.exe) on GitHub's own Windows
+# computers, so nobody has to install Node, Rust or run commands to get the app.
+#
+# Runs when a version tag is pushed (git tag v2.0.1 && git push --tags), or by hand:
+# GitHub → Actions → "Windows app" → Run workflow.
+# The installer lands on the GitHub Release for that version.
+name: Windows app
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the app and its installer
+        run: npx tauri build
+
+      - name: Name the installer
+        run: node scripts/pack.mjs
+
+      - name: Keep the installer with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: Emery-Windows-setup
+          path: release/*.exe
+
+      - name: Put it on the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in v*) ;; *) tag="v$version" ;; esac
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Emery $version" --notes "Download **Emery-Windows-setup.exe**, open it, and follow the steps. Windows may say it protected your PC: click **More info → Run anyway** (the app is not code-signed yet)."
+          gh release upload "$tag" release/*.exe --clobber

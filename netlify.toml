@@ -1,0 +1,8 @@
+# Netlify builds the web Lab by itself on every push to main once the site is
+# linked to this GitHub repo (Site configuration → Build & deploy → Link repository).
+[build]
+  command = "npm run lab:web"
+  publish = "dist-web"
+
+[build.environment]
+  NODE_VERSION = "20"
