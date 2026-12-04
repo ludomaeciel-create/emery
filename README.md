@@ -6,6 +6,26 @@ what they did, and — soon — handles everyday tasks by voice.
 
 > Version 2.0 — in development.
 
+## Download (Windows)
+
+**[Download Emery for Windows](https://github.com/ludomaeciel-create/emery/releases/latest/download/Emery-Windows-setup.exe)**
+— open the file and follow the steps. Nothing else to install. The Lab is inside
+(tray icon → Lab), with sending code to a real Arduino.
+
+Windows may say *"Windows protected your PC"*: click **More info → Run anyway**.
+That appears because the app is not code-signed yet.
+
+Or use the Lab in a browser, on any phone or computer: https://teal-muffin-125dcb.netlify.app/lab.html
+
+## Releasing a new version (maintainers)
+
+1. Raise `version` in `src-tauri/tauri.conf.json` (e.g. 2.0.1) and commit.
+2. `git tag v2.0.1` then `git push --tags`.
+3. GitHub builds the installer by itself (Actions → "Windows app", ~15 min) and puts
+   it on the release. The download link above always gives the newest one.
+
+The web Lab needs nothing: Netlify rebuilds it on every push to `main`.
+
 ## Run it on your PC (development build)
 
 You need **Node.js 20+**, **Rust**, **Git** and the **Microsoft C++ Build Tools**.
