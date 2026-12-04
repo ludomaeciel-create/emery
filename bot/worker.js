@@ -1,20 +1,27 @@
 // Built by "npm run bot:build" from bot/worker.src.js. Do not edit: edit worker.src.js.
-// Emery Lab on Telegram — first version (no AI yet).
+// Emery Lab on Telegram.
 //
 // What it does:
 //   /start      a welcome, with buttons: open the lab, the projects, the language
 //   /projects   every ready project; each button opens it in Emery Lab
 //   /language   English, Français or Kiswahili
-//   any text    finds the projects that match ("robot car", "led", "radar")
+//   /new        forget this conversation and start fresh
+//   any text    with an AI key: Emery answers (any question), plus buttons for the
+//               matching projects. Without one: finds the matching projects.
 //   a photo     says photo checking is coming
 //
 // It runs as a Cloudflare Worker (free). Settings in the Worker (see README.md):
-//   BOT_TOKEN   the token from @BotFather            (a secret: never in the code)
-//   SETUP_KEY   a long random word you choose         (a secret)
-//   LAB_URL     your lab's web address, e.g. https://emery-lab.netlify.app/
-//   USERS       optional KV store: remembers each person's language
+//   BOT_TOKEN    the token from @BotFather                    (a secret: never in the code)
+//   SETUP_KEY    a long random word you choose                 (a secret)
+//   LAB_URL      your lab's web address, e.g. https://emery-lab.netlify.app/
+//   USERS        KV store: each person's language, daily count and last few messages
+//   AI_KEY       the AI provider's key                         (a secret; optional)
+//   AI_PROVIDER  groq (default) | gemini | openai | anthropic   (switch any time)
+//   AI_MODEL     optional: the model name; each provider has a default
+//   AI_DAILY     optional: messages per person per day (default 30)
 //
-// Nothing is logged or sent anywhere else: the bot only talks to Telegram.
+// The bot only talks to Telegram and, when AI_KEY is set, to that one AI provider.
+// Nothing is logged.
 
 const PROJECTS = [
  {
@@ -464,9 +471,13 @@ const T = {
     photo: "Thanks! Checking your wiring from a photo is coming soon.\n\nTip for later: take the photo from straight above, with a light on, so every pin number can be read.",
     langPick: "Choose your language:",
     langSet: "OK, I'll speak English.",
-    help: "Commands:\n/projects – every project\n/language – change the language\n/start – the welcome\n\nOr just write what you want to build.",
+    help: "Commands:\n/projects – every project\n/language – change the language\n/new – forget our chat, start fresh\n/start – the welcome\n\nOr just write what you want to build, or ask me anything.",
     levels: { beginner: "Beginner", intermediate: "Intermediate", advanced: "Advanced" },
     shared: "Here it is:",
+    limit: (n) => `You've used today's ${n} questions. They come back tomorrow! Meanwhile, the Lab is always open:`,
+    busy: "I'm a bit overloaded right now. Try again in a minute. Meanwhile:",
+    fresh: "OK, fresh start. What do you want to build or know?",
+    newCmd: "Start a new chat",
   },
   fr: {
     hello: (name) => `Bonjour ${name} ! Je suis le bot d'Emery Lab.\n\nAvec Emery Lab, tu construis de l'électronique sur ton téléphone : un Arduino, des LED, des moteurs, des capteurs… et le code tourne vraiment.\n\nÉcris le nom d'un projet (par exemple « voiture robot ») ou touche Projets.`,
@@ -480,9 +491,13 @@ const T = {
     photo: "Merci ! Vérifier ton câblage à partir d'une photo arrive bientôt.\n\nConseil pour plus tard : prends la photo bien d'en haut, avec de la lumière, pour qu'on puisse lire chaque numéro de broche.",
     langPick: "Choisis ta langue :",
     langSet: "D'accord, je parle français.",
-    help: "Commandes :\n/projects – tous les projets\n/language – changer de langue\n/start – l'accueil\n\nOu écris simplement ce que tu veux construire.",
+    help: "Commandes :\n/projects – tous les projets\n/language – changer de langue\n/new – oublier notre discussion\n/start – l'accueil\n\nOu écris simplement ce que tu veux construire, ou pose-moi une question.",
     levels: { beginner: "Débutant", intermediate: "Intermédiaire", advanced: "Avancé" },
     shared: "Le voici :",
+    limit: (n) => `Tu as utilisé tes ${n} questions d'aujourd'hui. Elles reviennent demain ! En attendant, le Lab est toujours ouvert :`,
+    busy: "Je suis un peu débordé. Réessaie dans une minute. En attendant :",
+    fresh: "D'accord, on repart à zéro. Qu'est-ce que tu veux construire ou savoir ?",
+    newCmd: "Nouvelle discussion",
   },
   sw: {
     hello: (name) => `Habari ${name}! Mimi ni boti ya Emery Lab.\n\nKwa Emery Lab unajenga vifaa vya elektroniki kwenye simu yako: Arduino, LED, mota, vihisi… na msimbo unaendeshwa kweli.\n\nAndika jina la mradi (kwa mfano "gari roboti") au gusa Miradi.`,
@@ -496,9 +511,13 @@ const T = {
     photo: "Asante! Kukagua nyaya zako kutoka kwenye picha kunakuja hivi karibuni.\n\nUshauri kwa baadaye: piga picha kutoka juu kabisa, ukiwa na mwanga, ili kila namba ya pini isomeke.",
     langPick: "Chagua lugha yako:",
     langSet: "Sawa, nitazungumza Kiswahili.",
-    help: "Amri:\n/projects – miradi yote\n/language – badilisha lugha\n/start – makaribisho\n\nAu andika tu unachotaka kujenga.",
+    help: "Amri:\n/projects – miradi yote\n/language – badilisha lugha\n/new – sahau mazungumzo yetu\n/start – makaribisho\n\nAu andika tu unachotaka kujenga, au niulize chochote.",
     levels: { beginner: "Mwanzo", intermediate: "Kati", advanced: "Juu" },
     shared: "Huu hapa:",
+    limit: (n) => `Umetumia maswali yako ${n} ya leo. Yanarudi kesho! Kwa sasa, Maabara iko wazi daima:`,
+    busy: "Nimebanwa kidogo sasa hivi. Jaribu tena baada ya dakika moja. Kwa sasa:",
+    fresh: "Sawa, tunaanza upya. Unataka kujenga au kujua nini?",
+    newCmd: "Anza mazungumzo mapya",
   },
 };
 const LANGS = ["en", "fr", "sw"];
@@ -543,6 +562,7 @@ async function setup(url, env) {
       commands: [
         { command: "projects", description: t.projects },
         { command: "language", description: t.language },
+        { command: "new", description: t.newCmd },
         { command: "start", description: t.open },
       ],
       ...(lang === "en" ? {} : { language_code: lang }),
@@ -573,10 +593,20 @@ async function handle(update, env) {
   if (cmd === "/projects") return send(env, chat, t.pick, projectKeys(PROJECTS, lang, env));
   if (cmd === "/language" || cmd === "/lang") return send(env, chat, t.langPick, langKeys());
   if (cmd === "/help") return send(env, chat, t.help);
+  if (cmd === "/new") {
+    // Forget the messages, but keep today's count: /new is not a way around the daily limit.
+    if (env.USERS && msg.from) {
+      const key = `chat:${msg.from.id}`;
+      const saved = await env.USERS.get(key, "json").catch(() => null);
+      if (saved) await env.USERS.put(key, JSON.stringify({ ...saved, hist: [] }), { expirationTtl: 7 * 86400 });
+    }
+    return send(env, chat, t.fresh);
+  }
   if (msg.photo || msg.document?.mime_type?.startsWith("image/")) return send(env, chat, t.photo);
   if (!raw || cmd) return send(env, chat, t.help);
 
   const hits = search(raw);
+  if (env.AI_KEY) return askEmery(env, msg, raw.slice(0, 2000), lang, hits);
   const asks = /\?\s*$/.test(raw) || /^(why|how|what|when|where|which|can|does|is|pourquoi|comment|quoi|quel|quelle|est-ce|kwa nini|vipi|nini|je|ni)\b/i.test(raw);
   if (hits.length) return send(env, chat, asks ? t.question : t.found, projectKeys(hits, lang, env));
   return send(env, chat, t.none, { inline_keyboard: [[{ text: `📋 ${t.projects}`, callback_data: "projects" }]] });
@@ -596,6 +626,139 @@ async function onButton(q, env) {
   const lang = await langOf(q.from, env);
   if (data === "projects") return send(env, chat, T[lang].pick, projectKeys(PROJECTS, lang, env));
   if (data === "language") return send(env, chat, T[lang].langPick, langKeys());
+}
+
+// ─── Emery's brain (only when AI_KEY is set) ─────────────────────────────────
+
+const LANG_WORD = { en: "English", fr: "French", sw: "Kiswahili" };
+
+function brief(lang) {
+  const list = PROJECTS.map((p) => `${p.id}: ${p.en[0]}`).join("; ");
+  return `You are Emery, a friendly octopus who teaches electronics, Arduino and coding, talking on Telegram.
+Most people writing to you are students, many of them children and teenagers, in Africa and elsewhere, often on a phone.
+
+How you answer:
+- Answer any question kindly and correctly: school subjects, science, coding, everyday questions. Your favourite topic is building things.
+- Reply in ${LANG_WORD[lang]}, unless the person clearly writes in another language: then use theirs.
+- Short and clear: a few short paragraphs at most. Simple words. No tables. Plain text, no markdown symbols like ** or #.
+- When someone wants to build something: give the parts list, then the wiring one connection per line (for example "Sensor VCC → Arduino 5V"), then short Arduino code if they need it, then how to test it.
+- Say when you are not sure. Never invent part numbers, prices or facts.
+- Safety first: never help with anything that could hurt people (weapons, explosives, drugs, hacking others, dangerous chemicals). Never wiring to mains electricity (wall sockets): say to ask an adult or electrician. Batteries: warn about short circuits and lithium cells.
+- Be appropriate for children. Never ask for personal details (address, school, phone, photos of themselves). If someone seems in danger or very upset, be kind and tell them to talk to a trusted adult.
+- Homework: help them understand and guide them step by step; don't just hand over a finished assignment.
+
+Emery Lab (a free simulator in the browser) has these ready projects: ${list}.
+If one or two of them really match what the person wants, end your answer with one last line exactly like: PROJECTS: id1, id2
+Otherwise do not write that line.`;
+}
+
+const MODELS = { groq: "openai/gpt-oss-120b", gemini: "gemini-flash-latest", openai: "gpt-4o-mini", anthropic: "claude-haiku-4-5" };
+
+/** One answer from the AI provider chosen in AI_PROVIDER. Returns the text, or throws. */
+async function think(env, system, history) {
+  const provider = (env.AI_PROVIDER || "groq").toLowerCase();
+  const model = env.AI_MODEL || MODELS[provider];
+  if (!model) throw new Error(`unknown AI_PROVIDER ${provider}`);
+  const max = 900;
+  let r, data;
+  if (provider === "gemini") {
+    r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": env.AI_KEY },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+        generationConfig: { maxOutputTokens: max, temperature: 0.4 },
+      }),
+    });
+    data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error?.message || `HTTP ${r.status}`), { status: r.status });
+    return (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+  }
+  if (provider === "anthropic") {
+    r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": env.AI_KEY, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model, max_tokens: max, temperature: 0.4, system, messages: history }),
+    });
+    data = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(data.error?.message || `HTTP ${r.status}`), { status: r.status });
+    return (data.content || []).map((p) => p.text || "").join("").trim();
+  }
+  // groq and openai speak the same language.
+  const base = provider === "openai" ? "https://api.openai.com/v1" : "https://api.groq.com/openai/v1";
+  const body = { model, max_tokens: max, temperature: 0.4, messages: [{ role: "system", content: system }, ...history] };
+  // gpt-oss thinks before it answers: keep the thinking short and out of the reply.
+  const thinker = provider === "groq" && /gpt-oss/.test(model);
+  const call = (b) => fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${env.AI_KEY}` },
+    body: JSON.stringify(b),
+  });
+  r = await call(thinker ? { ...body, max_tokens: 2000, reasoning_effort: "low", include_reasoning: false } : body);
+  // If the provider ever refuses those extra settings, ask again plainly.
+  if (thinker && r.status === 400) r = await call(body);
+  data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.error?.message || `HTTP ${r.status}`), { status: r.status });
+  return (data.choices?.[0]?.message?.content || "").trim();
+}
+
+/** Emery answers, remembering the last few messages of this person, within their daily limit. */
+async function askEmery(env, msg, raw, lang, hits) {
+  const t = T[lang];
+  const chat = msg.chat.id;
+  const who = msg.from?.id ?? chat;
+  const daily = Math.max(1, parseInt(env.AI_DAILY, 10) || 30);
+  const today = new Date().toISOString().slice(0, 10);
+  // One KV entry per person: today's count and the last 6 messages. One write per answer.
+  let mem = { day: today, n: 0, hist: [] };
+  if (env.USERS) {
+    const saved = await env.USERS.get(`chat:${who}`, "json").catch(() => null);
+    if (saved && Array.isArray(saved.hist)) mem = saved.day === today ? saved : { day: today, n: 0, hist: saved.hist };
+  }
+  const extra = hits.length ? projectKeys(hits, lang, env) : welcomeKeys(lang, env);
+  if (mem.n >= daily) return send(env, chat, t.limit(daily), extra);
+
+  await tg(env, "sendChatAction", { chat_id: chat, action: "typing" });
+  const history = [...mem.hist, { role: "user", content: raw }];
+  let answer;
+  try {
+    answer = await think(env, brief(lang), history);
+  } catch (e) {
+    console.error("AI failed", e.status || "", e.message);
+    return send(env, chat, t.busy, extra);
+  }
+  if (!answer) return send(env, chat, t.busy, extra);
+
+  // "PROJECTS: id1, id2" on the last line becomes buttons.
+  let ids = [];
+  answer = answer.replace(/\n?\s*PROJECTS?\s*:\s*([a-z0-9_,\s]+)\s*$/i, (_, list) => { ids = list.split(/[\s,]+/).filter(Boolean); return ""; }).trim();
+  const picked = [...ids.map((id) => PROJECTS.find((p) => p.id === id)).filter(Boolean), ...hits].filter((p, i, a) => a.indexOf(p) === i).slice(0, 4);
+  answer = answer.replace(/\*\*(.+?)\*\*/g, "$1").replace(/^#{1,6}\s+/gm, "");
+
+  mem.n += 1;
+  mem.hist = [...history, { role: "assistant", content: answer.slice(0, 1500) }].slice(-6);
+  if (env.USERS) await env.USERS.put(`chat:${who}`, JSON.stringify(mem), { expirationTtl: 7 * 86400 }).catch(() => {});
+
+  const parts = split(answer, 3900);
+  for (let i = 0; i < parts.length; i++) {
+    const lastPart = i === parts.length - 1;
+    await send(env, chat, parts[i], lastPart && picked.length ? projectKeys(picked, lang, env) : undefined);
+  }
+}
+
+/** Telegram takes 4096 characters per message: cut long answers at paragraph ends. */
+function split(s, size) {
+  const out = [];
+  while (s.length > size) {
+    let cut = s.lastIndexOf("\n\n", size);
+    if (cut < size / 2) cut = s.lastIndexOf("\n", size);
+    if (cut < size / 2) cut = size;
+    out.push(s.slice(0, cut).trim());
+    s = s.slice(cut).trim();
+  }
+  if (s) out.push(s);
+  return out;
 }
 
 // ─── Finding projects ────────────────────────────────────────────────────────
@@ -681,4 +844,4 @@ function text(s, status = 200) {
 }
 
 // For the tests (bot/test.mjs); Cloudflare ignores this.
-export const __test = { search, handle, PROJECTS, T };
+export const __test = { search, handle, PROJECTS, T, split };

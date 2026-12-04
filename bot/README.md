@@ -69,5 +69,50 @@ node bot/test.mjs      # checks it with a pretend Telegram
 
 Paste the new `worker.js` into the Worker and deploy. You don't need to do step 5 again.
 
-## Next: AI answers
-The AI key will be another Worker secret, like `BOT_TOKEN`: on the server, never in the app. There will also be a daily limit for each student and a monthly spending cap.
+## Give the bot a brain (AI answers)
+
+With an AI key, Emery answers any question on Telegram, remembers the last few
+messages of each person, and adds buttons for the matching Lab projects.
+Without one, the bot keeps working as before (it only finds projects).
+
+### 1. Get a free Groq key
+1. Sign up at <https://console.groq.com> (free, no card).
+2. **API Keys** → **Create API Key**. Copy it. Never paste it in a chat or in the code.
+
+Why Groq first: its free plan does not use your messages to train its AI. Gemini's
+free plan does, and people at Google may read them: not good for a bot that children use.
+
+### 2. Add it to the Worker
+**Settings** → **Variables and Secrets** → **Add**:
+
+| Name | Type | Value |
+|---|---|---|
+| `AI_KEY` | **Secret** | the Groq key |
+| `AI_DAILY` | Text (optional) | questions per person per day. Default `30` |
+
+The KV store from step 4 above (`USERS`) is **needed** for the brain: it holds each
+person's daily count and their last few messages (deleted after 7 days).
+
+### 3. Paste the new code
+Paste the new `bot/worker.js` into the Worker and **Deploy**. Then open the setup
+link once more (step 5): it adds the new `/new` command to the menu.
+
+### Limits of the free plan
+Groq's free plan allows about 1,000 requests and 200,000 words-pieces (tokens) a day
+for the whole bot. One answer uses roughly 1,000–2,000 tokens, so expect around
+**100–200 answers a day** in total. When the day's quota is used up, the bot says
+"try again in a minute" and still shows the projects. Check your real numbers in the
+Groq console under **Limits**.
+
+### Switch to a paid AI later (one setting)
+
+| `AI_PROVIDER` | `AI_KEY` from | Default `AI_MODEL` |
+|---|---|---|
+| `groq` (default) | console.groq.com | `openai/gpt-oss-120b` |
+| `anthropic` (Claude) | console.anthropic.com | `claude-haiku-4-5` |
+| `openai` | platform.openai.com | `gpt-4o-mini` |
+| `gemini` | aistudio.google.com | `gemini-flash-latest` |
+
+Change `AI_PROVIDER` and `AI_KEY`, deploy, done. Model names change: if the provider
+says a model is unknown, set `AI_MODEL` to a current name from its website.
+With a paid key, also set a **monthly spending limit** in that provider's console.

@@ -2,13 +2,25 @@
 //   node bot/test.mjs   (after npm run bot:build)
 import worker, { __test } from "./worker.js";
 const sent = [];
+// A pretend AI too: each provider gets its own answer shape, and the test can make it fail.
+const aiCalls = [];
+let aiReply = "Hello! Use an LED and a 220 ohm resistor.\nPROJECTS: traffic_light";
+let aiFail = 0;
 globalThis.fetch = async (url, opt) => {
-  const method = String(url).split("/").pop();
+  const u = String(url);
+  if (!u.startsWith("https://api.telegram.org/")) {
+    aiCalls.push({ url: u, headers: opt.headers, body: JSON.parse(opt.body) });
+    if (aiFail) return new Response(JSON.stringify({ error: { message: "rate limit" } }), { status: aiFail });
+    if (u.includes("generativelanguage")) return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: aiReply }] } }] }));
+    if (u.includes("anthropic")) return new Response(JSON.stringify({ content: [{ type: "text", text: aiReply }] }));
+    return new Response(JSON.stringify({ choices: [{ message: { content: aiReply } }] }));
+  }
+  const method = u.split("/").pop();
   sent.push({ method, body: JSON.parse(opt.body) });
   return new Response(JSON.stringify({ ok: true }));
 };
 const kv = new Map();
-const env = { BOT_TOKEN: "TEST", SETUP_KEY: "test_secret_key_123456", LAB_URL: "https://emery-lab.netlify.app/", USERS: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => void kv.set(k, v) } };
+const env = { BOT_TOKEN: "TEST", SETUP_KEY: "test_secret_key_123456", LAB_URL: "https://emery-lab.netlify.app/", USERS: { get: async (k, type) => (kv.has(k) ? (type === "json" ? JSON.parse(kv.get(k)) : kv.get(k)) : null), put: async (k, v) => void kv.set(k, v) } };
 let fails = 0;
 const ok = (cond, what) => { console.log(cond ? "  ok  " : "  FAIL", what); if (!cond) fails++; };
 const post = (update, secret = env.SETUP_KEY) => worker.fetch(new Request("https://bot.example/telegram", { method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": secret }, body: JSON.stringify(update) }), env);
@@ -39,5 +51,51 @@ const setup = await worker.fetch(new Request(`https://bot.example/setup?key=${en
 const setupText = await setup.text();
 ok(/Webhook: OK/.test(setupText) && sent.some((s) => s.method === "setWebhook" && s.body.url === "https://bot.example/telegram" && s.body.secret_token === env.SETUP_KEY), "setup sets the webhook with the secret");
 ok((await worker.fetch(new Request("https://bot.example/setup?key=nope"), env)).status === 403, "setup with a wrong key is refused");
+
+console.log("— with an AI key —");
+Object.assign(env, { AI_KEY: "test-ai-key", AI_DAILY: "3" });
+kv.delete("lang:42");
+await post(msg("how do I make an LED blink?"));
+ok(aiCalls.length === 1 && aiCalls[0].url === "https://api.groq.com/openai/v1/chat/completions" && aiCalls[0].body.model === "openai/gpt-oss-120b", "Groq (gpt-oss-120b) is the default");
+ok(aiCalls[0].body.reasoning_effort === "low", "it thinks briefly, so answers come fast");
+ok(aiCalls[0].headers.authorization === "Bearer test-ai-key", "the key goes in the header, nowhere else");
+ok(/You are Emery/.test(aiCalls[0].body.messages[0].content) && /Reply in English/.test(aiCalls[0].body.messages[0].content), "Emery's brief, in the person's language");
+ok(sent.some((x) => x.method === "sendChatAction"), "shows 'typing…' while thinking");
+ok(/220 ohm/.test(last().text) && !/PROJECTS/.test(last().text), "the answer is sent, without the PROJECTS line");
+ok(buttons(last())[0]?.url.includes("p=traffic_light"), "the PROJECTS line became a project button");
+aiReply = "Yes: the same LED, pin 13.";
+await post(msg("and faster?"));
+const hist = aiCalls[1].body.messages.map((m) => m.role).join(",");
+ok(hist === "system,user,assistant,user", `remembers the conversation (${hist})`);
+await post(msg("/new"));
+await post(msg("new topic"));
+ok(aiCalls[2].body.messages.length === 2, "/new forgets the conversation");
+await post(msg("one more"));
+ok(aiCalls.length === 3 && /questions/.test(last().text) && /tomorrow/.test(last().text), "daily limit (3): the 4th question waits for tomorrow, no AI call");
+ok(JSON.parse(kv.get("chat:42")).n === 3, "/new did not reset the daily count");
+kv.delete("chat:42");
+aiFail = 429; await post(msg("hello")); aiFail = 0;
+ok(/overloaded/.test(last().text), "AI busy or down → a kind 'try again', never an error");
+aiReply = ("A long paragraph. ".repeat(120) + "\n\n").repeat(3);
+await post(msg("tell me everything"));
+const longs = sent.slice(-3).filter((x) => x.method === "sendMessage");
+ok(longs.length >= 2 && longs.every((x) => x.body.text.length <= 4096), `a long answer is cut into Telegram-sized messages (${longs.length})`);
+kv.delete("chat:42"); aiReply = "Bonjour !";
+Object.assign(env, { AI_PROVIDER: "gemini" });
+await post(msg("salut", "fr"));
+let c = aiCalls[aiCalls.length - 1];
+ok(c.url.includes("generativelanguage.googleapis.com") && c.headers["x-goog-api-key"] === "test-ai-key" && /Reply in French/.test(c.body.systemInstruction.parts[0].text), "switch to Gemini with one setting");
+ok(last().text === "Bonjour !", "Gemini's answer is read");
+kv.delete("chat:42");
+Object.assign(env, { AI_PROVIDER: "anthropic" });
+await post(msg("hi"));
+c = aiCalls[aiCalls.length - 1];
+ok(c.url === "https://api.anthropic.com/v1/messages" && c.headers["x-api-key"] === "test-ai-key" && c.body.model === "claude-haiku-4-5", "switch to Claude with one setting");
+Object.assign(env, { AI_PROVIDER: "openai", AI_MODEL: "my-model" });
+kv.delete("chat:42");
+await post(msg("hi"));
+c = aiCalls[aiCalls.length - 1];
+ok(c.url === "https://api.openai.com/v1/chat/completions" && c.body.model === "my-model", "OpenAI, and AI_MODEL picks the model");
+
 console.log(fails ? `${fails} FAILED` : "all passed");
 process.exit(fails ? 1 : 0);
