@@ -765,3 +765,12 @@ the test room, the radar, the build guide and the "Build it for real" list.
 - Checked: cargo check, 44 Rust tests (2 new for the prompt conversion), tsc, both builds,
   46 bot tests (4 new for /app), Settings → AI chat screenshot. Not checked from here: a
   real call from the installed app to the live Worker.
+
+## Emery 2.0.3: the Lab no longer opens zoomed far out in the PC app (5 Dec)
+
+- The PC app's Lab window is a few pixels wide for a moment while it opens; the camera
+  measured then and stayed miles away. Now tiny sizes are ignored, the "fit" distance never
+  assumes a window thinner than 0.35:1, and while nobody has moved the camera it re-frames
+  when the window changes size (choosing Overview / Fit all turns that back on).
+- Checked in a browser started at 30×20 px then 1600×900, then 1100×900: framed both times.
+- "Needs internet" line under Emery now says only Emery's answers use the internet.

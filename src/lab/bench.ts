@@ -112,6 +112,7 @@ export class Bench {
     this.controls.maxDistance = this.maxFloor;
     this.controls.maxPolarAngle = THREE.MathUtils.degToRad(84); // never under the desk
     this.controls.addEventListener("start", () => {
+      this.untouched = false;
       this.tween = null;
       if (this.view) {
         this.view = null;
@@ -226,12 +227,28 @@ export class Bench {
   }
 
   private resize() {
-    const w = this.host.clientWidth || 1, h = this.host.clientHeight || 1;
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    // A window still being created (a few pixels, or hidden) says nothing about
+    // the screen: measuring then put the camera miles away in the PC app.
+    if (w < 40 || h < 40) return;
+    const before = this.camera.aspect;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.roomToStepBack();
+    // Nobody has moved the camera yet: keep the bench framed for the new size.
+    if (this.untouched && Math.abs(Math.log(this.camera.aspect / before)) > 0.08) {
+      this.tween = null;
+      this.measure();
+      this.place(VIEWS[this.view ?? "home"], true, this.center, this.fitDistance(this.radius) * this.lastCloser);
+      this.wake();
+    }
   }
+
+  /** True until the person moves the camera themselves (drag, scroll, pinch). */
+  private untouched = true;
+  /** How close the last automatic framing was (1 = everything just fits). */
+  private lastCloser = 1;
 
   /** How far the camera may always step back (the build guide asks for more). */
   maxFloor = 1000;
@@ -261,7 +278,8 @@ export class Bench {
   /** Distance that shows a sphere of `radius` whole, whatever the window shape. */
   private fitDistance(radius: number) {
     const v = THREE.MathUtils.degToRad(this.camera.fov / 2);
-    const h = Math.atan(Math.tan(v) * this.camera.aspect);
+    // Even a very thin window never sends the camera absurdly far away.
+    const h = Math.atan(Math.tan(v) * Math.min(4, Math.max(0.35, this.camera.aspect)));
     return (radius * 1.15) / Math.sin(Math.min(v, h));
   }
 
@@ -295,6 +313,9 @@ export class Bench {
   setView(v: View, closer = 1) {
     this.wake();
     this.view = v;
+    this.lastCloser = closer;
+    // A chosen view (Overview, Fit all…) is framing again: it follows the window.
+    this.untouched = true;
     this.measure();
     this.place(VIEWS[v], false, this.center, this.fitDistance(this.radius) * closer);
     this.onView(v);
