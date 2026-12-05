@@ -1158,6 +1158,27 @@ function renderPhoneNav() {
 }
 PHONE.addEventListener("change", () => phonePanel(null));
 window.addEventListener("resize", () => requestAnimationFrame(placeBrowser));
+// Speed meter for checking a phone: open the lab with ?speed in the address.
+// Shows frames per second and the sharpness in use, in the corner.
+if (new URLSearchParams(location.search).has("speed")) {
+  const box = h("div", { class: "lab-speed" });
+  document.body.append(box);
+  let n = 0, t0 = performance.now();
+  const tick = (now: number) => {
+    n++;
+    if (now - t0 >= 1000) {
+      const fps = Math.round((n * 1000) / (now - t0));
+      const canvas = [...document.querySelectorAll<HTMLCanvasElement>("canvas")].find((c) => c.clientWidth > 200 && c.offsetParent);
+      const sharp = canvas ? (canvas.width / canvas.clientWidth).toFixed(2) : "–";
+      box.textContent = `${fps} fps · sharp ${sharp}/${(window.devicePixelRatio || 1).toFixed(2)}`;
+      box.classList.toggle("bad", fps < 25);
+      n = 0;
+      t0 = now;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
 document.addEventListener("fullscreenchange", () => {
   for (const b of document.querySelectorAll<HTMLElement>(".lab-full")) b.textContent = `⛶ ${lt(document.fullscreenElement ? "lab.fullExit" : "lab.full")}`;
 });
@@ -3902,6 +3923,47 @@ function describe(): string {
   return `Parts:\n${parts.join("\n")}\nConnections:\n${links.join("\n")}\nLEDs now: ${leds.join("; ") || "none"}\nProblems: ${(solved?.problems ?? []).map((p) => `${p.kind} ${p.part}${p.pin ? " " + p.pin : ""}`).join("; ") || "none"}`;
 }
 
+/** Emery's AI on the website: the bot's Cloudflare Worker answers (the PC app uses its own key). */
+const WEB_AI_URL: string = import.meta.env.VITE_EMERY_AI_URL ?? "";
+
+class AiError extends Error {}
+
+/** One AI answer: in the PC app with the user's key, on the website through Emery's server. */
+async function askAi(prompt: string): Promise<string> {
+  if (IS_TAURI) {
+    try {
+      return await Bridge.aiJson(prompt);
+    } catch {
+      throw new AiError(lt("lab.noNet"));
+    }
+  }
+  if (!navigator.onLine) throw new AiError(lt("lab.ai.offline"));
+  if (!WEB_AI_URL) throw new AiError(lt("lab.ai.off"));
+  let r: Response;
+  try {
+    r = await fetch(WEB_AI_URL, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt }) });
+  } catch {
+    throw new AiError(lt("lab.ai.offline"));
+  }
+  const out = (await r.json().catch(() => ({}))) as { text?: string; error?: string; limit?: number };
+  if (r.ok && out.text) return out.text;
+  if (out.error === "limit") throw new AiError(lt("lab.ai.limit").replace("{n}", String(out.limit ?? "")));
+  if (out.error === "off") throw new AiError(lt("lab.ai.off"));
+  throw new AiError(lt("lab.ai.busy"));
+}
+
+/** The AI's reply as JSON, even when it wraps it in ``` or adds a sentence around it. */
+function aiObject<T>(raw: string): T {
+  const t = raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+  try {
+    return JSON.parse(t) as T;
+  } catch {
+    const a = t.indexOf("{"), b = t.lastIndexOf("}");
+    if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1)) as T;
+    return { answer: t } as T;
+  }
+}
+
 async function askEmery(kind: "why" | "part") {
   const sel = selected ? `${label(selected)} (${selected})` : "";
   const langName = { en: "English", fr: "French", sw: "Swahili" }[labLang()];
@@ -3914,11 +3976,10 @@ async function askEmery(kind: "why" | "part") {
   emeryBusy = true;
   renderRight();
   try {
-    const raw = await Bridge.aiJson(prompt);
-    const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { answer?: string };
+    const parsed = aiObject<{ answer?: string }>(await askAi(prompt));
     emeryText = parsed.answer?.trim() || "…";
-  } catch {
-    emeryText = lt("lab.noNet");
+  } catch (e) {
+    emeryText = e instanceof AiError ? e.message : lt("lab.ai.busy");
   }
   emeryBusy = false;
   renderRight();
@@ -4207,13 +4268,12 @@ async function sendChat(text: string) {
   chat.busy = true;
   renderChat();
   try {
-    const raw = await Bridge.aiJson(chatPrompt(q));
-    const r = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, "")) as { answer?: string; code?: string; plan?: Plan; show?: boolean };
+    const r = aiObject<{ answer?: string; code?: string; plan?: Plan; show?: boolean }>(await askAi(chatPrompt(q)));
     const plan = r.plan && Array.isArray(r.plan.parts) && Array.isArray(r.plan.wires) ? { ...r.plan, code: r.plan.code || r.code || programOf(circuit).ino } : undefined;
     chat.msgs.push({ me: false, text: r.answer?.trim() || "…", code: typeof r.code === "string" && r.code.includes("loop") && !plan ? r.code : undefined, plan });
     if (r.show === true) showHow();
-  } catch {
-    chat.msgs.push({ me: false, text: lt("lab.noNet") });
+  } catch (e) {
+    chat.msgs.push({ me: false, text: e instanceof AiError ? e.message : lt("lab.ai.busy") });
   }
   chat.busy = false;
   saveChat();

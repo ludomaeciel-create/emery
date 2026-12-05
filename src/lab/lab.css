@@ -1056,3 +1056,7 @@ body.focus .lab-rail { display: none !important; }
   .lab-radar-zoom { width: 26px; height: 26px; font-size: 16px; }
   .lab-radar-foot .lab-select { padding: 2px 6px; font-size: 12px; }
 }
+
+/* ?speed: the speed meter, for checking a phone */
+.lab-speed { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); z-index: 9999; pointer-events: none; padding: 3px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.75); color: #7CF29A; font: 600 12px/1.4 ui-monospace, monospace; }
+.lab-speed.bad { color: #FF8A8A; }

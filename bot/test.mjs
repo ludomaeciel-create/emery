@@ -97,5 +97,28 @@ await post(msg("hi"));
 c = aiCalls[aiCalls.length - 1];
 ok(c.url === "https://api.openai.com/v1/chat/completions" && c.body.model === "my-model", "OpenAI, and AI_MODEL picks the model");
 
+
+console.log("— Emery Lab's chat on the website —");
+Object.assign(env, { AI_PROVIDER: "groq", AI_MODEL: "", AI_LAB_DAILY: "2", LAB_URL: "https://emery-lab.netlify.app/" });
+const lab = (prompt, origin = "https://emery-lab.netlify.app", ip = "1.2.3.4") => worker.fetch(new Request("https://bot.example/lab", { method: "POST", headers: { origin, "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify({ prompt }) }), env);
+aiReply = '{"answer": "Your LED needs a resistor."}';
+let res = await lab("why is my LED off?");
+let out = await res.json();
+ok(res.status === 200 && out.text === aiReply, "the lab gets Emery's answer");
+ok(res.headers.get("access-control-allow-origin") === "https://emery-lab.netlify.app", "only the lab's site may read it (CORS)");
+ok(aiCalls[aiCalls.length - 1].body.messages[1].content === "why is my LED off?" && /Emery Lab/.test(aiCalls[aiCalls.length - 1].body.messages[0].content), "the lab's own question and format go to the AI");
+ok((await lab("hi", "https://evil.example")).status === 403, "another website is refused");
+const pre = await worker.fetch(new Request("https://bot.example/lab", { method: "OPTIONS", headers: { origin: "https://emery-lab.netlify.app" } }), env);
+ok(pre.status === 204, "the browser's pre-check passes");
+await lab("two");
+const before = aiCalls.length;
+res = await lab("three");
+ok(res.status === 429 && (await res.json()).limit === 2 && aiCalls.length === before, "daily limit per person (2): the 3rd waits, no AI call");
+ok((await lab("other person", undefined, "5.6.7.8")).status === 200, "another person still has their questions");
+aiFail = 429; res = await lab("busy?", undefined, "9.9.9.9"); aiFail = 0;
+ok(res.status === 503 && (await res.json()).error === "busy", "AI busy → 'busy', never a crash");
+delete env.AI_KEY;
+ok((await lab("no key", undefined, "8.8.8.8")).status === 503, "no AI key → 'off'");
+
 console.log(fails ? `${fails} FAILED` : "all passed");
 process.exit(fails ? 1 : 0);

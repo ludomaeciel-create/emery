@@ -12,6 +12,7 @@
 // Units are millimetres. Heading 0 looks along +x, a bigger heading turns right (+z).
 
 import * as THREE from "three";
+import { DynRes } from "./dynres";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { makeBattery, makeBlock, makeDriver, makeFc, makeF450, makeGear, makeRx, makeSonar, canvasTex, makeTurret, makeUno, std, type Motor, type Quadframe, type Servo } from "./parts";
 import { QuadFlight, type Arm, type Out, type Sticks } from "./drone";
@@ -153,6 +154,7 @@ export class TestRoom {
   readonly el: HTMLElement;
   private renderer: THREE.WebGLRenderer;
   private frames = 0;
+  private dyn: DynRes | null = null;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
@@ -243,7 +245,8 @@ export class TestRoom {
     // nothing, where the phone's GPU has it; elsewhere the log one stays.
     const reversed = LIGHT && hasClipControl();
     this.renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: !reversed, reverseDepthBuffer: reversed });
-    this.renderer.setPixelRatio(Math.min(LIGHT ? 1.25 : 2, window.devicePixelRatio || 1));
+    if (LIGHT) this.dyn = new DynRes(this.renderer, { start: 1.25 });
+    else this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
@@ -1396,6 +1399,7 @@ export class TestRoom {
         this.renderer.shadowMap.autoUpdate = false;
         if (++this.frames % 3 === 0) this.renderer.shadowMap.needsUpdate = true;
       }
+      this.dyn?.moving(now);
       this.renderer.render(this.scene, this.camera);
     };
     this.showGates();

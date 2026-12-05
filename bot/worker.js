@@ -19,6 +19,10 @@
 //   AI_PROVIDER  groq (default) | gemini | openai | anthropic   (switch any time)
 //   AI_MODEL     optional: the model name; each provider has a default
 //   AI_DAILY     optional: messages per person per day (default 30)
+//   AI_LAB_DAILY optional: Emery Lab chat questions per person per day (default 40)
+//
+// It also answers Emery Lab's chat on the website (POST /lab), with the same
+// AI key: only from LAB_URL's site, with a daily limit per person.
 //
 // The bot only talks to Telegram and, when AI_KEY is set, to that one AI provider.
 // Nothing is logged.
@@ -527,6 +531,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/setup") return setup(url, env);
+    if (url.pathname === "/lab") return labChat(req, env);
     if (url.pathname === "/telegram" && req.method === "POST") {
       // Only Telegram knows this secret (we gave it when setting the webhook).
       if (!env.SETUP_KEY || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.SETUP_KEY) return new Response("no", { status: 403 });
@@ -655,11 +660,10 @@ Otherwise do not write that line.`;
 const MODELS = { groq: "openai/gpt-oss-120b", gemini: "gemini-flash-latest", openai: "gpt-4o-mini", anthropic: "claude-haiku-4-5" };
 
 /** One answer from the AI provider chosen in AI_PROVIDER. Returns the text, or throws. */
-async function think(env, system, history) {
+async function think(env, system, history, max = 900) {
   const provider = (env.AI_PROVIDER || "groq").toLowerCase();
   const model = env.AI_MODEL || MODELS[provider];
   if (!model) throw new Error(`unknown AI_PROVIDER ${provider}`);
-  const max = 900;
   let r, data;
   if (provider === "gemini") {
     r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
@@ -695,7 +699,7 @@ async function think(env, system, history) {
     headers: { "content-type": "application/json", authorization: `Bearer ${env.AI_KEY}` },
     body: JSON.stringify(b),
   });
-  r = await call(thinker ? { ...body, max_tokens: 2000, reasoning_effort: "low", include_reasoning: false } : body);
+  r = await call(thinker ? { ...body, max_tokens: max + 1100, reasoning_effort: "low", include_reasoning: false } : body);
   // If the provider ever refuses those extra settings, ask again plainly.
   if (thinker && r.status === 400) r = await call(body);
   data = await r.json().catch(() => ({}));
@@ -745,6 +749,50 @@ async function askEmery(env, msg, raw, lang, hits) {
     const lastPart = i === parts.length - 1;
     await send(env, chat, parts[i], lastPart && picked.length ? projectKeys(picked, lang, env) : undefined);
   }
+}
+
+// ─── Emery Lab's chat on the website (POST /lab) ─────────────────────────────
+
+const LAB_BRIEF = `You are Emery, a friendly octopus inside Emery Lab, a 3D electronics simulator with an Arduino Uno.
+Many students are children and teenagers. Follow the reply format the message asks for exactly (JSON when it asks for JSON).
+Safety: never help with anything that could hurt people (weapons, explosives, hacking others, dangerous chemicals); never mains electricity (wall sockets): say to ask an adult. Never ask for personal details. Homework: guide, don't hand over finished work.`;
+
+async function labChat(req, env) {
+  const site = (() => { try { return new URL(env.LAB_URL).origin; } catch { return ""; } })();
+  const origin = req.headers.get("origin") || "";
+  const cors = { "access-control-allow-origin": site || "null", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", vary: "origin" };
+  const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, "content-type": "application/json" } });
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return json({ error: "post" }, 405);
+  // Only the lab's own website may ask (a browser always says where it comes from).
+  if (!site || origin !== site) return json({ error: "origin" }, 403);
+  if (!env.AI_KEY) return json({ error: "off" }, 503);
+  const body = await req.json().catch(() => ({}));
+  const prompt = typeof body.prompt === "string" ? body.prompt.slice(0, 16000) : "";
+  if (!prompt) return json({ error: "empty" }, 400);
+
+  // A daily limit per person (by internet address), kept in the same KV store.
+  const daily = Math.max(1, parseInt(env.AI_LAB_DAILY, 10) || 40);
+  const who = req.headers.get("cf-connecting-ip") || "unknown";
+  const today = new Date().toISOString().slice(0, 10);
+  let count = { day: today, n: 0 };
+  if (env.USERS) {
+    const saved = await env.USERS.get(`lab:${who}`, "json").catch(() => null);
+    if (saved && saved.day === today) count = saved;
+  }
+  if (count.n >= daily) return json({ error: "limit", limit: daily }, 429);
+
+  let text;
+  try {
+    text = await think(env, LAB_BRIEF, [{ role: "user", content: prompt }], 1800);
+  } catch (e) {
+    console.error("lab AI failed", e.status || "", e.message);
+    return json({ error: "busy" }, 503);
+  }
+  if (!text) return json({ error: "busy" }, 503);
+  count.n += 1;
+  if (env.USERS) await env.USERS.put(`lab:${who}`, JSON.stringify(count), { expirationTtl: 2 * 86400 }).catch(() => {});
+  return json({ text });
 }
 
 /** Telegram takes 4096 characters per message: cut long answers at paragraph ends. */

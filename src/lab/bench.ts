@@ -4,6 +4,7 @@
 import { batteryDef, buttonCap, ledScale, soundDef } from "./everyday";
 import { makePowerSource, makeSounder, paintCap, resizeLed } from "./everydaymodels";
 import * as THREE from "three";
+import { DynRes } from "./dynres";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { arch, hop, makeBattery, makeBreadboard, makeButton, makeBuzzer, makeDesk, makeFlashlight, makeHand, makeLed, makeMotor, makeNpn, makePot, makeResistor, makeRgb, makeScreen, makeSensor, makeServo, makeSonar, makeTurret, makeBlock, makeDht, makeBmp, makeGear, makeDriver, makeEsc, makeStand, type Stand, makeF450, makeFc, makeRx, type Quadframe, makeTmp, makeUno, makeWire, makeModule, type ModulePart, type Button, type Buzzer, type Led, type Motor, type Pot, type Rgb, type Screen, type Sensor, type Servo, type Uno } from "./parts";
@@ -79,7 +80,8 @@ export class Bench {
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, LIGHT ? 1.25 : 2));
+    if (LIGHT) this.dyn = new DynRes(this.renderer, { start: 1.5 });
+    else this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     // Soft shadows cost a phone a lot of frames; the plain kind looks almost the same.
     this.renderer.shadowMap.type = LIGHT ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -139,6 +141,10 @@ export class Bench {
         const moving = now < this.awakeUntil || this.tween || this.drops.size || this.flights.size || this.grows.size || this.smokeBusy();
         const gap = moving ? 0 : this.busy ? 33 : 100;
         if (now - last < gap) return;
+        // Sharpness follows the phone's speed while things move; still frames are fully sharp.
+        if (moving) this.dyn?.moving(now);
+        else if (this.busy) this.dyn?.steady();
+        else this.dyn?.rest();
       }
       last = now;
       this.frame(now);
@@ -936,6 +942,8 @@ export class Bench {
   busy = false;
   /** Set while the Test room covers the bench: nothing to draw. */
   paused = false;
+  /** Phones: sharpness that follows the phone's speed. */
+  private dyn: DynRes | null = null;
   private awakeUntil = 0;
   /** Ask for smooth drawing for a moment (something changed on the bench). */
   wake(ms = 800) {

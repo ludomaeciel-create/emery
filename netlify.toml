@@ -6,3 +6,7 @@
 
 [build.environment]
   NODE_VERSION = "20"
+
+# Emery's AI answers in the website chat: the bot's Cloudflare Worker, /lab door.
+# (A web address, not a secret: the key stays in Cloudflare.)
+# VITE_EMERY_AI_URL = "https://emerybot.<your-name>.workers.dev/lab"
