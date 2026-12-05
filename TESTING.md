@@ -774,3 +774,12 @@ the test room, the radar, the build guide and the "Build it for real" list.
   when the window changes size (choosing Overview / Fit all turns that back on).
 - Checked in a browser started at 30×20 px then 1600×900, then 1100×900: framed both times.
 - "Needs internet" line under Emery now says only Emery's answers use the internet.
+
+## "Install the app" on phones (5 Dec)
+
+- Phones and tablets (not computers, not the PC app, not once installed): "📲 Install the app
+  on this phone" in the ••• menu, and after a minute of use a small bar (again at most every
+  14 days after "Not now"). Android/Chrome: one tap opens Chrome's own install box. iPhone/iPad:
+  shows Safari's Share → Add to Home Screen steps. Other browsers: their ⋮ menu steps.
+- Checked with an Android and an iPhone phone in Playwright: bar shown, Chrome's prompt called
+  on Android, Safari steps on iPhone, menu item present, no errors.

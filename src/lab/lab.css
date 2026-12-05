@@ -1060,3 +1060,10 @@ body.focus .lab-rail { display: none !important; }
 /* ?speed: the speed meter, for checking a phone */
 .lab-speed { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); z-index: 9999; pointer-events: none; padding: 3px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.75); color: #7CF29A; font: 600 12px/1.4 ui-monospace, monospace; }
 .lab-speed.bad { color: #FF8A8A; }
+
+/* "Install the app" bar on phones: above the bottom bar, one line of text and two buttons */
+.lab-install { position: fixed; left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); font-size: 13.5px; }
+.lab-install span { flex: 1 1 200px; }
+.lab-install .lab-install-go { background: var(--pink); color: #fff; font-weight: 700; }
+.lab-install-how { padding: 10px 12px; border-radius: 10px; background: rgb(var(--tint) / 0.06); line-height: 1.5; }
+@media (max-height: 500px) and (min-width: 561px) { .lab-install { bottom: 52px; left: auto; max-width: 460px; } }

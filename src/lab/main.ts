@@ -1185,6 +1185,77 @@ document.addEventListener("fullscreenchange", () => {
 });
 SIDEWAYS.addEventListener("change", () => { document.body.classList.remove("rb-open"); renderRibbon(); });
 
+// ─── "Install the app" on phones and tablets ───────────────────────────────────
+// The website installs like an app (its own icon, full screen, offline). Android's
+// Chrome offers a one-tap install; iPhones only allow it by hand from Safari's
+// Share button, so there it explains the two taps. Never shown inside the PC app,
+// on computers, or once installed.
+
+interface InstallPrompt extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
+}
+let installPrompt: InstallPrompt | null = null;
+const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const INSTALL_NUDGE_KEY = "emery.lab.installNudge";
+
+function installed(): boolean {
+  return matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+/** A phone or tablet browser where the lab isn't installed yet. */
+function canInstall(): boolean {
+  return !IS_TAURI && !installed() && matchMedia("(pointer: coarse)").matches;
+}
+
+async function installApp() {
+  document.querySelector(".lab-install")?.remove();
+  if (installPrompt) {
+    const p = installPrompt;
+    installPrompt = null;
+    await p.prompt();
+    const { outcome } = await p.userChoice.catch(() => ({ outcome: "dismissed" as const }));
+    if (outcome === "dismissed") localStorage.setItem(INSTALL_NUDGE_KEY, String(Date.now()));
+    return;
+  }
+  // No one-tap install here: say how to do it by hand.
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.install.title") }),
+    h("p", { text: lt("lab.install.why") }),
+    h("p", { class: "lab-install-how", text: lt(IOS ? "lab.install.ios" : "lab.install.other") }),
+    h("div", { class: "lab-row" }, h("button", { class: "lab-btn", text: lt("lab.ok"), onclick: closeModal })),
+  );
+}
+
+/** Once in a while on a phone, after a minute of use: a small bar offering it. */
+function installNudge() {
+  if (!canInstall() || document.querySelector(".lab-install")) return;
+  const last = Number(localStorage.getItem(INSTALL_NUDGE_KEY) || 0);
+  if (Date.now() - last < 14 * 86_400_000) return;
+  // Android shows the bar only when Chrome can really install; iPhones always can, by hand.
+  if (!installPrompt && !IOS) return;
+  const later = () => { localStorage.setItem(INSTALL_NUDGE_KEY, String(Date.now())); bar.remove(); };
+  const bar = h("div", { class: "lab-install", role: "status" },
+    h("span", { text: lt("lab.install.nudge") }),
+    h("button", { class: "lab-btn lab-install-go", text: lt("lab.install.go"), onclick: () => { localStorage.setItem(INSTALL_NUDGE_KEY, String(Date.now())); void installApp(); } }),
+    h("button", { class: "lab-btn", text: lt("lab.install.later"), onclick: later }));
+  document.body.append(bar);
+}
+
+if (!IS_TAURI) {
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    installPrompt = e as InstallPrompt;
+  });
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    document.querySelector(".lab-install")?.remove();
+    toast(lt("lab.install.done"));
+  });
+  window.setTimeout(installNudge, 60_000);
+}
+
 let toastTimer = 0;
 function toast(text: string) {
   const t = $("#toast");
@@ -4828,6 +4899,7 @@ function toggleMoreMenu() {
       h("button", { class: "lab-fm-item", role: "menuitemradio", "aria-checked": String(labLang() === code), onclick: () => { closeFileMenu(); setLangTo(code); } },
         h("span", { text: name }), labLang() === code ? h("i", { class: "lab-fm-on on", text: "✓" }) : null);
     return [
+      canInstall() ? item("lab.install", () => { closeFileMenu(); void installApp(); }) : null,
       IS_TAURI ? null : item("lab.pcapp.long", () => { location.href = PC_APP_URL; }),
       IS_TAURI ? null : line(),
       item("lab.tool.undo", undo, "Ctrl+Z", !history.length),
@@ -7055,6 +7127,7 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
     roomInfo: () => room?.drawInfo(),
     chipTime: () => chip?.time ?? 0,
     chipRealtime: () => chip?.realtime ?? 0,
+    installNudge: () => installNudge(),
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),
