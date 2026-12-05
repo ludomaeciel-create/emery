@@ -21,7 +21,7 @@ audio). Add your own key in Settings → AI chat (Gemini and Groq are free) for 
 and then nothing goes to Emery's server. Settings → AI chat → "Use Emery's free AI
 when I have no key" switches it off.
 
-Or use the Lab in a browser, on any phone or computer: https://teal-muffin-125dcb.netlify.app/lab.html
+Or use the Lab in a browser, on any phone or computer: https://emery-lab.netlify.app
 
 ## Releasing a new version (maintainers)
 
