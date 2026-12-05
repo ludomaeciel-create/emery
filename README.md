@@ -15,6 +15,12 @@ what they did, and — soon — handles everyday tasks by voice.
 Windows may say *"Windows protected your PC"*: click **More info → Run anyway**.
 That appears because the app is not code-signed yet.
 
+**AI without a key:** right after installing, Emery's chat already answers, using
+Emery's free AI (a daily limit per person, text only: never files, screenshots or
+audio). Add your own key in Settings → AI chat (Gemini and Groq are free) for more,
+and then nothing goes to Emery's server. Settings → AI chat → "Use Emery's free AI
+when I have no key" switches it off.
+
 Or use the Lab in a browser, on any phone or computer: https://teal-muffin-125dcb.netlify.app/lab.html
 
 ## Releasing a new version (maintainers)

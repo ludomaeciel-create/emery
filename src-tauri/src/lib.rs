@@ -4,6 +4,7 @@ mod assist;
 mod boards;
 mod builder;
 mod claude;
+mod cloud;
 mod cli_key;
 mod files;
 mod focus;
@@ -99,6 +100,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         let screen_changed = current.screen != settings.screen;
         let autostart_changed = current.autostart != settings.autostart;
         *current = settings.clone();
+        cloud::set_allowed(settings.free_ai);
         (screen_changed, autostart_changed)
     };
     if let Err(err) = settings::save(&settings) {
@@ -348,9 +350,13 @@ async fn telegram_ask(
         chats.claude.reset();
         chats.gemini.reset();
         chats.openai.reset();
+        chats.cloud.reset();
     }
     if query.trim().is_empty() {
         return Ok(String::new());
+    }
+    if cloud::in_use() {
+        return cloud::chat(&chats.cloud, query, None).await;
     }
     let (provider, model, gemini_model, openai_model) = {
         let s = shared.settings.lock().unwrap();
@@ -372,6 +378,7 @@ pub struct PhoneChats {
     claude: Chat,
     gemini: gemini::GeminiChat,
     openai: openai::OpenAiChat,
+    cloud: cloud::CloudChat,
 }
 
 /// The approval card is up: offer Allow / Deny on the phone too.
@@ -731,9 +738,24 @@ async fn chat_send(
     chat: State<'_, Chat>,
     gemini_chat: State<'_, gemini::GeminiChat>,
     openai_chat: State<'_, openai::OpenAiChat>,
+    cloud_chat: State<'_, cloud::CloudChat>,
     query: String,
     context: Option<ChatContext>,
 ) -> Result<ChatReply, String> {
+    // No AI key of their own yet: Emery's free AI answers (text only).
+    if cloud::in_use() {
+        let line = match &context {
+            Some(ChatContext::Window { app_name, title, url }) => Some(format!(
+                "Context — App: {app_name}, Window: {title}{}",
+                url.as_ref().map(|u| format!(", URL: {u}")).unwrap_or_default()
+            )),
+            Some(ChatContext::File { name, .. }) => Some(format!(
+                "(The person attached the file \"{name}\", which you cannot see: Emery's free AI reads text only. Say so if it matters, and that a free Gemini key in Settings → AI chat lets Emery read files.)"
+            )),
+            None => None,
+        };
+        return cloud::chat(&cloud_chat, query, line).await.map(|text| ChatReply { text });
+    }
     let (provider, model, gemini_model, openai_model) = {
         let s = shared.settings.lock().unwrap();
         (s.chat_provider.clone(), s.model.clone(), s.gemini_model.clone(), s.openai_model.clone())
@@ -748,7 +770,8 @@ async fn chat_send(
 }
 
 #[tauri::command]
-fn chat_reset(chat: State<Chat>, gemini_chat: State<gemini::GeminiChat>, openai_chat: State<openai::OpenAiChat>) {
+fn chat_reset(chat: State<Chat>, gemini_chat: State<gemini::GeminiChat>, openai_chat: State<openai::OpenAiChat>, cloud_chat: State<cloud::CloudChat>) {
+    cloud_chat.reset();
     chat.reset();
     gemini_chat.reset();
     openai_chat.reset();
@@ -919,6 +942,7 @@ pub fn run() {
     clear_dev_page_cache();
     platform::prepare_environment();
     let loaded = settings::load();
+    cloud::set_allowed(loaded.free_ai);
     let gate = Arc::new(PollGate::new());
 
     tauri::Builder::default()
@@ -946,6 +970,7 @@ pub fn run() {
         .manage(Chat::default())
         .manage(gemini::GeminiChat::default())
         .manage(openai::OpenAiChat::default())
+        .manage(cloud::CloudChat::default())
         .manage(fix::Fixes::default())
         .manage(PhoneChats::default())
         .manage(class::ClassHub::default())

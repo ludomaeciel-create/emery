@@ -21,8 +21,9 @@
 //   AI_DAILY     optional: messages per person per day (default 30)
 //   AI_LAB_DAILY optional: Emery Lab chat questions per person per day (default 40)
 //
-// It also answers Emery Lab's chat on the website (POST /lab), with the same
-// AI key: only from LAB_URL's site, with a daily limit per person.
+// It also answers Emery Lab's chat on the website (POST /lab, only from LAB_URL's
+// site) and the Emery PC app when its user has no AI key of their own (POST /app),
+// with the same AI key and one daily limit per person for both.
 //
 // The bot only talks to Telegram and, when AI_KEY is set, to that one AI provider.
 // Nothing is logged.
@@ -531,7 +532,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/setup") return setup(url, env);
-    if (url.pathname === "/lab") return labChat(req, env);
+    if (url.pathname === "/lab") return labChat(req, env, false);
+    if (url.pathname === "/app") return labChat(req, env, true);
     if (url.pathname === "/telegram" && req.method === "POST") {
       // Only Telegram knows this secret (we gave it when setting the webhook).
       if (!env.SETUP_KEY || req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.SETUP_KEY) return new Response("no", { status: 403 });
@@ -757,19 +759,29 @@ const LAB_BRIEF = `You are Emery, a friendly octopus inside Emery Lab, a 3D elec
 Many students are children and teenagers. Follow the reply format the message asks for exactly (JSON when it asks for JSON).
 Safety: never help with anything that could hurt people (weapons, explosives, hacking others, dangerous chemicals); never mains electricity (wall sockets): say to ask an adult. Never ask for personal details. Homework: guide, don't hand over finished work.`;
 
-async function labChat(req, env) {
+const APP_BRIEF = `You are Emery, a friendly octopus assistant in the Emery desktop app, helping students and makers with electronics, coding and everyday questions.
+Many users are children and teenagers. Answer kindly, clearly and correctly; say when you are not sure. Follow any reply format the message asks for exactly.
+Safety: never help with anything that could hurt people (weapons, explosives, hacking others, dangerous chemicals); never mains electricity (wall sockets): say to ask an adult. Never ask for personal details. Homework: guide, don't hand over finished work.`;
+
+async function labChat(req, env, fromApp) {
   const site = (() => { try { return new URL(env.LAB_URL).origin; } catch { return ""; } })();
   const origin = req.headers.get("origin") || "";
   const cors = { "access-control-allow-origin": site || "null", "access-control-allow-methods": "POST, OPTIONS", "access-control-allow-headers": "content-type", vary: "origin" };
   const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { ...cors, "content-type": "application/json" } });
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST") return json({ error: "post" }, 405);
-  // Only the lab's own website may ask (a browser always says where it comes from).
-  if (!site || origin !== site) return json({ error: "origin" }, 403);
+  // The website: only the lab's own site may ask (a browser always says where it
+  // comes from). The PC app is not a browser: the daily limit is what protects it.
+  if (!fromApp && (!site || origin !== site)) return json({ error: "origin" }, 403);
   if (!env.AI_KEY) return json({ error: "off" }, 503);
   const body = await req.json().catch(() => ({}));
   const prompt = typeof body.prompt === "string" ? body.prompt.slice(0, 16000) : "";
   if (!prompt) return json({ error: "empty" }, 400);
+  // The PC app sends the conversation so far (oldest first, a few turns at most).
+  const past = fromApp && Array.isArray(body.history)
+    ? body.history.slice(-8).filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string").map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }))
+    : [];
+  const brief = fromApp ? APP_BRIEF + (body.json ? "\nReply with valid JSON only, no other text." : "") : LAB_BRIEF;
 
   // A daily limit per person (by internet address), kept in the same KV store.
   const daily = Math.max(1, parseInt(env.AI_LAB_DAILY, 10) || 40);
@@ -784,7 +796,7 @@ async function labChat(req, env) {
 
   let text;
   try {
-    text = await think(env, LAB_BRIEF, [{ role: "user", content: prompt }], 1800);
+    text = await think(env, brief, [...past, { role: "user", content: prompt }], 1800);
   } catch (e) {
     console.error("lab AI failed", e.status || "", e.message);
     return json({ error: "busy" }, 503);

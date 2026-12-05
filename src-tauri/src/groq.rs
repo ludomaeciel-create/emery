@@ -7,8 +7,9 @@
 // Text only: files, images and audio stay with Gemini. The key lives in the
 // Credential Manager like every other key.
 //
-// Free plan (checked Nov 2026, limits are per account): llama-3.3-70b-versatile
-// about 1,000 requests a day, llama-3.1-8b-instant about 14,400 a day.
+// Free plan (limits are per account, see the Limits page in Groq's console).
+// Groq shut down llama-3.3-70b-versatile and llama-3.1-8b-instant on 16 Aug 2026
+// and points to gpt-oss-120b and gpt-oss-20b instead.
 
 use serde_json::{json, Value};
 
@@ -16,8 +17,8 @@ use crate::secrets;
 
 const ENDPOINT: &str = "https://api.groq.com/openai/v1/chat/completions";
 /// The best free model; the small one takes over when its daily limit is used up.
-const MAIN_MODEL: &str = "llama-3.3-70b-versatile";
-const SMALL_MODEL: &str = "llama-3.1-8b-instant";
+const MAIN_MODEL: &str = "openai/gpt-oss-120b";
+const SMALL_MODEL: &str = "openai/gpt-oss-20b";
 
 /// Added at the end of a chat answer that came from Groq; the island swaps it
 /// for a short note in the user's language. Removed everywhere else.
@@ -121,17 +122,26 @@ async fn call(
     if json_mode {
         body["response_format"] = json!({ "type": "json_object" });
     }
+    // gpt-oss thinks before it answers: keep that short and out of the reply.
+    let mut tuned = body.clone();
+    if model.contains("gpt-oss") {
+        tuned["reasoning_effort"] = json!("low");
+        tuned["include_reasoning"] = json!(false);
+    }
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(60))
         .build()
         .map_err(|e| e.to_string())?;
-    let response = client
-        .post(ENDPOINT)
-        .bearer_auth(key)
-        .json(&body)
-        .send()
+    let post = |b: &Value| client.post(ENDPOINT).bearer_auth(key).json(b).send();
+    let mut response = post(&tuned)
         .await
         .map_err(|e| format!("Network error: {}", e.without_url()))?;
+    // If Groq ever refuses those extra settings, ask again plainly.
+    if response.status().as_u16() == 400 && tuned != body {
+        response = post(&body)
+            .await
+            .map_err(|e| format!("Network error: {}", e.without_url()))?;
+    }
     let status = response.status();
     let text = response.text().await.map_err(|e| e.to_string())?;
     if !status.is_success() {

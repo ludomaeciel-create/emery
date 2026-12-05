@@ -80,6 +80,9 @@ pub struct Settings {
     /// Gentle tips when a request to an agent is too vague.
     #[serde(default = "default_true")]
     pub prompt_tips: bool,
+    /// Without an AI key of their own, text questions go to Emery's free AI.
+    #[serde(default = "default_true")]
+    pub free_ai: bool,
     /// Notice microcontroller boards being plugged in (Arduino, ESP32, Pico…).
     #[serde(default = "default_true")]
     pub arduino_helper: bool,
@@ -184,6 +187,7 @@ impl Default for Settings {
             undo_snapshots: true,
             learner_level: default_level(),
             prompt_tips: true,
+            free_ai: true,
             arduino_helper: true,
             study_reminders: true,
             notes_target: default_notes_target(),

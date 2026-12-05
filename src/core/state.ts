@@ -130,6 +130,8 @@ export interface Settings {
   learnerLevel: string;
   /** Gentle tips when a request to an agent is too vague. */
   promptTips: boolean;
+  /** Without an AI key of their own, text questions go to Emery's free AI. */
+  freeAi: boolean;
   /** Notice boards being plugged in; hardware-aware explanations. */
   arduinoHelper: boolean;
   studyReminders: boolean;
@@ -218,6 +220,7 @@ export const DEFAULT_SETTINGS: Settings = {
   undoSnapshots: true,
   learnerLevel: "beginner",
   promptTips: true,
+  freeAi: true,
   arduinoHelper: true,
   studyReminders: true,
   notesTarget: "google",

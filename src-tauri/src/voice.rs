@@ -83,6 +83,10 @@ fn gemini_key() -> Result<String, String> {
 /// speed more than depth: Flash-Lite answers in a second or two, with no
 /// "thinking" pause. The chosen model is the backup if Lite refuses.
 pub(crate) async fn generate_fast(model: &str, body: &Value) -> Result<String, String> {
+    // No Gemini key: one try with the backup (Groq or Emery's free AI), never two.
+    if gemini_key().is_err() {
+        return generate(model, body).await;
+    }
     match generate(gemini::LITE_MODEL, body).await {
         Err(e) if !e.contains("API key") && !e.contains("401") && !e.contains("403") => {
             crate::log::line(format!(
@@ -97,7 +101,24 @@ pub(crate) async fn generate_fast(model: &str, body: &Value) -> Result<String, S
 /// One Gemini call, retried on the lighter model when the free limit is hit.
 /// Returns the text of the first answer.
 pub(crate) async fn generate(model: &str, body: &Value) -> Result<String, String> {
-    let key = gemini_key()?;
+    let key = match gemini_key() {
+        Ok(k) => k,
+        Err(no_key) => {
+            // No Gemini key: text jobs go to the free Groq key if saved, else to
+            // Emery's free AI when the person has no key at all. Audio can't.
+            if crate::groq::available() {
+                if let Some((messages, json_mode)) = crate::groq::messages_from_body(body) {
+                    return crate::groq::ask(&messages, json_mode).await;
+                }
+            }
+            if crate::cloud::in_use() {
+                if let Some((prompt, json_mode)) = crate::cloud::prompt_from_gemini_body(body) {
+                    return crate::cloud::ask(&prompt, &[], json_mode).await;
+                }
+            }
+            return Err(no_key);
+        }
+    };
     let model = if model.trim().is_empty() {
         gemini::DEFAULT_MODEL
     } else {

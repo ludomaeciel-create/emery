@@ -752,3 +752,16 @@ the test room, the radar, the build guide and the "Build it for real" list.
 - Dictation starts off for new installs: Settings → General → Dictation → "Turn on".
 - Checked: cargo check and the 42 Rust tests on Linux, tsc, both builds, the Settings page
   (15 sections, no WhatsApp/Contacts/Email, no errors); Windows build on GitHub Actions.
+
+## Emery 2.0.2: chat works without a key (5 Dec)
+
+- No AI key at all → text questions go to Emery's free AI (the bot's Worker, POST /app,
+  daily limit per person shared with the website chat). Covers the island chat, the Lab
+  chat, the Builder, quizzes and helpers, and the personal Telegram bot on the PC.
+  Never files, screenshots or audio. Settings → AI chat → "Use Emery's free AI when I have
+  no key" (on by default) switches it off; the privacy line says so.
+- Fixed: the Groq backup used two models Groq shut down on 16 Aug 2026; now gpt-oss-120b /
+  gpt-oss-20b (short thinking, retried plainly if Groq refuses the extra settings).
+- Checked: cargo check, 44 Rust tests (2 new for the prompt conversion), tsc, both builds,
+  46 bot tests (4 new for /app), Settings → AI chat screenshot. Not checked from here: a
+  real call from the installed app to the live Worker.
