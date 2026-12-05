@@ -1170,8 +1170,9 @@ if (new URLSearchParams(location.search).has("speed")) {
       const fps = Math.round((n * 1000) / (now - t0));
       const canvas = [...document.querySelectorAll<HTMLCanvasElement>("canvas")].find((c) => c.clientWidth > 200 && c.offsetParent);
       const sharp = canvas ? (canvas.width / canvas.clientWidth).toFixed(2) : "–";
-      box.textContent = `${fps} fps · sharp ${sharp}/${(window.devicePixelRatio || 1).toFixed(2)}`;
-      box.classList.toggle("bad", fps < 25);
+      const chipPct = running && chip ? Math.round(chip.realtime * 100) : null;
+      box.textContent = `${fps} fps · sharp ${sharp}/${(window.devicePixelRatio || 1).toFixed(2)}` + (chipPct === null ? "" : ` · chip ${chipPct}%`);
+      box.classList.toggle("bad", fps < 25 || (chipPct !== null && chipPct < 80));
       n = 0;
       t0 = now;
     }
@@ -7052,6 +7053,8 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
   (window as unknown as { __lab: unknown }).__lab = {
     circuit: () => circuit,
     roomInfo: () => room?.drawInfo(),
+    chipTime: () => chip?.time ?? 0,
+    chipRealtime: () => chip?.realtime ?? 0,
     mem: () => ({ kind: project.kind, name: project.kind === "free" ? project.name : project.ready.id, step: project.kind === "ready" ? project.step : null, dirty, me: me.id, title: projectTitle() }),
     addPart: (part: Record<string, unknown>) => change((c) => c.parts.push(part as unknown as Circuit["parts"][number])),
     newBench: () => newBench(),

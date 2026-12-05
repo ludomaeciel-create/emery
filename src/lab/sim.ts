@@ -7,7 +7,11 @@ import { AVRADC, AVRIOPort, AVRTimer, AVRTWI, AVRUSART, CPU, PinState, adcConfig
 const CLOCK = 16_000_000;
 
 /** Phones and tablets get a smaller slice of each frame for the chip. */
-const BUDGET_MS = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches ? 6 : 12;
+const PHONE = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+/** Chip time per frame to start with, and its limits (it adapts, see start()). */
+const BUDGET_MS = PHONE ? 6 : 12;
+const BUDGET_MIN = PHONE ? 4 : 8;
+const BUDGET_MAX = PHONE ? 13 : 14;
 
 export function parseHex(text: string): Uint16Array {
   const program = new Uint16Array(0x8000 / 2);
@@ -150,6 +154,11 @@ export class Uno {
     this.reset();
   }
 
+  /** Chip time per frame now (ms): adapts to the device. */
+  private budget = BUDGET_MS;
+  /** How fast the chip runs compared to a real Arduino: 1 = real time. */
+  realtime = 1;
+
   /** Simulated seconds since the program started. */
   get time() {
     return this.cpu.cycles / CLOCK;
@@ -286,10 +295,13 @@ export class Uno {
       // Never try to catch up more than 100 ms (a hidden window, a slow PC).
       const dt = Math.min(now - this.last, 100) / 1000;
       this.last = now;
-      const until = this.cpu.cycles + dt * CLOCK * this.speed;
-      // Keep the page responsive: at most 12 ms of chip work per frame on a PC,
-      // 6 ms on a phone (the chip may then run a little slower than real time).
-      const deadline = performance.now() + BUDGET_MS;
+      const start = this.cpu.cycles;
+      const until = start + dt * CLOCK * this.speed;
+      // The chip gets a time budget per frame, so the screen stays responsive. The
+      // budget adapts: while the chip falls behind real time and frames still come
+      // fast (under ~26 ms apart), it gets more; when frames slow past ~34 ms, less.
+      // A phone with spare time then runs the code at real speed, not in slow motion.
+      const deadline = performance.now() + this.budget;
       while (this.cpu.cycles < until) {
         for (let i = 0; i < 5000; i++) {
           avrInstruction(this.cpu);
@@ -297,6 +309,13 @@ export class Uno {
         }
         if (performance.now() > deadline) break;
       }
+      const behind = this.cpu.cycles < until;
+      const gap = dt * 1000;
+      if (behind && gap < 26) this.budget = Math.min(BUDGET_MAX, this.budget + 0.5);
+      else if (gap > 34) this.budget = Math.max(BUDGET_MIN, this.budget - 1);
+      else if (!behind && this.budget > BUDGET_MS) this.budget -= 0.25;
+      // How fast the chip runs compared to a real one (1 = real time), smoothed.
+      if (dt > 0) this.realtime = this.realtime * 0.9 + 0.1 * Math.min(1, (this.cpu.cycles - start) / (dt * CLOCK * this.speed));
       this.onTick();
       this.raf = requestAnimationFrame(frame);
     };
