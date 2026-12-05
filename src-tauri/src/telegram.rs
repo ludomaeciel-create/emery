@@ -29,9 +29,6 @@ const AWAY_AFTER_SECS: u64 = 120;
 
 /// Approval messages on the phone, so they can be marked when answered.
 static APPROVALS: Mutex<Vec<(String, i64)>> = Mutex::new(Vec::new());
-/// WhatsApp messages forwarded to the phone: Telegram message id → (sender, text),
-/// so answering one with Telegram's own "Reply" answers that person.
-static FORWARDED: Mutex<Vec<(i64, String, String)>> = Mutex::new(Vec::new());
 /// The last private chat that wrote to the bot, for "Find my chat".
 static LAST_CHAT: Mutex<Option<(i64, String)>> = Mutex::new(None);
 
@@ -141,29 +138,6 @@ pub fn notify_personal(app: &AppHandle, text: String) {
         return;
     }
     send_plain(cfg, text);
-}
-
-/// A WhatsApp message, forwarded so it can be answered with Telegram's Reply.
-pub fn forward_message(app: &AppHandle, from: &str, text: &str) {
-    let Some(cfg) = config(app) else { return };
-    let (from, text) = (from.to_string(), text.to_string());
-    tauri::async_runtime::spawn(async move {
-        let body = json!({
-            "chat_id": cfg.chat,
-            "text": format!("💬 {from} · WhatsApp\n{text}\n\n↩️ Reply to this message to answer {from}."),
-        });
-        match api(&cfg.token, "sendMessage", &body, 15).await {
-            Ok(msg) => {
-                if let Some(id) = msg.get("message_id").and_then(Value::as_i64) {
-                    let mut list = FORWARDED.lock().unwrap();
-                    list.push((id, from, text));
-                    let excess = list.len().saturating_sub(50);
-                    list.drain(..excess);
-                }
-            }
-            Err(err) => log::line(format!("telegram forward failed: {err}")),
-        }
-    });
 }
 
 fn send_plain(cfg: Config, text: String) {
@@ -359,18 +333,10 @@ async fn on_message(app: &AppHandle, token: &str, chat: i64, msg: &Value) {
     let text = text.as_str();
     log::line("telegram: message from your phone");
     let _ = api(token, "sendChatAction", &json!({ "chat_id": chat, "action": "typing" }), 10).await;
-    // Telegram's "Reply" on a forwarded WhatsApp message answers that person.
-    let replied = msg
-        .get("reply_to_message")
-        .and_then(|r| r.get("message_id"))
-        .and_then(Value::as_i64)
-        .and_then(|id| {
-            FORWARDED.lock().unwrap().iter().find(|(m, _, _)| *m == id).map(|(_, from, text)| json!({ "from": from, "text": text }))
-        });
     let _ = app.emit_to(
         WINDOW_LABEL,
         "telegram-message",
-        json!({ "text": text, "replyTo": replied, "file": saved, "forwarded": forwarded }),
+        json!({ "text": text, "file": saved, "forwarded": forwarded }),
     );
 }
 

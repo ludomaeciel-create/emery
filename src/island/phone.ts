@@ -11,7 +11,7 @@ import { Bridge, onEvent } from "../core/bridge";
 import { State } from "../core/state";
 import { t, tMaybe, promptLanguage } from "../core/i18n";
 import { forReader } from "../core/level";
-import { checkPromise, reminderTime, splitLetter } from "./everyday";
+import { reminderTime, splitLetter } from "./everyday";
 import { agentNameById } from "../core/agents";
 import { builderOnText, registerPhoneBuilder } from "./phoneBuilder";
 import { projectNotes } from "../core/memory";
@@ -21,11 +21,6 @@ let lastDeadline: { at: string; what: string } | null = null;
 const REMIND = /^\s*\/?(remind|rappelle|rappel|recuérdame|recuerdame|lembra|lembrete|ذكرني)\b/i;
 const SCAM_ASK = /^\s*\/?(scam|arnaque|estafa|golpe|احتيال)\b\s*[:?]?\s*/i;
 
-/** "reply to Mum: I'll be late" (any of the five languages). */
-const REPLY_NAMED =
-  /^\s*(?:reply|answer|r[ée]ponds?|r[ée]pondre|responde|responder|رد)\s+(?:to\s+|à\s+|a\s+|على\s+)?([^:：\n]{1,40}?)\s*[:：]\s*([\s\S]+)$/i;
-/** "reply: I'll be late" → the last WhatsApp message. */
-const REPLY_LAST = /^\s*(?:reply|answer|r[ée]ponds?|r[ée]pondre|responde|responder|رد)\s*[:：]\s*([\s\S]+)$/i;
 const ALERTS = /^\s*\/?(?:alerts?|alertes?|alertas?|تنبيهات)\s+(on|off|away|absent|ausente|fora)\s*$/i;
 
 const NOTE = /^\s*(?:\/note|note|nota|notes|ملاحظة)\s*[:：\-]?\s+([\s\S]+)$/i;
@@ -59,15 +54,6 @@ function localDateTime(d: Date) {
   };
 }
 
-/** Answers a WhatsApp message from the phone, and says what happened. */
-async function answerWhatsapp(from: string, incoming: string, instruction: string): Promise<string> {
-  const result = await Bridge.messageReply(from, incoming, instruction, null);
-  checkPromise(result.text, result.to);
-  return result.status === "sent"
-    ? t("msg.sent", { to: result.to, text: result.text })
-    : t("msg.writtenAway", { to: result.to, text: result.text });
-}
-
 function setAlerts(mode: string): string {
   const s = State.settings;
   if (mode === "off") {
@@ -98,13 +84,12 @@ async function handleFile(file: { name: string; path: string }, note: string, fo
 
 async function handle(
   text: string,
-  replyTo?: { from: string; text: string } | null,
   file?: { name: string; path: string } | null,
   forwarded = false,
 ): Promise<string> {
   if (file) return handleFile(file, text, forwarded);
   // "I want to build …": the Builder on the phone (it answers by itself).
-  if (!forwarded && !replyTo && (await builderOnText(text))) return "";
+  if (!forwarded && (await builderOnText(text))) return "";
   // "remind": the deadline of the letter just explained.
   if (REMIND.test(text) && lastDeadline) {
     await Bridge.reminderAdd(lastDeadline.what, new Date(lastDeadline.at).getTime());
@@ -119,25 +104,10 @@ async function handle(
       true,
     );
   }
-  // Telegram's Reply on a forwarded WhatsApp message: that's the answer.
-  if (replyTo) return answerWhatsapp(replyTo.from, replyTo.text, text);
   const alerts = text.match(ALERTS);
   if (alerts) {
     const word = alerts[1].toLowerCase();
     return setAlerts(word === "on" ? "on" : word === "off" ? "off" : "away");
-  }
-  const last = text.match(REPLY_LAST);
-  if (last) {
-    const msg = State.lastIncoming;
-    if (!msg) return t("msg.noLast");
-    return answerWhatsapp(msg.from, msg.text, last[1].trim());
-  }
-  const named = text.match(REPLY_NAMED);
-  if (named) {
-    const who = named[1].trim();
-    const msg = State.lastIncoming;
-    const incoming = msg && msg.from.toLowerCase().includes(who.toLowerCase()) ? msg.text : "";
-    return answerWhatsapp(who, incoming, named[2].trim());
   }
   const lower = text.trim().toLowerCase();
   if (["/start", "/help", "help", "aide", "ayuda", "ajuda"].includes(lower)) return `${t("phone.help")}\n${t("phone.helpMore")}\n${t("pb.helpLine")}`;
@@ -174,13 +144,12 @@ export function registerPhone() {
   registerPhoneBuilder();
   void onEvent<{
     text: string;
-    replyTo?: { from: string; text: string } | null;
     file?: { name: string; path: string } | null;
     forwarded?: boolean;
-  }>("telegram-message", async ({ text, replyTo, file, forwarded }) => {
+  }>("telegram-message", async ({ text, file, forwarded }) => {
     let answer: string;
     try {
-      answer = await handle(text, replyTo, file, forwarded ?? false);
+      answer = await handle(text, file, forwarded ?? false);
     } catch (err) {
       const msg = String(err).replace(/^Error:\s*/, "");
       answer = `⚠️ ${msg.startsWith("Free Gemini limit reached.") ? t("limit") : msg.startsWith("Gemini is too busy right now.") ? t("busy") : msg}`;

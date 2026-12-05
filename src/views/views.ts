@@ -7,7 +7,6 @@ import { State, type AgentTask } from "../core/state";
 import { washRGBA, type IslandViewName, type Wash } from "../core/layout";
 import { createMiniBot, pruneMiniBots } from "../pal/minibots";
 import { buildPrompt } from "./chat";
-import { buildMessage } from "./message";
 import { buildGuard, buildStuck, buildTip, buildUndoRow } from "./safety";
 import { explainTurn, hasTurn, quizTurn, tryTurn } from "../island/coach";
 import { buildTryIt } from "./tryit";
@@ -559,7 +558,6 @@ export function buildViews(
   map.set("tryit", buildTryIt({ collapse: () => actions.collapse() }));
   map.set("stuck", buildStuck({ collapse: () => actions.collapse() }));
   map.set("guard", buildGuard({ collapse: () => actions.collapse(), notify: () => State.notify() }));
-  map.set("message", buildMessage({ collapse: () => actions.collapse(), notify: () => State.notify() }));
   map.set("settings", buildSettings(actions));
   map.set("prompt", buildPrompt(onChatHeightChange));
   map.set("upload", buildUpload(() => actions.pickFile()));

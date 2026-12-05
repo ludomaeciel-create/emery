@@ -10,7 +10,6 @@ import {
 } from "../core/layout";
 import { Sound } from "../core/sound";
 import { Lofi } from "../core/lofi";
-import { stopMessageReply } from "../views/message";
 import { lookAtScreen, setHistoryHandler, setLookHandler, stopListening } from "../views/chat";
 import { State } from "../core/state";
 import { BotEngine, hexToRGB } from "../pal/engine";
@@ -274,7 +273,6 @@ export class Island {
     if (mode === "expanded") Sound.play("open");
     if (prev === "expanded") {
       stopListening();
-      stopMessageReply();
       Sound.play("close");
       State.isPinned = false;
       void Bridge.focusWindow(false);

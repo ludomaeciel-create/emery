@@ -120,20 +120,8 @@ export interface Settings {
   telegramOnlyAway: boolean;
   /** Dictation shortcut ("" = off). */
   dictateShortcut: string;
-  /** People Emery can write to or call by name. */
-  contacts: Contact[];
-  /** Email is sent from this address (app password in the Credential Manager). */
-  emailFrom: string;
-  /** SMTP server; "" = worked out from the address. */
-  smtpHost: string;
   /** Coding alerts on Telegram. */
   telegramAlerts: boolean;
-  /** Read WhatsApp for Windows' notifications. */
-  watchWhatsapp: boolean;
-  messagesOnScreen: boolean;
-  messagesToTelegram: boolean;
-  /** Press Enter after writing a WhatsApp reply. */
-  sendRightAway: boolean;
   /** Safety net: pause red commands, check commits for keys, snapshot for Undo. */
   guardDanger: boolean;
   guardSecrets: boolean;
@@ -144,8 +132,6 @@ export interface Settings {
   promptTips: boolean;
   /** Notice boards being plugged in; hardware-aware explanations. */
   arduinoHelper: boolean;
-  scamGuard: boolean;
-  forgetNudges: boolean;
   studyReminders: boolean;
   /** Where notes and documents go. */
   notesTarget: "google" | "notion" | "pc";
@@ -184,16 +170,6 @@ export interface TurnChanges {
   agentId?: string;
 }
 
-/** A message noticed in WhatsApp for Windows' notifications. */
-export interface IncomingMessage {
-  app: string;
-  from: string;
-  text: string;
-  away: boolean;
-  /** Red flags found by the scam guard. */
-  scam?: import("./scam").ScamCheck;
-}
-
 /** A small card the everyday helpers use: a title, a line, one or two buttons. */
 export interface Nudge {
   title: string;
@@ -208,19 +184,6 @@ export interface FocusSession {
   label: string;
   startedAt: number;
   until: number;
-  /** WhatsApp messages held until the break. */
-  held: IncomingMessage[];
-}
-
-export interface Contact {
-  /** Gets through a focus session. */
-  important?: boolean;
-  name: string;
-  /** Other names, comma separated ("mum, maman"). */
-  aliases: string;
-  /** With the country code. */
-  phone: string;
-  email: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -248,23 +211,14 @@ export const DEFAULT_SETTINGS: Settings = {
   telegramChatId: "",
   telegramApprovals: true,
   telegramOnlyAway: true,
-  dictateShortcut: "Ctrl+Shift+Space",
-  contacts: [],
-  emailFrom: "",
-  smtpHost: "",
+  dictateShortcut: "",
   telegramAlerts: true,
-  watchWhatsapp: false,
-  messagesOnScreen: true,
-  messagesToTelegram: true,
-  sendRightAway: false,
   guardDanger: true,
   guardSecrets: true,
   undoSnapshots: true,
   learnerLevel: "beginner",
   promptTips: true,
   arduinoHelper: true,
-  scamGuard: true,
-  forgetNudges: false,
   studyReminders: true,
   notesTarget: "google",
   memory: true,
@@ -300,9 +254,6 @@ class AppState {
   noteSticky = false;
   /** A preview card (message, email, call, event, reminder) is waiting for a click. */
   actionCard = false;
-  /** The WhatsApp message on the island, and the last one seen (for "reply: …"). */
-  incoming: IncomingMessage | null = null;
-  lastIncoming: IncomingMessage | null = null;
   /** The step Emery paused last, shown on the guard card. */
   guardPause: GuardPause | null = null;
   /** What the last agent turn changed, for the Undo button. */
@@ -311,8 +262,6 @@ class AppState {
   nudge: Nudge | null = null;
   /** The focus session in progress. */
   focus: FocusSession | null = null;
-  /** The last WhatsApp message from each sender. */
-  lastBySender: Record<string, IncomingMessage> = {};
   /** Microcontroller boards plugged in right now. */
   boards: import("./arduino").Board[] = [];
   /** The prompt tip on screen. */

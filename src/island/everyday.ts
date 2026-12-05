@@ -1,23 +1,19 @@
-// Emery for everyday life — the five helpers that use what only Emery has
-// (your screen, your files, WhatsApp, Telegram, reminders):
+// Emery for everyday life — the helpers that use what only Emery has
+// (your screen, your files, Telegram, reminders):
 //
 //   1. Explain this letter: what it is, what they want, the deadline →
 //      a reminder card and a reply draft, on the PC or from a phone photo.
-//   2. Scam guard: red flags on WhatsApp messages as they arrive, and an
-//      "is this a scam?" check for anything you show or forward.
+//   2. "Is this a scam?": a check for anything you show or forward.
 //   3. Study coach: homework hints (not answers) from your screen, and
 //      questions from your notes, asked again just before you'd forget.
-//   4. Focus guardian: a focus session holds your messages, notices
-//      distractions, and tells you when it's break time.
-//   5. Did I forget anyone? Messages from your contacts still unread after
-//      hours, and the promises you made in your replies.
+//   4. Focus guardian: a focus session notices distractions and tells you
+//      when it's break time.
 
-import { Bridge, onEvent } from "../core/bridge";
+import { Bridge } from "../core/bridge";
 import { Sound } from "../core/sound";
-import { State, type IncomingMessage, type Nudge } from "../core/state";
+import { State, type Nudge } from "../core/state";
 import { t, lang } from "../core/i18n";
 import { forReader } from "../core/level";
-import { checkScam } from "../core/scam";
 import * as journal from "../core/journal";
 import { setOutfit } from "../pal/outfits";
 import { hasTurn, tryTurn } from "./coach";
@@ -122,21 +118,6 @@ export function scamCheckFile(file = fileOf()) {
   void askFresh(`${SCAM}\n${forReader()}`, t("ev.scamShown"), () => isl.alert("prompt"), undefined, undefined, file);
 }
 
-export function scamCheckText(text: string, from = "") {
-  if (!island) return;
-  const isl = island;
-  const query = `${SCAM}\n\nThe message${from ? ` (from "${from}" on WhatsApp)` : ""}:\n«${text.slice(0, 3000)}»\n${forReader()}`;
-  void askFresh(query, t("ev.scamShown"), () => isl.alert("prompt"));
-}
-
-/** The red flags of a message, as a short line in the user's language. */
-export function scamLine(msg: IncomingMessage): string {
-  const s = msg.scam;
-  if (!s || s.level === 0) return "";
-  const head = s.level === 2 ? t("scam.likely") : t("scam.careful");
-  return `${head} ${s.flags.slice(0, 2).map((f) => t(`scam.flag.${f}`)).join(" · ")}`;
-}
-
 // ── 3. Study coach ────────────────────────────────────────────────────────────
 
 let lastStudyNudge = 0;
@@ -220,7 +201,7 @@ let lastFocusNudge = 0;
 export function startFocus(minutes = 25, label = "") {
   const mins = Math.min(Math.max(Math.round(minutes) || 25, 5), 180);
   const now = Date.now();
-  State.focus = { label: label.trim() || t("ev.focusDefault"), startedAt: now, until: now + mins * 60_000, held: [] };
+  State.focus = { label: label.trim() || t("ev.focusDefault"), startedAt: now, until: now + mins * 60_000 };
   // Emery puts its headphones on while you work.
   setOutfit("headphones");
   distractedSince = 0;
@@ -244,28 +225,14 @@ export function stopFocus(early = false) {
   State.focus = null;
   setOutfit(State.settings.outfit);
   const mins = Math.max(1, Math.round((Date.now() - f.startedAt) / 60_000));
-  const senders = [...new Set(f.held.map((m) => m.from))];
-  const scams = f.held.filter((m) => (m.scam?.level ?? 0) > 0).length;
-  const held = senders.length
-    ? t("ev.heldMessages", { count: f.held.length, who: senders.slice(0, 3).join(", ") }) + (scams ? ` ${t("ev.heldScams", { count: scams })}` : "")
-    : t("ev.noMessages");
   showNudge({
     title: early ? t("ev.focusEnded") : t("ev.breakTime"),
-    text: `${t("ev.focusedFor", { mins, label: f.label })} ${held}`,
+    text: t("ev.focusedFor", { mins, label: f.label }),
     wash: "green",
-    primary: f.held.length
-      ? { label: t("ev.showMessages"), run: () => showHeld(f.held) }
-      : { label: t("btn.ok"), run: () => {} },
+    primary: { label: t("btn.ok"), run: () => {} },
     secondary: early ? undefined : { label: t("ev.fiveMore"), run: () => startFocus(5, f.label) },
   }, true);
   Sound.play("finish");
-}
-
-function showHeld(held: IncomingMessage[]) {
-  const last = held.at(-1);
-  if (!last || !island) return;
-  State.incoming = last;
-  island.alert("message");
 }
 
 async function tickFocus() {
@@ -294,137 +261,6 @@ async function tickFocus() {
       secondary: { label: t("ev.focusStop"), run: () => stopFocus(true) },
     })) lastFocusNudge = Date.now();
   }
-}
-
-/** True when a contact may reach you during focus. */
-function important(from: string): boolean {
-  const n = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const who = n(from);
-  return (State.settings.contacts ?? []).some((c) =>
-    c.important && [c.name, ...(c.aliases ?? "").split(",")].map(n).some((x) => x.length > 1 && (x === who || who.includes(x))));
-}
-
-/**
- * A WhatsApp message arrived: flag scams, and hold it during focus.
- * Returns true when it must not pop up now.
- */
-export function onIncoming(msg: IncomingMessage): boolean {
-  State.lastBySender[msg.from] = msg;
-  if (State.settings.scamGuard) {
-    const check = checkScam(msg.text);
-    if (check.level > 0) {
-      msg.scam = check;
-      // Forwarded to the phone already? Add the warning there too.
-      if (msg.away && State.settings.telegramEnabled && State.settings.messagesToTelegram) {
-        void Bridge.telegramReply(`${check.level === 2 ? "🚩" : "⚠️"} ${msg.from}: ${scamLine(msg)}`).catch(() => {});
-      }
-    }
-  }
-  if (State.focus && !important(msg.from)) {
-    State.focus.held.push(msg);
-    return true;
-  }
-  return false;
-}
-
-// ── 5. Did I forget anyone? ───────────────────────────────────────────────────
-
-interface Unread {
-  from: string;
-  sinceMs: number;
-  count: number;
-}
-
-let unread: Unread[] = [];
-const nudgedToday = new Map<string, string>();
-const WAIT = 2 * 3_600_000;
-
-function isContact(from: string): boolean {
-  const n = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
-  const who = n(from);
-  return (State.settings.contacts ?? []).some((c) =>
-    [c.name, ...(c.aliases ?? "").split(",")].map(n).some((x) => x.length > 1 && (x === who || who.includes(x))));
-}
-
-function ago(ms: number): string {
-  const h = Math.floor(ms / 3_600_000);
-  return h >= 1 ? t("ev.hours", { h }) : t("ev.minutes", { m: Math.max(1, Math.round(ms / 60_000)) });
-}
-
-function checkUnread() {
-  if (!State.settings.forgetNudges || State.focus) return;
-  const today = new Date().toDateString();
-  for (const u of unread) {
-    const waited = Date.now() - u.sinceMs;
-    if (waited < WAIT || !isContact(u.from) || nudgedToday.get(u.from) === today) continue;
-    const shown = showNudge({
-      title: t("ev.waitingTitle", { from: u.from }),
-      text: t("ev.waitingText", { from: u.from, ago: ago(waited), count: u.count }),
-      wash: "pink",
-      primary: {
-        label: t("ev.replyNow"),
-        run: () => {
-          const last = State.lastBySender[u.from];
-          if (last && island) {
-            State.incoming = last;
-            island.alert("message");
-          }
-        },
-      },
-      secondary: { label: t("ev.later"), run: () => {} },
-    });
-    if (shown) nudgedToday.set(u.from, today);
-    return;
-  }
-}
-
-const PROMISE = [
-  { re: /\b(tomorrow|demain|mañana|manana|amanhã|amanha|غدا|غدًا)\b/i, when: "tomorrow" },
-  { re: /\b(tonight|this evening|ce soir|esta noche|hoje à noite|hoje a noite|الليلة)\b/i, when: "tonight" },
-  { re: /\b(next week|la semaine prochaine|la próxima semana|semana que vem|الأسبوع القادم)\b/i, when: "week" },
-  { re: /\b(later|plus tard|tout à l'heure|luego|más tarde|mais tarde|depois|لاحقا|لاحقًا)\b/i, when: "later" },
-] as const;
-const COMMIT = /\b(i'?ll|i will|i'm going to|let me|je vais|je t'|je te|j'?envoie|je passe|voy a|te (lo |la |los |las )?(envío|envio|mando|llamo|paso)|vou|te (mando|ligo|envio)|eu (mando|ligo|envio))|سأ/i;
-
-/** "I'll send it tomorrow" → when to remind, or null. */
-export function promiseIn(text: string): { at: number; words: string } | null {
-  if (!COMMIT.test(text)) return null;
-  const hit = PROMISE.find((p) => p.re.test(text));
-  if (!hit) return null;
-  const d = new Date();
-  switch (hit.when) {
-    case "tomorrow":
-      d.setDate(d.getDate() + 1);
-      d.setHours(10, 0, 0, 0);
-      break;
-    case "tonight":
-      d.setHours(Math.max(d.getHours() + 1, 19), 0, 0, 0);
-      break;
-    case "week":
-      d.setDate(d.getDate() + 7);
-      d.setHours(10, 0, 0, 0);
-      break;
-    default:
-      d.setHours(d.getHours() + 3);
-  }
-  return { at: d.getTime(), words: t(`ev.when.${hit.when}`) };
-}
-
-/** After you answered someone: a promise in it can become a reminder. */
-export function checkPromise(text: string, to: string) {
-  if (!State.settings.forgetNudges) return;
-  const p = promiseIn(text);
-  if (!p) return;
-  showNudge({
-    title: t("ev.promiseTitle"),
-    text: t("ev.promiseText", { to, text: text.slice(0, 120) }),
-    wash: "amber",
-    primary: {
-      label: t("ev.remindWhen", { when: p.words }),
-      run: () => void Bridge.reminderAdd(`${to}: ${text.slice(0, 200)}`, p.at),
-    },
-    secondary: { label: t("ev.noThanks"), run: () => {} },
-  });
 }
 
 // ── Wiring ────────────────────────────────────────────────────────────────────
@@ -470,14 +306,9 @@ export function registerEveryday(i: Island) {
         return null;
     }
   });
-  void onEvent<Unread[]>("whatsapp-unread", (list) => {
-    unread = list ?? [];
-    checkUnread();
-  });
-  // Study questions and waiting messages, looked at every 10 minutes.
+  // Study questions, looked at every 10 minutes.
   window.setTimeout(checkDue, 90_000);
   window.setInterval(() => {
     checkDue();
-    checkUnread();
   }, 10 * 60_000);
 }

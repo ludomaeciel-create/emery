@@ -219,21 +219,6 @@ export const Bridge = {
   snapshotList: () =>
     call<{ id: string; cwd: string; project: string; label: string; atMs: number }[]>("snapshot_list"),
 
-  // ── WhatsApp messages ─────────────────────────────────────────────────────
-  /** "allowed" | "denied" | "unspecified" | "unsupported"; `request` asks Windows. */
-  messagesAccess: (request: boolean) => call<string>("messages_access", { request }),
-  /** Writes the reply in WhatsApp (and sends it when "Send right away" is on). */
-  messageReply: (from: string, incoming: string, instruction: string | null, audio: string | null) =>
-    callOrThrow<{ text: string; to: string; status: "sent" | "written" }>("message_reply", {
-      from, incoming, instruction, audio,
-    }),
-
-  // ── Email ─────────────────────────────────────────────────────────────────
-  /** Only ever called by the Send button on the preview card. */
-  emailSend: (to: string, subject: string, body: string) =>
-    callOrThrow<void>("email_send", { to, subject, body }),
-  emailReady: () => call<boolean>("email_ready"),
-
   // ── Reminders ─────────────────────────────────────────────────────────────
   reminderAdd: (text: string, atMs: number) => callOrThrow<Reminder>("reminder_add", { text, atMs }),
   reminderList: () => call<Reminder[]>("reminder_list"),

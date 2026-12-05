@@ -740,3 +740,15 @@ the test room, the radar, the build guide and the "Build it for real" list.
 - Fixed: a traffic-light card showed in the drone and radar rooms; the radar status said "Infinity cm".
 - Speed on phones: sharper-than-needed rendering cut (pixel ratio 1.25), plain shadows redrawn every
   third frame, and a reversed depth buffer instead of the slow log one where the phone supports it.
+
+## Emery 2.0.1: WhatsApp, Email and Contacts removed (5 Dec)
+
+- Removed: reading WhatsApp messages (and the island message card, the scam guard on arriving
+  messages, "Did I forget anyone?", messages held during focus), Emery sending email itself
+  (Settings → Email, the saved mailbox password is deleted at start), and Settings → Contacts.
+- Kept: voice drafts ("write a WhatsApp to…", "email…") open your own WhatsApp or mail app with
+  the text; you pick the person and press Send. "Is this a scam?" on a file or a forwarded
+  Telegram message still works. Focus mode still notices distractions and calls the break.
+- Dictation starts off for new installs: Settings → General → Dictation → "Turn on".
+- Checked: cargo check and the 42 Rust tests on Linux, tsc, both builds, the Settings page
+  (15 sections, no WhatsApp/Contacts/Email, no errors); Windows build on GitHub Actions.

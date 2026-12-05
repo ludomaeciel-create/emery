@@ -15,13 +15,11 @@ import { listenNow } from "./views/chat";
 import { isRecording, setHolding } from "./core/recorder";
 import { registerPhone } from "./island/phone";
 import { toggleDictation } from "./island/dictation";
-import { replyByVoice } from "./views/message";
 import { loadJournal, watchJournal } from "./core/journal";
 import { loadMemory } from "./core/memory";
 import { registerBoards } from "./core/arduino";
-import { registerEveryday, onIncoming } from "./island/everyday";
+import { registerEveryday } from "./island/everyday";
 import { t as tr } from "./core/i18n";
-import type { IncomingMessage } from "./core/state";
 
 async function main() {
   markReady();
@@ -88,11 +86,6 @@ async function main() {
         island.alert(State.defaultView());
         break;
       case "voice":
-        // A WhatsApp message is on screen: the shortcut answers it.
-        if (State.mode === "expanded" && State.view === "message" && State.incoming) {
-          replyByVoice();
-          break;
-        }
         // The voice shortcut: open on the chat and start listening at once.
         setPaused(false);
         if (State.pendingApproval) {
@@ -144,24 +137,6 @@ async function main() {
     State.notify();
   };
   await onEvent<{ text: string }>("reminder", ({ text }) => showReminder(text));
-
-  // A WhatsApp message: shown on the island unless something more important is
-  // there (a permission card, the chat you're typing in, a dictation, a reminder).
-  await onEvent<IncomingMessage>("incoming-message", (msg) => {
-    State.lastIncoming = msg;
-    // Scam flags, and held quietly during a focus session.
-    if (onIncoming(msg)) return;
-    if (!State.settings.messagesOnScreen || State.paused) return;
-    const busy =
-      !!State.pendingApproval ||
-      State.isPinned ||
-      (State.mode === "expanded" && State.view === "prompt");
-    if (busy) return;
-    State.incoming = msg;
-    island.alert("message");
-    Sound.play("peek");
-    State.notify();
-  });
 
   // The settings window writes preferences; apply them here without a restart.
   await onEvent<Settings>("settings-changed", (s) => {

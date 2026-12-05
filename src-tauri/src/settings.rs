@@ -62,30 +62,9 @@ pub struct Settings {
     /// Global shortcut for dictation: speak, and the text is typed where you are ("" = off).
     #[serde(default = "default_dictate_shortcut")]
     pub dictate_shortcut: String,
-    /// People Emery can write to or call by name ("mum", "Ana").
-    #[serde(default)]
-    pub contacts: Vec<Contact>,
-    /// The address Emery sends email from (its app password is in the Credential Manager).
-    #[serde(default)]
-    pub email_from: String,
-    /// SMTP server; empty = worked out from the address (Gmail, Yahoo, iCloud).
-    #[serde(default)]
-    pub smtp_host: String,
     /// Coding alerts on Telegram ("alerts off" from the phone turns them off).
     #[serde(default = "default_true")]
     pub telegram_alerts: bool,
-    /// Read WhatsApp for Windows' notifications (needs Windows' permission).
-    #[serde(default)]
-    pub watch_whatsapp: bool,
-    /// Show a new WhatsApp message on the island.
-    #[serde(default = "default_true")]
-    pub messages_on_screen: bool,
-    /// Send it to Telegram when you're away from the PC.
-    #[serde(default = "default_true")]
-    pub messages_to_telegram: bool,
-    /// Press Enter in WhatsApp after writing a reply (off: you send it yourself).
-    #[serde(default)]
-    pub send_right_away: bool,
     /// Pause an agent's red (dangerous) commands and ask first.
     #[serde(default = "default_true")]
     pub guard_danger: bool,
@@ -104,12 +83,6 @@ pub struct Settings {
     /// Notice microcontroller boards being plugged in (Arduino, ESP32, Pico…).
     #[serde(default = "default_true")]
     pub arduino_helper: bool,
-    /// Red flags on incoming messages (links, money, codes, urgency).
-    #[serde(default = "default_true")]
-    pub scam_guard: bool,
-    /// "Mum wrote 3 h ago and it's still unread" and promise reminders (opt-in).
-    #[serde(default)]
-    pub forget_nudges: bool,
     /// Spaced-repetition questions when they are due.
     #[serde(default = "default_true")]
     pub study_reminders: bool,
@@ -129,21 +102,9 @@ fn default_level() -> String {
     "beginner".into()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Contact {
-    pub name: String,
-    /// Other names for the same person, comma separated ("mum, maman, mom").
-    pub aliases: String,
-    /// With the country code, e.g. +33 6 12 34 56 78.
-    pub phone: String,
-    pub email: String,
-    /// Gets through a focus session.
-    pub important: bool,
-}
-
+/// Dictation starts switched off: one click in Settings → General turns it on.
 fn default_dictate_shortcut() -> String {
-    crate::shortcut::DEFAULT_DICTATE.into()
+    String::new()
 }
 
 fn default_shortcut() -> String {
@@ -217,22 +178,13 @@ impl Default for Settings {
             telegram_approvals: true,
             telegram_only_away: true,
             dictate_shortcut: default_dictate_shortcut(),
-            contacts: Vec::new(),
-            email_from: String::new(),
-            smtp_host: String::new(),
             telegram_alerts: true,
-            watch_whatsapp: false,
-            messages_on_screen: true,
-            messages_to_telegram: true,
-            send_right_away: false,
             guard_danger: true,
             guard_secrets: true,
             undo_snapshots: true,
             learner_level: default_level(),
             prompt_tips: true,
             arduino_helper: true,
-            scam_guard: true,
-            forget_nudges: false,
             study_reminders: true,
             notes_target: default_notes_target(),
             memory: true,

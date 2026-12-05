@@ -19,7 +19,6 @@ export type IslandViewName =
   | "searching"
   | "result"
   | "note"
-  | "message"
   | "guard"
   | "stuck"
   | "quiz"
@@ -90,7 +89,6 @@ export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
   searching: { height: 160, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
   result: { height: 160, botX: 52, botY: null, botDiameter: 44, agentMode: "column" },
   note: { height: 160, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
-  message: { height: 160, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
   guard: { height: 176, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
   stuck: { height: 176, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },
   nudge: { height: 176, botX: 60, botY: null, botDiameter: 50, agentMode: "column" },

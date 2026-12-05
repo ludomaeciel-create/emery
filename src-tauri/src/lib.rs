@@ -24,8 +24,6 @@ mod journal;
 mod memory;
 mod docs;
 mod log;
-mod mail;
-mod messages;
 mod openai;
 mod pipe;
 mod project;
@@ -392,11 +390,8 @@ async fn voice_parse(
     now: String,
     language: String,
 ) -> Result<voice::Parsed, String> {
-    let (model, contacts) = {
-        let s = shared.settings.lock().unwrap();
-        (s.gemini_model.clone(), s.contacts.clone())
-    };
-    voice::parse(&model, audio, now, language, &contacts).await
+    let model = shared.settings.lock().unwrap().gemini_model.clone();
+    voice::parse(&model, audio, now, language).await
 }
 
 /// "Shorter" / "More polite" on a draft.
@@ -417,33 +412,6 @@ async fn dictate(shared: State<'_, Shared>, audio: String, language: Option<Stri
         .await
         .map_err(|e| e.to_string())??;
     Ok(text)
-}
-
-// ── WhatsApp messages ─────────────────────────────────────────────────────────
-
-/// Whether Windows lets Emery read notifications; `request` asks for it.
-#[tauri::command]
-async fn messages_access(request: bool) -> String {
-    let status = tauri::async_runtime::spawn_blocking(move || messages::access(request))
-        .await
-        .unwrap_or_else(|_| "unsupported".into());
-    // Windows only asks some apps itself: open the page where it's switched on.
-    if request && status != "allowed" && status != "unsupported" {
-        platform::open_url("ms-settings:privacy-notifications");
-    }
-    status
-}
-
-/// Answers a WhatsApp message: from typed words (`instruction`) or a recording (`audio`).
-#[tauri::command]
-async fn message_reply(
-    app: AppHandle,
-    from: String,
-    incoming: String,
-    instruction: Option<String>,
-    audio: Option<String>,
-) -> Result<messages::ReplyResult, String> {
-    messages::reply(&app, &from, &incoming, instruction, audio).await
 }
 
 // ── Safety net: danger meter, secret guard, undo ─────────────────────────────
@@ -677,36 +645,6 @@ async fn snapshot_patch(cwd: String, id: String) -> Result<String, String> {
 #[tauri::command]
 async fn snapshot_list() -> Vec<snapshots::Snapshot> {
     tauri::async_runtime::spawn_blocking(|| snapshots::list(12)).await.unwrap_or_default()
-}
-
-// ── Email ─────────────────────────────────────────────────────────────────────
-
-/// Sends the email on the preview card. Only ever called by its Send button.
-#[tauri::command]
-async fn email_send(
-    shared: State<'_, Shared>,
-    to: String,
-    subject: String,
-    body: String,
-) -> Result<(), String> {
-    let (from, host) = {
-        let s = shared.settings.lock().unwrap();
-        (s.email_from.clone(), s.smtp_host.clone())
-    };
-    let result = tauri::async_runtime::spawn_blocking(move || mail::send(&from, &host, &to, &subject, &body))
-        .await
-        .map_err(|e| e.to_string())?;
-    log::line(if result.is_ok() { "email sent" } else { "email not sent" });
-    result
-}
-
-/// True when Emery can send email itself (address, server and app password set).
-#[tauri::command]
-fn email_ready(shared: State<Shared>) -> bool {
-    let s = shared.settings.lock().unwrap();
-    !s.email_from.trim().is_empty()
-        && mail::host_for(&s.email_from, &s.smtp_host).is_some()
-        && secrets::present(mail::PASSWORD_KEY)
 }
 
 // ── Reminders ─────────────────────────────────────────────────────────────────
@@ -1066,7 +1004,6 @@ pub fn run() {
             voice_open_file,
             voice_rewrite,
             dictate,
-            email_send,
             risk_of,
             guard_allow_once,
             snapshot_restore,
@@ -1100,9 +1037,6 @@ pub fn run() {
             telegram_document,
             telegram_quiz,
             backup_ai_ready,
-            messages_access,
-            message_reply,
-            email_ready,
             reminder_add,
             reminder_list,
             reminder_remove,
@@ -1151,7 +1085,10 @@ pub fn run() {
             integrations::start(handle.clone());
             telegram::start(handle.clone());
             reminders::start(handle.clone());
-            messages::start(handle.clone());
+            // Emery no longer sends email itself: forget the mailbox password saved for it.
+            if secrets::present("email-app-password") {
+                let _ = secrets::clear("email-app-password");
+            }
             boards::start(handle.clone());
             shortcut::apply_at_launch(
                 &handle,

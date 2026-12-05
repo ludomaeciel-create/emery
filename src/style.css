@@ -1690,7 +1690,7 @@ input[type="range"]::-webkit-slider-thumb {
   align-self: flex-start;
 }
 
-/* ── WhatsApp message on the island ─────────────────────────────────────── */
+/* ── Cards on the island (safety, nudges, quiz) ─────────────────────────────────────── */
 
 .msg-stack {
   padding: 0 18px 0 98px;
@@ -1905,15 +1905,7 @@ input[type="range"]::-webkit-slider-thumb {
   -webkit-line-clamp: 3;
 }
 
-.msg-scam {
-  font: 600 11.5px var(--font);
-  color: #ff8a8a;
-  unicode-bidi: plaintext;
-}
 
-.msg-scam:empty {
-  display: none;
-}
 
 /* ── 🕘 History (Emery's memory) ─────────────────────────────────────────── */
 

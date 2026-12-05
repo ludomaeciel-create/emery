@@ -61,7 +61,6 @@ export async function buildActionCard(
 ): Promise<HTMLElement> {
   const said = str(args.contact).trim();
   const name = str(args.contactName).trim() || said || t("card.someone");
-  const unknown = said !== "" && !str(args.contactName).trim();
 
   const fields = h("div", { class: "act-fields" });
   const buttons = h("div", { class: "act-buttons" });
@@ -129,7 +128,6 @@ export async function buildActionCard(
       const phone = textInput(str(args.phone), "+33 6 12 34 56 78");
       const text = area(str(args.text));
       fields.append(field(t("card.number"), phone), text);
-      if (unknown && !phone.value) hint(t("card.notContact", { name: said }));
       buttons.append(
         button(t("card.openWhatsapp"), "primary", async () => {
           await Bridge.voiceRun("whatsapp", { phone: phone.value, text: text.value }, "", "");
@@ -147,21 +145,11 @@ export async function buildActionCard(
       const subject = textInput(str(args.subject));
       const body = area(str(args.body), 4);
       fields.append(field(t("card.to"), to), field(t("card.subject"), subject), body);
-      const ready = (await Bridge.emailReady()) ?? false;
-      if (unknown && !to.value) hint(t("card.notContact", { name: said }));
-      else if (!ready) hint(t("card.noEmailSetup"));
-      const openMail = button(t("card.openMail"), ready ? "secondary" : "primary", async () => {
+      // It opens in the person's own mail app, where they press Send.
+      const openMail = button(t("card.openMail"), "primary", async () => {
         await Bridge.voiceRun("email", { to: to.value, subject: subject.value, body: body.value }, "", "");
         return t("card.mailOpened");
       });
-      if (ready) {
-        buttons.append(
-          button(t("card.send"), "primary", async () => {
-            await Bridge.emailSend(to.value, subject.value, body.value);
-            return t("card.emailSent", { to: to.value });
-          }),
-        );
-      }
       buttons.append(openMail, rewriter(t("card.shorter"), "shorter", body), rewriter(t("card.polite"), "polite", body), cancel);
       break;
     }
@@ -169,7 +157,7 @@ export async function buildActionCard(
       title.textContent = `📞 ${t("card.call", { name })}`;
       const phone = textInput(str(args.phone), "+33 6 12 34 56 78");
       fields.append(field(t("card.number"), phone));
-      hint(unknown && !phone.value ? t("card.notContact", { name: said }) : t("card.phoneHint"));
+      hint(t("card.phoneHint"));
       buttons.append(
         button(t("card.callNow"), "primary", async () => {
           await Bridge.voiceRun("call", { phone: phone.value }, "", "");

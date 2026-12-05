@@ -9,9 +9,8 @@
 //
 // Nothing is ever sent on the user's behalf without a click: a message, an
 // email, a call, an event or a reminder first shows as a card in the island,
-// and only the user's Send / Call / Add button goes further. Contacts are
-// resolved here, from Settings: the model only ever hears names, never numbers
-// or addresses, and cannot make one up.
+// and only the user's Send / Call / Add button goes further. Emery keeps no
+// contacts: the person picks who it goes to in WhatsApp or their mail app.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -20,7 +19,6 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::settings::Contact;
 use crate::{gemini, platform, secrets};
 
 /// About 30 s of 16 kHz mono WAV, base64. Anything bigger is refused.
@@ -32,7 +30,7 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "youtube": find or play something on YouTube. args: {"query": "..."}
 - "music": play music. args: {"query": "..."} (song, artist or mood, e.g. "lofi")
 - "find_file": find a file on this PC. args: {"query": "words from the file name", "kind": "pdf|document|image|spreadsheet|presentation|video|audio|any"}
-- "whatsapp": write a WhatsApp message. args: {"contact": "who, as said", "text": "the message itself", "phone": "digits with country code, only if spoken"}
+- "whatsapp": write a WhatsApp message (the person picks who in WhatsApp). args: {"contact": "who, as said", "text": "the message itself", "phone": "digits with country code, only if spoken"}
 - "email": write an email. args: {"contact": "who, as said", "to": "address only if spelled out", "subject": "...", "body": "the email, written properly"}
 - "call": phone someone. args: {"contact": "who, as said", "phone": "digits only if spoken"}
 - "reminder": remind the person later. args: {"text": "what to remember", "at": "YYYY-MM-DDTHH:MM"} (local time; "in 10 minutes" counts from now; a day with no time means 09:00)
@@ -43,7 +41,7 @@ const ACTIONS: &str = r#"Pick exactly one action:
 - "new_doc": start a new Google Doc. args: {}
 - "notion": open a new Notion page. args: {}
 - "send_to_phone": send something to the user's own phone over Telegram. args: {"text": "what to send, or empty to send Emery's last answer"}
-- "focus": start a focus session (messages held, distractions noticed). args: {"minutes": 25, "label": "what they will work on"}
+- "focus": start a focus session (distractions noticed, a break when it ends). args: {"minutes": 25, "label": "what they will work on"}
 - "stop_focus": end the focus session. args: {}
 - "homework": help with the homework or exercise on screen, with hints. args: {}
 - "open_app": open one or more apps or websites, e.g. "open WhatsApp, Telegram and YouTube". args: {"apps": ["whatsapp", "telegram", "youtube"]} — app names like whatsapp, telegram, spotify, discord, teams, outlook, calendar, camera, word, excel, powerpoint, chrome, edge, calculator, notepad, paint, files, terminal, vscode, arduino, settings, store; websites by name (youtube, gmail, github, chatgpt…) or by address ("bbc.com"). Use "music"/"youtube" instead when they want something played.
@@ -135,89 +133,19 @@ fn strip_fences(text: &str) -> &str {
         .trim()
 }
 
-/// Lower-case letters and digits only, for matching names.
-fn norm(s: &str) -> String {
-    s.to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .collect()
-}
-
-/// The contact meant by `said` ("mum", "Ana Silva", "my mom"): an exact name
-/// or alias first, then one contained in what was said.
-pub fn find_contact<'a>(contacts: &'a [Contact], said: &str) -> Option<&'a Contact> {
-    let said_n = norm(said);
-    if said_n.is_empty() {
-        return None;
-    }
-    let names = |c: &'a Contact| {
-        std::iter::once(c.name.as_str())
-            .chain(c.aliases.split(','))
-            .map(norm)
-            .filter(|n| !n.is_empty())
-            .collect::<Vec<_>>()
-    };
-    contacts
-        .iter()
-        .find(|c| names(c).iter().any(|n| *n == said_n))
-        .or_else(|| {
-            contacts.iter().find(|c| {
-                names(c)
-                    .iter()
-                    .any(|n| n.len() > 2 && said_n.contains(n.as_str()))
-            })
-        })
-}
-
-/// Fills in the number or address of the contact the model named.
-fn resolve_contact(parsed: &mut Parsed, contacts: &[Contact]) {
-    let said = arg(&parsed.args, "contact").to_string();
-    let Some(c) = find_contact(contacts, &said) else {
-        return;
-    };
-    let args = parsed.args.as_object_mut().expect("args is an object");
-    args.insert("contactName".into(), json!(c.name));
-    if !c.phone.trim().is_empty() {
-        args.insert("phone".into(), json!(c.phone.trim()));
-    }
-    if !c.email.trim().is_empty() {
-        args.insert("to".into(), json!(c.email.trim()));
-    }
-}
-
 /// Audio (WAV, base64) → transcript + action, in one Gemini call.
 pub async fn parse(
     model: &str,
     audio_b64: String,
     now: String,
     language: String,
-    contacts: &[Contact],
 ) -> Result<Parsed, String> {
     if audio_b64.len() > MAX_AUDIO_B64 {
         return Err("That recording is too long. Keep it under 30 seconds.".into());
     }
-    // Names only: numbers and addresses stay on this PC.
-    let known: Vec<String> = contacts
-        .iter()
-        .filter(|c| !c.name.trim().is_empty())
-        .map(|c| {
-            let aliases = c.aliases.trim();
-            if aliases.is_empty() {
-                c.name.trim().to_string()
-            } else {
-                format!("{} ({aliases})", c.name.trim())
-            }
-        })
-        .collect();
-    let known = if known.is_empty() {
-        "none saved".to_string()
-    } else {
-        known.join("; ")
-    };
     let instructions = format!(
         "You are the voice command reader of Emery, a desktop assistant on Windows. \
 Listen to the audio. The person may speak any language. Local date and time now: {now}. \
-The person's contacts: {known}. For \"contact\", use the matching contact name when there is one. \
 {ACTIONS}\n\nReply with JSON only, no markdown: \
 {{\"transcript\": \"exactly what was said\", \"action\": \"...\", \"args\": {{...}}, \
 \"say\": \"one short sentence in {language} saying what you are doing, or the answer for action answer\"}}. \
@@ -236,7 +164,6 @@ If the audio is silent or unclear, use action \"answer\" and ask them to repeat 
     if !parsed.args.is_object() {
         parsed.args = json!({});
     }
-    resolve_contact(&mut parsed, contacts);
     Ok(parsed)
 }
 
@@ -541,7 +468,7 @@ pub fn run(action: &str, args: &Value, date: &str, time: &str) -> Result<ActionR
             let phone = digits(raw);
             if phone.len() < 3 {
                 return Err(
-                    "Emery needs a number to call. Add it to the contact in Settings.".into(),
+                    "Emery needs a number to call: say it with the country code.".into(),
                 );
             }
             // Keep the number as written: "+33…" / "0033…" is international,

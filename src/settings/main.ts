@@ -622,116 +622,15 @@ function shortcutRow(kind: ShortcutKind): HTMLElement {
     box.blur();
     void apply(accel);
   });
-  const reset = h("button", { text: t("s.shortcutReset"), onclick: () => void apply(SHORTCUT_DEFAULT[kind]) });
+  // Dictation starts off: while it is off, this button says "Turn on" instead of "Default".
+  const reset = h("button", {
+    text: kind === "dictate" && !current() ? t("s.turnOn") : t("s.shortcutReset"),
+    onclick: () => void apply(SHORTCUT_DEFAULT[kind]).then(() => { reset.textContent = t("s.shortcutReset"); }),
+  });
   const off = h("button", { text: t("s.shortcutOff"), onclick: () => void apply("") });
   return h("div", { style: "display:flex;flex-direction:column;gap:4px" },
     h("div", { class: "row" }, h("label", { text: t(SHORTCUT_LABEL[kind]) }), box, reset, off),
     h("div", { class: "row" }, h("span", { class: "hint", text: t(SHORTCUT_HINT[kind]) }), feedback),
-  );
-}
-
-// ── Contacts ──────────────────────────────────────────────────────────────────
-
-function contactsSection(): HTMLElement {
-  const list = h("div", { class: "contacts" });
-  const draw = () => {
-    clear(list);
-    settings.contacts = settings.contacts ?? [];
-    settings.contacts.forEach((c, i) => {
-      const input = (key: "name" | "aliases" | "phone" | "email", placeholder: string, width: string, type = "text") => {
-        const el = h("input", { type, value: c[key] ?? "", placeholder, spellcheck: "false", style: `width:${width}` }) as HTMLInputElement;
-        el.addEventListener("change", () => {
-          // By index: the island may have replaced the list since it was drawn.
-          const current = settings.contacts?.[i];
-          if (!current) return;
-          current[key] = el.value.trim();
-          void save();
-        });
-        return el;
-      };
-      // ⭐ Important: gets through a focus session.
-      const star = h("button", { class: c.important ? "star on" : "star", title: t("ct.important"), text: c.important ? "⭐" : "☆" }) as HTMLButtonElement;
-      star.addEventListener("click", () => {
-        const current = settings.contacts?.[i];
-        if (!current) return;
-        current.important = !current.important;
-        star.textContent = current.important ? "⭐" : "☆";
-        void save();
-      });
-      const remove = h("button", { class: "danger", text: t("ct.remove") });
-      remove.addEventListener("click", () => {
-        settings.contacts.splice(i, 1);
-        void save();
-        draw();
-      });
-      list.append(
-        h("div", { class: "row contact-row" },
-          input("name", t("ct.name"), "110px"),
-          input("aliases", t("ct.aliases"), "150px"),
-          input("phone", t("ct.phone"), "140px", "tel"),
-          input("email", t("ct.email"), "170px", "email"),
-          star,
-          remove,
-        ),
-      );
-    });
-  };
-  const add = h("button", { class: "primary", text: t("ct.add") });
-  add.addEventListener("click", () => {
-    settings.contacts = [...(settings.contacts ?? []), { name: "", aliases: "", phone: "", email: "" }];
-    draw();
-    (list.lastElementChild?.querySelector("input") as HTMLInputElement | null)?.focus();
-  });
-  draw();
-  return h("section", {},
-    h("h2", {}, h("span", { text: t("ct.title") })),
-    h("div", { class: "hint", text: t("ct.hint") }),
-    list,
-    h("div", { class: "row" }, add),
-    h("div", { class: "hint", text: t("card.phoneHint") }),
-  );
-}
-
-// ── Email ─────────────────────────────────────────────────────────────────────
-
-function emailSection(hasPassword: boolean): HTMLElement {
-  const from = h("input", {
-    type: "email", value: settings.emailFrom ?? "", placeholder: "you@gmail.com", spellcheck: "false", style: "width:220px",
-  }) as HTMLInputElement;
-  from.addEventListener("change", () => {
-    settings.emailFrom = from.value.trim();
-    void save();
-  });
-  const server = h("input", {
-    type: "text", value: settings.smtpHost ?? "", placeholder: t("em.serverAuto"), spellcheck: "false", style: "width:220px",
-  }) as HTMLInputElement;
-  server.addEventListener("change", () => {
-    settings.smtpHost = server.value.trim();
-    void save();
-  });
-  const pass = keyRow({ key: "email-app-password", label: t("em.password"), placeholder: "abcd efgh ijkl mnop", hasKey: hasPassword });
-  const feedback = h("div", {});
-  const test = h("button", { text: t("em.test") }) as HTMLButtonElement;
-  test.addEventListener("click", async () => {
-    clear(feedback);
-    test.disabled = true;
-    try {
-      await Bridge.emailSend(settings.emailFrom, "Emery ✉️", t("em.testBody"));
-      feedback.append(h("div", { class: "notice ok", text: t("em.testOk") }));
-    } catch (err) {
-      feedback.append(h("div", { class: "notice err", text: String(err).replace(/^Error:\s*/, "") }));
-    } finally {
-      test.disabled = false;
-    }
-  });
-  return h("section", {},
-    h("h2", {}, h("span", { text: t("em.title") })),
-    h("div", { class: "hint", text: t("em.hint") }),
-    h("div", { class: "row" }, h("label", { text: t("em.from") }), from),
-    pass.row,
-    pass.feedback,
-    h("div", { class: "row" }, h("label", { text: t("em.server") }), server, test),
-    feedback,
   );
 }
 
@@ -827,18 +726,9 @@ function everydaySection(): HTMLElement {
     h("h2", {}, h("span", { text: t("ev.title") })),
     h("div", { class: "hint", text: t("ev.hint") }),
     h("div", { class: "row" },
-      h("label", { text: t("ev.scamToggle") }),
-      toggle(settings.scamGuard ?? true, (v) => { settings.scamGuard = v; void save(); }),
-    ),
-    h("div", { class: "row" },
       h("label", { text: t("ev.studyToggle") }),
       toggle(settings.studyReminders ?? true, (v) => { settings.studyReminders = v; void save(); }),
     ),
-    h("div", { class: "row" },
-      h("label", { text: t("ev.forgetToggle") }),
-      toggle(settings.forgetNudges ?? false, (v) => { settings.forgetNudges = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("ev.forgetHint") }),
     h("div", { class: "hint", text: t("ev.focusHint") }),
   );
 }
@@ -1002,55 +892,6 @@ function journalSection(): HTMLElement {
     stats,
     list,
     h("div", { class: "row" }, clearBtn),
-  );
-}
-
-// ── WhatsApp messages ─────────────────────────────────────────────────────────
-
-function whatsappSection(): HTMLElement {
-  const state = h("div", {});
-  const showAccess = (status: string | null) => {
-    clear(state);
-    if (!status) return;
-    const ok = status === "allowed";
-    const text = ok ? t("wa.allowed") : status === "unsupported" ? t("wa.unsupported") : t("wa.blocked");
-    state.append(h("div", { class: `notice ${ok ? "ok" : "err"}`, text }));
-  };
-  const allow = h("button", { text: t("wa.allow") }) as HTMLButtonElement;
-  allow.addEventListener("click", async () => {
-    // Opens Windows' notification settings too when access is still off.
-    showAccess((await Bridge.messagesAccess(true)) ?? "unsupported");
-  });
-  if (settings.watchWhatsapp) void Bridge.messagesAccess(false).then(showAccess);
-
-  return h("section", {},
-    h("h2", {}, h("span", { text: t("wa.title") })),
-    h("div", { class: "hint", text: t("wa.hint") }),
-    h("div", { class: "row" },
-      h("label", { text: t("wa.watch") }),
-      toggle(settings.watchWhatsapp, async (v) => {
-        settings.watchWhatsapp = v;
-        await save();
-        if (v) showAccess((await Bridge.messagesAccess(true)) ?? "unsupported");
-        else showAccess(null);
-      }),
-      allow,
-    ),
-    state,
-    h("div", { class: "row" },
-      h("label", { text: t("wa.onScreen") }),
-      toggle(settings.messagesOnScreen, (v) => { settings.messagesOnScreen = v; void save(); }),
-    ),
-    h("div", { class: "row" },
-      h("label", { text: t("wa.toPhone") }),
-      toggle(settings.messagesToTelegram, (v) => { settings.messagesToTelegram = v; void save(); }),
-    ),
-    h("div", { class: "row" },
-      h("label", { text: t("wa.rightAway") }),
-      toggle(settings.sendRightAway, (v) => { settings.sendRightAway = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("wa.rightAwayHint") }),
-    h("div", { class: "hint", text: t("wa.contactsHint") }),
   );
 }
 
@@ -1343,7 +1184,6 @@ async function main() {
   const hasTelegram = (await Bridge.secretPresent("telegram-token")) ?? false;
   const hasOpenAi = (await Bridge.secretPresent("openai-api-key")) ?? false;
   const hasGroq = (await Bridge.secretPresent("groq-api-key")) ?? false;
-  const hasMailPassword = (await Bridge.secretPresent("email-app-password")) ?? false;
 
   const keys = [
     "stripe-api-key", "github-token", "vercel-token",
@@ -1365,11 +1205,8 @@ async function main() {
     arduinoSection(),
     wardrobeSection(),
     apiSection(hasGemini, hasClaude, hasOpenAi, hasGroq),
-    contactsSection(),
     everydaySection(),
     memorySection(),
-    whatsappSection(),
-    emailSection(hasMailPassword),
     remindersSection(),
     telegramSection(hasTelegram),
     integrationsSection(present),
