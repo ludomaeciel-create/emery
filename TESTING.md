@@ -783,3 +783,18 @@ the test room, the radar, the build guide and the "Build it for real" list.
   shows Safari's Share → Add to Home Screen steps. Other browsers: their ⋮ menu steps.
 - Checked with an Android and an iPhone phone in Playwright: bar shown, Chrome's prompt called
   on Android, Safari steps on iPhone, menu item present, no errors.
+
+## "My AI key" in the web Lab, and "new version ready" (6 Dec)
+
+- ••• → 🔑 My AI key (web only; the PC app has Settings → AI chat): Gemini or Groq (free
+  keys), Claude or OpenAI (pay per use). The key is tested before it is saved, kept only in
+  this browser (localStorage), and the Lab then calls that company directly: no daily limit
+  from Emery, nothing through Emery's server. Refused key → not saved; a key at its limit is
+  saved (it works again later). The free limit message now points to it.
+- Offline copy: when a new version takes over while an older one was running, a bar says
+  "A new version is ready" with Reload (saves first). It also looks for a new version each
+  time the app comes back to the screen.
+- Checked (Playwright, phone size, Gemini pretended): wrong key refused and not saved, right
+  key saved, the chat answered from the own key, the free AI never called, no errors.
+  Not checked from here: real calls to each company from a browser (Groq's browser support
+  in particular).

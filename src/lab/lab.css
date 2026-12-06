@@ -1067,3 +1067,14 @@ body.focus .lab-rail { display: none !important; }
 .lab-install .lab-install-go { background: var(--pink); color: #fff; font-weight: 700; }
 .lab-install-how { padding: 10px 12px; border-radius: 10px; background: rgb(var(--tint) / 0.06); line-height: 1.5; }
 @media (max-height: 500px) and (min-width: 561px) { .lab-install { bottom: 52px; left: auto; max-width: 460px; } }
+
+/* "My AI key" dialog */
+.lab-key-label { display: block; margin: 10px 0 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.lab-key-pick { width: 100%; }
+.lab-modal .lab-link { display: inline-block; margin: 6px 0 10px; color: var(--pink); }
+.lab-modal input[type="password"] { width: 100%; box-sizing: border-box; }
+.lab-key-status { min-height: 1.4em; margin: 8px 0; font-size: 13.5px; }
+.lab-key-status.good { color: #7CF29A; }
+.lab-key-status.bad { color: #FFB86B; }
+.lab-key-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.lab-modal .lab-key-save, .lab-key-save { background: var(--pink); color: #fff; font-weight: 700; }

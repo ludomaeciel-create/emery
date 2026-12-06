@@ -10,6 +10,7 @@
 //   • English, French, Swahili. Emery's "Why?" needs internet; nothing else does.
 
 import { LESSONS, PASS, UNITS, codeExercise, setTeacherPin, teacherPin, lessonDone, lessonNumber, nextLesson, quizPassed, readProgress, shuffled, unlocked, writeProgress, type Lang, type LabTestApi, type Lesson, type Question, type T as CT, type TestResult as CourseResult } from "./course";
+import { askOwn, ownKey, OwnKeyError, PROVIDERS, removeOwnKey, saveOwnKey, type Provider } from "./ownkey";
 import { ME, type Snapshot, addProfile, checkCircuit, cleanName, currentProfile, freshName, moveThumb, pinHash, profiles, projectFile, readAutosave, removeProfile, setCurrentProfile, setThumb, shownName, storedName, thumbs, updateProfile, writeAutosave } from "./memory";
 import { Ssd1306 } from "./oled";
 import "./lab.css";
@@ -4005,11 +4006,26 @@ async function askAi(prompt: string): Promise<string> {
   if (IS_TAURI) {
     try {
       return await Bridge.aiJson(prompt);
-    } catch {
-      throw new AiError(lt("lab.noNet"));
+    } catch (e) {
+      // Say what really happened (no key, free limit reached, busy…), not just "internet".
+      const why = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+      throw new AiError(why || lt("lab.noNet"));
     }
   }
   if (!navigator.onLine) throw new AiError(lt("lab.ai.offline"));
+  // Their own key: straight to that AI company, no daily limit from Emery.
+  const own = ownKey();
+  if (own) {
+    try {
+      return await askOwn(own, prompt);
+    } catch (e) {
+      const kind = e instanceof OwnKeyError ? e.kind : "other";
+      if (kind === "offline") throw new AiError(lt("lab.ai.offline"));
+      if (kind === "refused") throw new AiError(lt("lab.ai.ownRefused"));
+      if (kind === "limit") throw new AiError(lt("lab.ai.ownLimit"));
+      throw new AiError(lt("lab.ai.busy"));
+    }
+  }
   if (!WEB_AI_URL) throw new AiError(lt("lab.ai.off"));
   let r: Response;
   try {
@@ -4022,6 +4038,63 @@ async function askAi(prompt: string): Promise<string> {
   if (out.error === "limit") throw new AiError(lt("lab.ai.limit").replace("{n}", String(out.limit ?? "")));
   if (out.error === "off") throw new AiError(lt("lab.ai.off"));
   throw new AiError(lt("lab.ai.busy"));
+}
+
+/** "My AI key": paste a key of your own (kept only in this browser), test it, or remove it. */
+function keyDialog() {
+  const now = ownKey();
+  const pick = h("select", { class: "lab-select lab-key-pick" }) as HTMLSelectElement;
+  for (const [id, p] of Object.entries(PROVIDERS)) {
+    pick.append(h("option", { value: id, selected: (now?.provider ?? "gemini") === id ? "" : undefined, text: `${p.name} · ${lt(p.free ? "lab.key.free" : "lab.key.paid")}` }));
+  }
+  const get = h("a", { class: "lab-link", target: "_blank", rel: "noopener" }) as HTMLAnchorElement;
+  const showGet = () => { const p = PROVIDERS[pick.value as Provider]; get.href = p.get; get.textContent = `${lt("lab.key.get")} ↗`; };
+  showGet();
+  pick.addEventListener("change", showGet);
+  const input = h("input", { class: "lab-input", type: "password", autocomplete: "off", spellcheck: "false", placeholder: lt("lab.key.paste"), value: now?.key ?? "" }) as HTMLInputElement;
+  const status = h("div", { class: "lab-key-status", role: "status", text: now ? lt("lab.key.using", { name: PROVIDERS[now.provider].name }) : "" });
+  const save = h("button", { class: "lab-btn lab-key-save", text: lt("lab.key.save") }) as HTMLButtonElement;
+  save.onclick = async () => {
+    const key = input.value.trim();
+    if (!key) return;
+    const k = { provider: pick.value as Provider, key };
+    save.disabled = true;
+    status.textContent = lt("lab.key.checking");
+    status.className = "lab-key-status";
+    try {
+      await askOwn(k, 'Reply with exactly: {"ok": true}');
+      saveOwnKey(k);
+      remove.disabled = false;
+      status.textContent = lt("lab.key.ok", { name: PROVIDERS[k.provider].name });
+      status.className = "lab-key-status good";
+    } catch (e) {
+      const kind = e instanceof OwnKeyError ? e.kind : "other";
+      status.className = "lab-key-status bad";
+      // A key that hit its limit is still a real key: keep it.
+      if (kind === "limit") { saveOwnKey(k); remove.disabled = false; status.textContent = lt("lab.key.limitHit", { name: PROVIDERS[k.provider].name }); }
+      else if (kind === "refused") status.textContent = lt("lab.key.bad");
+      else if (kind === "offline") status.textContent = lt("lab.ai.offline");
+      else status.textContent = lt("lab.key.err", { why: e instanceof Error ? e.message : "?" });
+    } finally {
+      save.disabled = false;
+    }
+  };
+  const remove = h("button", { class: "lab-btn", text: lt("lab.key.remove"), disabled: now ? undefined : "", onclick: () => {
+    removeOwnKey();
+    input.value = "";
+    remove.disabled = true;
+    status.textContent = lt("lab.key.removed");
+    status.className = "lab-key-status";
+  } }) as HTMLButtonElement;
+  modal(
+    h("b", { class: "lab-modal-title", text: lt("lab.key.title") }),
+    h("p", { text: lt("lab.key.why") }),
+    h("label", { class: "lab-key-label", text: lt("lab.key.provider") }), pick, get,
+    input,
+    h("p", { class: "lab-muted small", text: lt("lab.key.privacy") }),
+    status,
+    h("div", { class: "lab-row lab-key-row" }, save, remove, h("button", { class: "lab-btn", text: lt("lab.ok"), onclick: closeModal })),
+  );
 }
 
 /** The AI's reply as JSON, even when it wraps it in ``` or adds a sentence around it. */
@@ -4900,6 +4973,7 @@ function toggleMoreMenu() {
         h("span", { text: name }), labLang() === code ? h("i", { class: "lab-fm-on on", text: "✓" }) : null);
     return [
       canInstall() ? item("lab.install", () => { closeFileMenu(); void installApp(); }) : null,
+      IS_TAURI ? null : item("lab.key.menu", () => { closeFileMenu(); keyDialog(); }),
       IS_TAURI ? null : item("lab.pcapp.long", () => { location.href = PC_APP_URL; }),
       IS_TAURI ? null : line(),
       item("lab.tool.undo", undo, "Ctrl+Z", !history.length),
@@ -7222,6 +7296,21 @@ if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__
 // On a phone or tablet (no Emery app): keep every file for offline use. Only
 // the built web version has sw.js (not the dev server).
 if (!IS_TAURI && import.meta.env.PROD && "serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  // A new version: the offline copy updates in the background. When it takes over
+  // while an older one was running, say so, with a Reload button (never reload by
+  // ourselves: the person may be in the middle of something).
+  const hadOld = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("./sw.js").then((reg) => {
+    // Look for a new version when the app comes back to the screen, not only at start.
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void reg.update().catch(() => {}); });
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadOld || document.querySelector(".lab-update")) return;
+    const bar = h("div", { class: "lab-install lab-update", role: "status" },
+      h("span", { text: lt("lab.update.ready") }),
+      h("button", { class: "lab-btn lab-install-go", text: lt("lab.update.reload"), onclick: () => void autosave().finally(() => location.reload()) }),
+      h("button", { class: "lab-btn", text: lt("lab.install.later"), onclick: () => bar.remove() }));
+    document.body.append(bar);
+  });
 }
 
